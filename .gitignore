@@ -9,3 +9,4 @@ apps/mobile/ios/
 *.log
 .convex-tmp/
 .env.local
+mobile/*/**
