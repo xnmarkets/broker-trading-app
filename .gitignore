@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.expo/
+*.db
+*.db-*
+.env
+apps/mobile/android/
+apps/mobile/ios/
+*.log
+.convex-tmp/
+.env.local

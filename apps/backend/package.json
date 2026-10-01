@@ -1,0 +1,25 @@
+{
+  "name": "@protrade/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "convex dev",
+    "deploy": "tsc --noEmit -p convex && convex deploy --yes --typecheck disable",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p convex"
+  },
+  "dependencies": {
+    "@protrade/shared": "workspace:*",
+    "convex": "^1.46.0",
+    "decimal.js": "^10.6.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
+    "@types/ws": "^8.18.1",
+    "convex-test": "^0.0.60",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

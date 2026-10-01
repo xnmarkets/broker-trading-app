@@ -1,0 +1,50 @@
+import { env } from "../_generated/server";
+
+export type AllTickPlan = "free" | "basic" | "premium" | "professional";
+
+interface PlanLimits {
+  restIntervalMs: number;
+  restDailyLimit: number;
+  maxLiveSymbols: number;
+  codesPerRequest: number;
+}
+
+// From AllTick's published interface limits, with a safety margin.
+const PLANS: Record<AllTickPlan, PlanLimits> = {
+  free: { restIntervalMs: 10_500, restDailyLimit: 950, maxLiveSymbols: 5, codesPerRequest: 5 },
+  basic: { restIntervalMs: 1_100, restDailyLimit: 85_000, maxLiveSymbols: 100, codesPerRequest: 50 },
+  premium: { restIntervalMs: 150, restDailyLimit: 850_000, maxLiveSymbols: 200, codesPerRequest: 50 },
+  professional: { restIntervalMs: 80, restDailyLimit: 1_700_000, maxLiveSymbols: 3000, codesPerRequest: 50 },
+};
+
+export function marketConfig() {
+  const token = env.ALLTICK_TOKEN?.trim() ?? "";
+  const planName = (env.ALLTICK_PLAN?.trim() || "free") as AllTickPlan;
+  const plan = PLANS[planName] ?? PLANS.free;
+  return {
+    provider: token ? ("alltick" as const) : ("mock" as const),
+    token,
+    plan: token ? (planName in PLANS ? planName : "free") : "simulated",
+    restBase: env.ALLTICK_REST_URL?.trim() || "https://quote.alltick.co/quote-b-api",
+    wsUrl: env.ALLTICK_WS_URL?.trim() || "wss://quote.alltick.co/quote-b-ws-api",
+    ...plan,
+    /** null = unlimited (simulated feed streams everything). */
+    maxLive: token ? plan.maxLiveSymbols : null,
+    ingestMs: Math.max(500, Number(env.FEED_INGEST_MS) || 1000),
+  };
+}
+
+export function demoConfig() {
+  return {
+    startingBalance: env.DEMO_STARTING_BALANCE?.trim() || "10000",
+    defaultLeverage: Number(env.DEMO_DEFAULT_LEVERAGE) || 100,
+    maxBalance: "10000000",
+    marginCallLevel: "100",
+    stopOutLevel: "50",
+  };
+}
+
+/** A client counts as active (keeps the feed running) for this long after its last heartbeat. */
+export const PRESENCE_TTL_MS = 45_000;
+/** The feed runner is considered dead if it hasn't written for this long. */
+export const RUNNER_TTL_MS = 12_000;

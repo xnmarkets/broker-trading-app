@@ -1,0 +1,12 @@
+{
+  "name": "protrade",
+  "private": true,
+  "packageManager": "pnpm@9.15.3",
+  "scripts": {
+    "backend": "pnpm --filter @protrade/backend dev",
+    "mobile": "pnpm --filter @protrade/mobile start",
+    "deploy:backend": "pnpm --filter @protrade/backend deploy",
+    "test": "pnpm -r --if-present test",
+    "typecheck": "pnpm -r --if-present typecheck"
+  }
+}

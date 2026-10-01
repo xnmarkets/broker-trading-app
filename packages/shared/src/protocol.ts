@@ -1,0 +1,190 @@
+import type { PendingType, Side } from './math';
+
+/**
+ * live       – streaming, fresh ticks: tradable
+ * connecting – subscribed, waiting for the first tick
+ * stale      – subscribed but no tick for staleAfterSeconds: trading paused
+ * idle       – not streaming right now (data plan symbol limit); last known price shown
+ * closed     – outside market hours
+ */
+export type FeedState = 'live' | 'connecting' | 'stale' | 'idle' | 'closed';
+
+export interface Quote {
+  symbol: string;
+  bid: string;
+  ask: string;
+  /** Tick time (ms) of the last valid quote. */
+  ts: number;
+  state: FeedState;
+  /** % change vs previous daily close, e.g. "-0.42". Null until known. */
+  changePct: string | null;
+  dayHigh: string | null;
+  dayLow: string | null;
+}
+
+export type RejectCode =
+  | 'INVALID_REQUEST'
+  | 'INVALID_SYMBOL'
+  | 'INVALID_VOLUME'
+  | 'INVALID_STOPS'
+  | 'INVALID_PRICE'
+  | 'NOT_ENOUGH_MONEY'
+  | 'MARKET_CLOSED'
+  | 'PRICES_UNAVAILABLE'
+  | 'NOT_STREAMING'
+  | 'ACCOUNT_BLOCKED'
+  | 'NOT_FOUND';
+
+export const REJECT_MESSAGES: Record<RejectCode, string> = {
+  INVALID_REQUEST: 'Invalid request',
+  INVALID_SYMBOL: 'Unknown or disabled symbol',
+  INVALID_VOLUME: 'Invalid volume',
+  INVALID_STOPS: 'Invalid SL/TP',
+  INVALID_PRICE: 'Invalid price',
+  NOT_ENOUGH_MONEY: 'Not enough free margin',
+  MARKET_CLOSED: 'Market closed',
+  PRICES_UNAVAILABLE: 'Prices delayed, trading paused',
+  NOT_STREAMING: 'Live prices are not streaming for this symbol',
+  ACCOUNT_BLOCKED: 'Account is blocked',
+  NOT_FOUND: 'Not found',
+};
+
+export interface Position {
+  id: string;
+  /** Broker-style ticket number for display. */
+  ticket: string;
+  symbol: string;
+  side: Side;
+  lots: string;
+  openPrice: string;
+  sl: string | null;
+  tp: string | null;
+  margin: string;
+  commission: string;
+  swap: string;
+  openedAt: number;
+}
+
+/** A position with live valuation, as pushed in account snapshots. */
+export interface LivePosition extends Position {
+  currentPrice: string | null;
+  pnl: string;
+}
+
+export interface PendingOrder {
+  id: string;
+  ticket: string;
+  symbol: string;
+  type: PendingType;
+  lots: string;
+  price: string;
+  sl: string | null;
+  tp: string | null;
+  expiresAt: number | null;
+  createdAt: number;
+}
+
+export type CloseReason = 'manual' | 'sl' | 'tp' | 'stop_out' | 'reset';
+
+export interface Trade {
+  id: string;
+  /** Ticket of the position this trade closed. */
+  positionTicket: string;
+  symbol: string;
+  side: Side;
+  lots: string;
+  openPrice: string;
+  closePrice: string;
+  sl: string | null;
+  tp: string | null;
+  commission: string;
+  swap: string;
+  profit: string;
+  openedAt: number;
+  closedAt: number;
+  reason: CloseReason;
+}
+
+export type LedgerType = 'DEPOSIT' | 'TRADE_PNL' | 'COMMISSION' | 'RESET';
+
+export interface LedgerEntry {
+  id: string;
+  type: LedgerType;
+  amount: string;
+  balanceAfter: string;
+  refId: string | null;
+  note: string | null;
+  createdAt: number;
+}
+
+export interface AccountSnapshot {
+  id: string;
+  number: string;
+  currency: 'USD';
+  leverage: number;
+  balance: string;
+  equity: string;
+  floatingPnl: string;
+  usedMargin: string;
+  freeMargin: string;
+  marginLevel: string | null;
+  marginCallLevel: string;
+  stopOutLevel: string;
+  positions: LivePosition[];
+  orders: PendingOrder[];
+  createdAt: number;
+}
+
+export type NotificationKind =
+  | 'order_filled'
+  | 'pending_triggered'
+  | 'position_closed'
+  | 'sl_hit'
+  | 'tp_hit'
+  | 'margin_call'
+  | 'stop_out'
+  | 'order_cancelled'
+  | 'order_rejected'
+  | 'order_expired'
+  | 'funds_added'
+  | 'account_reset';
+
+export interface AppNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  symbol: string | null;
+  refId: string | null;
+  createdAt: number;
+  read: boolean;
+}
+
+export interface PlaceOrderRequest {
+  symbol: string;
+  /** 'buy' | 'sell' for market orders, or a pending type. */
+  type: Side | PendingType;
+  lots: string;
+  /** Trigger price, pending orders only. Market orders fill at the server's quote. */
+  price?: string;
+  sl?: string | null;
+  tp?: string | null;
+  expiresAt?: number | null;
+  idempotencyKey: string;
+}
+
+export type PlaceOrderResult =
+  | { ok: true; kind: 'position'; position: Position }
+  | { ok: true; kind: 'order'; order: PendingOrder }
+  | { ok: false; code: RejectCode; message: string };
+
+export interface ProviderStatus {
+  provider: 'alltick' | 'mock';
+  plan: string;
+  maxLiveSymbols: number | null;
+  liveSymbols: string[];
+  connected: boolean;
+  restCallsToday: number | null;
+  restDailyLimit: number | null;
+  outage: boolean;
+}
