@@ -112,7 +112,7 @@ export default function Notifications() {
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
         ListEmptyComponent={
           q === undefined ? null : (
-            <EmptyState icon="notifications-off-outline" title="All quiet" body="Fills, SL/TP hits, margin calls, support replies and messages from ProTrade show up here." />
+            <EmptyState icon="notifications-off-outline" title="All quiet" body="Fills, SL/TP hits, margin calls, support replies and messages from XN Markets show up here." />
           )
         }
       />

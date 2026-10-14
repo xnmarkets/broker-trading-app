@@ -19,7 +19,7 @@ export function useTableExport<T>(table: string, header: string[], toRow: (r: T)
   return async (rows: T[]) => {
     try {
       await log({ table, rows: rows.length, filters: window.location.search.slice(1) || undefined });
-      downloadCsv(`protrade-${table}-${istDay(Date.now())}.csv`, header, rows.map(toRow));
+      downloadCsv(`xn-markets-${table}-${istDay(Date.now())}.csv`, header, rows.map(toRow));
       toast.success(`Exported ${rows.length.toLocaleString("en-IN")} rows`, { description: "Recorded in the audit log." });
     } catch (e) {
       toast.error(errorMessage(e));

@@ -45,8 +45,8 @@ export function AppGate() {
   }
   if (compareVersions(APP_VERSION, cfg.minAppVersion) < 0) {
     return (
-      <Screen icon="cloud-download-outline" tone={colors.accent} title="Update required" body={`This version of ProTrade (${APP_VERSION}) is no longer supported. Update to ${cfg.minAppVersion} or later to keep practising.`}>
-        <Button title="Update ProTrade" icon="arrow-forward" size="lg" onPress={() => void Linking.openURL(STORE_URL!)} />
+      <Screen icon="cloud-download-outline" tone={colors.accent} title="Update required" body={`This version of XN Markets (${APP_VERSION}) is no longer supported. Update to ${cfg.minAppVersion} or later to keep practising.`}>
+        <Button title="Update XN Markets" icon="arrow-forward" size="lg" onPress={() => void Linking.openURL(STORE_URL!)} />
       </Screen>
     );
   }
@@ -96,7 +96,7 @@ function Blocked({ support }: { support: Support }) {
       icon="lock-closed-outline"
       tone={colors.down}
       title="Your account is blocked"
-      body="You can’t use ProTrade with this account right now. If you think this is a mistake, contact support and quote your account number.">
+      body="You can’t use XN Markets with this account right now. If you think this is a mistake, contact support and quote your account number.">
       <SupportLinks support={support} />
       <Button title="Sign out" tone="ghost" onPress={() => void signOut()} />
     </Screen>
@@ -131,7 +131,7 @@ function AcceptTerms({ accountId, terms }: { accountId: string; terms: { version
       </ScrollView>
       <View style={{ padding: space.lg, paddingBottom: insets.bottom + space.lg, gap: space.sm }}>
         <Txt v="small" style={{ textAlign: 'center', lineHeight: 17 }}>
-          By continuing you accept these terms. ProTrade is a practice simulator: balances are virtual and have no monetary value.
+          By continuing you accept these terms. XN Markets is a practice simulator: balances are virtual and have no monetary value.
         </Txt>
         <Button title="I accept" size="lg" loading={busy} onPress={() => void accept()} />
       </View>

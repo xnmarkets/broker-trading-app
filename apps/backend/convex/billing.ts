@@ -333,7 +333,7 @@ export const orderGuard = internalQuery({
     const no = (message: string) => ({ ok: false as const, message });
     if (acc.status !== "ACTIVE") return no("Your account is blocked. Contact support.");
     const app = await getAppConfig(ctx);
-    if (!app.proEnabled) return no("ProTrade Pro isn’t available right now.");
+    if (!app.proEnabled) return no("XN Markets Pro isn’t available right now.");
     const since = Date.now() - 3600_000;
     const recent = await ctx.db
       .query("payments")
@@ -478,7 +478,7 @@ export const markPaid = internalMutation({
     await ctx.db.insert("notifications", {
       accountId: acc._id,
       kind: "pro_activated",
-      title: "ProTrade Pro is active",
+      title: "XN Markets Pro is active",
       body: `Payment received. Pro is active until ${formatDay(proUntil)}.`,
       symbol: null,
       refId: paymentId,

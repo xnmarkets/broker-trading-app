@@ -7,12 +7,12 @@ import { accountById } from "./engine";
 // identified by the token's `tokenIdentifier` (Clerk issuer + user id). Every account-scoped
 // function checks ownership here; a mismatch looks exactly like a missing account.
 //
-// Admins sign in to a separate Clerk app ("ProTrade Admin"). Their tokens are never app users: an
+// Admins sign in to a separate Clerk app ("XN Markets Admin"). Their tokens are never app users: an
 // admin token can't own or open a trading account, and a user token can never act as an admin.
 
 const normIssuer = (url: string | undefined) => url?.trim().replace(/\/+$/, "") ?? "";
 
-/** The ProTrade Admin Clerk issuer, or "" when admin sign-in isn't configured. */
+/** The XN Markets Admin Clerk issuer, or "" when admin sign-in isn't configured. */
 export const adminIssuer = () => normIssuer(env.CLERK_ADMIN_JWT_ISSUER_DOMAIN);
 
 export const isAdminToken = (identity: Pick<UserIdentity, "issuer">) => {

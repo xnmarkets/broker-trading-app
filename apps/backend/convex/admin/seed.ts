@@ -426,7 +426,7 @@ export const demo = internalAction({
       proUntil.set(m.i, Math.max(proUntil.get(m.i) ?? 0, m.paidAt) + m.days * DAY_MS);
       if (!firstPaid.has(m.i)) firstPaid.set(m.i, m.paidAt);
       activity.push({ kind: "pro_purchase", accountId: ids[m.i]!, text: `${maskPhone(plans[m.i]!.phone)} bought Pro · ${m.days >= 360 ? "12 months" : "30 days"} · ₹${((d.amount as number) / 100).toLocaleString("en-IN")}`, refId: payIds[k]!, at: m.paidAt });
-      notes.push({ accountId: ids[m.i]!, kind: "pro_activated", title: "ProTrade Pro is active", body: "Payment received.", symbol: null, refId: d.paymentId, read: true, route: "/pro" });
+      notes.push({ accountId: ids[m.i]!, kind: "pro_activated", title: "XN Markets Pro is active", body: "Payment received.", symbol: null, refId: d.paymentId, read: true, route: "/pro" });
       if (m.coupon && coupon) redemptions.push({ couponId: coupon, accountId: ids[m.i]!, paymentId: payIds[k]!, discount: (d.listAmount as number) - (d.amount as number) });
     });
     // Refunds: one full with revoke, one partial keeping Pro, one full keeping Pro.

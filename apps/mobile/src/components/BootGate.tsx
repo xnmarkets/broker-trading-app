@@ -54,7 +54,7 @@ function Loading() {
       )}
       {slow && !error ? (
         <Txt v="small" style={{ marginTop: space.lg, textAlign: 'center', paddingHorizontal: space.xxl, lineHeight: 18 }}>
-          {conn === 'online' ? 'Loading your account…' : 'Can’t reach ProTrade yet — check your internet connection.'}
+          {conn === 'online' ? 'Loading your account…' : 'Can’t reach XN Markets yet — check your internet connection.'}
         </Txt>
       ) : null}
     </View>
@@ -95,11 +95,14 @@ function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => v
       <ScrollView contentContainerStyle={[styles.pad, { paddingTop: insets.top + 36, paddingBottom: insets.bottom + 24, flexGrow: 1 }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <LogoMark size={34} />
-          <Txt style={{ fontFamily: font.bold, fontSize: 20, color: colors.text, letterSpacing: -0.4 }}>ProTrade</Txt>
+          <Txt style={{ fontFamily: font.bold, fontSize: 20, color: colors.text, letterSpacing: -0.4 }}>XN Markets</Txt>
           <View style={styles.demo}>
             <Txt style={{ fontFamily: font.bold, fontSize: 10, letterSpacing: 1, color: colors.accent }}>DEMO</Txt>
           </View>
         </View>
+        <Txt v="caption" style={{ marginTop: space.sm }}>
+          All in one trading app
+        </Txt>
 
         <Txt style={styles.headline}>Trade real markets.{'\n'}Risk nothing.</Txt>
         <Txt v="body" color={colors.textDim} style={{ marginTop: space.md, lineHeight: 22 }}>

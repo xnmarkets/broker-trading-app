@@ -7,7 +7,7 @@ import { isAdminToken } from "../lib/auth";
 import { can, LIMITS, type Permission, type Role } from "./permissions";
 
 // Every admin function starts with `requireAdmin(ctx, permission)`. It checks, in order: there is
-// an identity; it was issued by the ProTrade Admin Clerk app (never a mobile user's token); the
+// an identity; it was issued by the XN Markets Admin Clerk app (never a mobile user's token); the
 // admin row is active; the role grants the permission. Anything else is FORBIDDEN.
 
 export type Me = {

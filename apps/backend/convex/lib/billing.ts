@@ -1,6 +1,6 @@
 import { env } from "../_generated/server";
 
-// ProTrade Pro: a pass bought with real money (Razorpay) that unlocks app features. It never adds
+// XN Markets Pro: a pass bought with real money (Razorpay) that unlocks app features. It never adds
 // virtual funds and nothing is ever paid out; virtual balances have no monetary value.
 
 /** The original two plans; they seed the `plans` table (lib/plans.ts). */

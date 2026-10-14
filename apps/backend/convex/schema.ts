@@ -46,7 +46,7 @@ export const notificationKind = v.union(
   v.literal("announcement"),
   v.literal("support_reply"),
 );
-/** ProTrade Pro passes sold through Razorpay. They unlock app features only, never virtual funds. */
+/** XN Markets Pro passes sold through Razorpay. They unlock app features only, never virtual funds. */
 export const paymentStatus = v.union(
   v.literal("created"),
   v.literal("paid"),
@@ -186,7 +186,7 @@ export default defineSchema({
     marginCallLevel: v.string(),
     stopOutLevel: v.string(),
     marginCallActive: v.boolean(),
-    /** ProTrade Pro is active until this time (ms). Unset = never bought. */
+    /** XN Markets Pro is active until this time (ms). Unset = never bought. */
     proUntil: v.optional(v.number()),
     /** Clerk user (token identifier) that owns the account. Unset = a pre-login device account. */
     owner: v.optional(v.string()),

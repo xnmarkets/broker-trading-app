@@ -10,7 +10,7 @@ export type AppConfig = Omit<Doc<"appConfig">, "_id" | "_creationTime">;
 export function defaultAppConfig(): AppConfig {
   const demo = demoConfig();
   return {
-    maintenance: { on: false, message: "ProTrade is down for scheduled maintenance. Please check back shortly." },
+    maintenance: { on: false, message: "XN Markets is down for scheduled maintenance. Please check back shortly." },
     minAppVersion: "0.0.0",
     demoStartingBalance: demo.startingBalance,
     defaultLeverage: demo.defaultLeverage,
@@ -18,7 +18,7 @@ export function defaultAppConfig(): AppConfig {
     maxVirtualBalance: demo.maxBalance,
     proEnabled: true,
     couponsEnabled: false,
-    supportEmail: "support@protrade.app",
+    supportEmail: "",
     supportPhone: "",
     supportWhatsApp: "",
   };

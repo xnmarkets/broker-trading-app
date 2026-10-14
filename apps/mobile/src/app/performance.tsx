@@ -88,7 +88,7 @@ function Locked() {
     <View style={{ flex: 1, justifyContent: 'center', paddingHorizontal: space.xl }}>
       <EmptyState
         icon="lock-closed-outline"
-        title="Part of ProTrade Pro"
+        title="Part of XN Markets Pro"
         body="Win rate, profit factor, equity curve and results by market, built from every trade you close."
         action={<Button title="See plans" icon="sparkles" onPress={() => router.replace('/pro')} />}
       />

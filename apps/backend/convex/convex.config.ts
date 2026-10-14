@@ -24,9 +24,9 @@ const app = defineApp({
     /** Secret set on the Razorpay webhook pointing at <site URL>/razorpay/webhook. Unset = webhook off. */
     RAZORPAY_WEBHOOK_SECRET: v.optional(v.string()),
     DEMO_DEFAULT_LEVERAGE: v.optional(v.string()),
-    /** Clerk Frontend API URL of the separate "ProTrade Admin" Clerk app (admin site sign-in). */
+    /** Clerk Frontend API URL of the separate "XN Markets Admin" Clerk app (admin site sign-in). */
     CLERK_ADMIN_JWT_ISSUER_DOMAIN: v.optional(v.string()),
-    /** Secret key of the ProTrade Admin Clerk app: invitations and 2FA status. */
+    /** Secret key of the XN Markets Admin Clerk app: invitations and 2FA status. */
     CLERK_ADMIN_SECRET_KEY: v.optional(v.string()),
     /** Secret key of the mobile app's Clerk app: ban, sign out everywhere, delete on erasure. */
     CLERK_APP_SECRET_KEY: v.optional(v.string()),

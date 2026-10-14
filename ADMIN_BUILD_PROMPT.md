@@ -1,6 +1,6 @@
-# Build Prompt: ProTrade Admin (web)
+# Build Prompt: XN Markets Admin (web)
 
-You are building the admin website for **ProTrade**, a trading-simulator mobile app, inside this
+You are building the admin website for **XN Markets**, a trading-simulator mobile app, inside this
 repository, as a **Next.js app styled with shadcn/ui and deployed on Vercel**. The client must be able to run the whole product from this site without asking for
 changes: every user, account, payment, market setting, message and legal text is visible and
 manageable here, every action is audited, and the site looks and feels like a premium fintech
@@ -14,8 +14,8 @@ start a milestone until the previous one meets its acceptance criteria.
 
 ## 1. Product rules you must not break
 
-ProTrade is a **simulator**. Users practise trading with **virtual US dollars that have no monetary
-value**. The only real money in the system is **ProTrade Pro**, a feature pass sold through
+XN Markets is a **simulator**. Users practise trading with **virtual US dollars that have no monetary
+value**. The only real money in the system is **XN Markets Pro**, a feature pass sold through
 Razorpay. This is required by the client's development agreement and by Indian law (FEMA, RBI
 directions, the Online Gaming Act 2025).
 
@@ -118,10 +118,10 @@ white trend arrow (`apps/mobile/src/components/chrome.tsx`).
 - **No other UI kits:** no MUI, Ant, Chakra or Mantine. Feature components go in
   `src/components/<feature>/`, built only from shadcn primitives and Tailwind. Extend shadcn through
   variants (`cva`) and props, not by rewriting its internals.
-- **Theme:** map the ProTrade brand onto shadcn's CSS variables in `src/app/globals.css`, in
+- **Theme:** map the XN Markets brand onto shadcn's CSS variables in `src/app/globals.css`, in
   `:root` for light and `.dark` for dark:
 
-  | shadcn variable | ProTrade value (dark) |
+  | shadcn variable | XN Markets value (dark) |
   | --- | --- |
   | `background` / `card` / `popover` | `#06080B` / `#0D1015` / `#13171E` |
   | `foreground` / `muted-foreground` | `#EDF0F5` / `#A2ABB9` |
@@ -185,7 +185,7 @@ white trend arrow (`apps/mobile/src/components/chrome.tsx`).
   - Install: pnpm (detected from `pnpm-lock.yaml`). Build command: the default `next build`.
 - **Environment variables:**
   - `NEXT_PUBLIC_CONVEX_URL`
-  - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (the **ProTrade Admin** Clerk app)
+  - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` (the **XN Markets Admin** Clerk app)
   - `NEXT_PUBLIC_APP_ENV` (`dev` or `prod`)
 
   Document them in `apps/admin/.env.example`; never commit real values.
@@ -203,7 +203,7 @@ white trend arrow (`apps/mobile/src/components/chrome.tsx`).
 
 ## 4. Admin sign-in, roles and audit
 
-**Clerk "ProTrade Admin" application:**
+**Clerk "XN Markets Admin" application:**
 - Email + password sign-in, with **TOTP two-factor required**.
 - Sign-ups disabled; admins join by invitation only. Session lifetime 12 h, inactivity timeout 30 min.
 - Add it as a second provider in `auth.config.ts`, issuer `CLERK_ADMIN_JWT_ISSUER_DOMAIN`, with
@@ -562,7 +562,7 @@ Test every change on the USB-connected phone with `pnpm phone` (see README), not
 - **No shortcuts:** no admin-only data reaches the mobile app's public functions. Don't relax
   `ownedAccount` or any existing check.
 - **Secrets:** no secret ever reaches the browser. The Next.js server on Vercel holds only the
-  ProTrade Admin `CLERK_SECRET_KEY`, which `clerkMiddleware` needs. Every other secret lives in
+  XN Markets Admin `CLERK_SECRET_KEY`, which `clerkMiddleware` needs. Every other secret lives in
   Convex env only: the mobile Clerk app's `CLERK_SECRET_KEY` (stored in Convex as
   `CLERK_APP_SECRET_KEY` to avoid confusion), `CLERK_ADMIN_SECRET_KEY`, `RAZORPAY_KEY_SECRET`,
   `RAZORPAY_WEBHOOK_SECRET` and `ALLTICK_TOKEN`.
@@ -616,9 +616,9 @@ It also backfills `dailyStats`, so every chart has data on first open.
 Each milestone ends with its acceptance criteria met, tests green and a commit.
 
 1. **Foundations.**
-   - **App:** `apps/admin` Next.js scaffold, shadcn init with the ProTrade theme, providers,
+   - **App:** `apps/admin` Next.js scaffold, shadcn init with the XN Markets theme, providers,
      Clerk middleware.
-   - **Auth and audit:** ProTrade Admin Clerk app, second auth provider, `admins` +
+   - **Auth and audit:** XN Markets Admin Clerk app, second auth provider, `admins` +
      `requireAdmin` + `adminAudit`, owner bootstrap.
    - **Shell:** layout with the shadcn Sidebar, environment badge and ⌘K skeleton.
    - **Deploy:** the `protrade-admin-dev` Vercel project, deploying from GitHub.
@@ -792,6 +792,6 @@ continue from "What's left". Don't redo finished work.
   `npx convex run admin/seed:demo` (refuses on prod), env vars per section 3.4 / 9
   (`CLERK_ADMIN_JWT_ISSUER_DOMAIN`, `CLERK_ADMIN_SECRET_KEY`, `CLERK_APP_SECRET_KEY`,
   `CLERK_APP_DASHBOARD_URL`, `ADMIN_SITE_URL`, `APP_ENV=prod` on prod).
-- Needs the user: the ProTrade Admin Clerk app (email+password, TOTP required, invitations only,
+- Needs the user: the XN Markets Admin Clerk app (email+password, TOTP required, invitations only,
   Convex integration), the two Vercel projects, and phone testing.
 - Lint hook in this repo rejects `.filter()` on DB queries and unbounded `.collect()`; use indexes.

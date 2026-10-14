@@ -89,7 +89,7 @@ http.route({
     const title = status === "paid" ? "Payment received" : status === "pending" ? "Payment processing" : "Payment didn’t go through";
     const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>
 <body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#06080B;color:#EDF0F5;font:16px system-ui,sans-serif;text-align:center">
-<div><h1 style="font-size:22px;margin:0 0 8px">${title}</h1><p style="color:#A2ABB9;margin:0">You can return to ProTrade.</p></div></body>`;
+<div><h1 style="font-size:22px;margin:0 0 8px">${title}</h1><p style="color:#A2ABB9;margin:0">You can return to XN Markets.</p></div></body>`;
     return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
   }),
 });

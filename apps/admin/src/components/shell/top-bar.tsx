@@ -31,7 +31,7 @@ export function TopBar() {
             </>
           )}
           <BreadcrumbItem>
-            {detail ? <a href={item!.href}>{item!.title}</a> : <BreadcrumbPage>{item?.title ?? "ProTrade Admin"}</BreadcrumbPage>}
+            {detail ? <a href={item!.href}>{item!.title}</a> : <BreadcrumbPage>{item?.title ?? "XN Markets Admin"}</BreadcrumbPage>}
           </BreadcrumbItem>
           {detail && (
             <>

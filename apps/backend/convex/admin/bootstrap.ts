@@ -5,7 +5,7 @@ import { audit, invalid } from "./lib";
 /**
  * Creates the first Owner. Works only while no admin exists. Run it once per deployment:
  *   npx convex run admin/bootstrap:createOwner '{"email":"you@example.com","name":"Your Name"}'
- * then invite that email in the ProTrade Admin Clerk app and sign in.
+ * then invite that email in the XN Markets Admin Clerk app and sign in.
  */
 export const createOwner = internalMutation({
   args: { email: v.string(), name: v.optional(v.string()) },

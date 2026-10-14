@@ -89,7 +89,7 @@ export default function RevenuePage() {
 
   return (
     <>
-      <PageHeader title="Revenue & reports" description="Real money from ProTrade Pro, in ₹. Refunds are counted on the day they were made." actions={<RangePicker />} />
+      <PageHeader title="Revenue & reports" description="Real money from XN Markets Pro, in ₹. Refunds are counted on the day they were made." actions={<RangePicker />} />
       <div className="space-y-6">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Tile icon={IndianRupee} label="Net revenue" loading={loading} value={inr(net)} sub={`${inr(totals.gross)} gross − ${inr(totals.refunds)} refunds`} />

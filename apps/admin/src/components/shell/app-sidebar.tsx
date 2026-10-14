@@ -33,11 +33,11 @@ export function AppSidebar() {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild tooltip="ProTrade Admin">
+            <SidebarMenuButton size="lg" asChild tooltip="XN Markets Admin">
               <Link href="/">
                 <Logo className="size-8" />
                 <div className="grid flex-1 text-left leading-tight">
-                  <span className="truncate font-semibold tracking-tight">ProTrade Admin</span>
+                  <span className="truncate font-semibold tracking-tight">XN Markets Admin</span>
                   <span className="truncate text-xs text-muted-foreground">{me.deployment}</span>
                 </div>
                 <EnvBadge />

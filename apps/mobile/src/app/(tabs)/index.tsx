@@ -140,7 +140,7 @@ export default function Home() {
     <View style={{ flex: 1, paddingTop: insets.top }}>
       <View style={styles.header}>
         <LogoMark size={30} />
-        <Txt style={{ fontFamily: font.bold, fontSize: 19, color: colors.text, letterSpacing: -0.4, marginLeft: 10 }}>ProTrade</Txt>
+        <Txt style={{ fontFamily: font.bold, fontSize: 19, color: colors.text, letterSpacing: -0.4, marginLeft: 10 }}>XN Markets</Txt>
         <View style={styles.demo}>
           <Txt style={{ fontFamily: font.bold, fontSize: 9.5, letterSpacing: 1, color: colors.accent }}>DEMO</Txt>
         </View>

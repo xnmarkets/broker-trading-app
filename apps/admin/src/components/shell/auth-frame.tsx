@@ -11,22 +11,22 @@ export function AuthFrame({ children, title, subtitle }: { children: ReactNode; 
         <div className="pointer-events-none absolute -right-32 bottom-0 size-[420px] rounded-full bg-success/10 blur-3xl" />
         <div className="relative flex items-center gap-3">
           <Logo className="size-9" />
-          <span className="text-lg font-semibold tracking-tight">ProTrade Admin</span>
+          <span className="text-lg font-semibold tracking-tight">XN Markets Admin</span>
           <EnvBadge />
         </div>
         <div className="relative max-w-md space-y-4">
           <h1 className="text-4xl font-semibold tracking-tight text-balance">Run the whole product from one console.</h1>
           <p className="text-muted-foreground text-pretty">
             Users, Pro payments, markets, messages and legal text: live, permissioned and audited. Virtual balances stay virtual;
-            the only real money here is ProTrade Pro.
+            the only real money here is XN Markets Pro.
           </p>
         </div>
-        <p className="relative text-xs text-muted-foreground">Sign-in is by invitation only. Two-factor authentication is required.</p>
+        <p className="relative text-xs text-muted-foreground">XN Markets · All in one trading app. Sign-in is by invitation only. Two-factor authentication is required.</p>
       </section>
       <section className="flex flex-col items-center justify-center gap-6 px-4 py-10">
         <div className="flex items-center gap-3 lg:hidden">
           <Logo className="size-8" />
-          <span className="font-semibold">ProTrade Admin</span>
+          <span className="font-semibold">XN Markets Admin</span>
           <EnvBadge />
         </div>
         <div className="text-center">

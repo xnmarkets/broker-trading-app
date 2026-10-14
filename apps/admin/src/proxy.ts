@@ -1,6 +1,6 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-// Every route needs a ProTrade Admin session except sign-in and invitation sign-up. This is only
+// Every route needs a XN Markets Admin session except sign-in and invitation sign-up. This is only
 // the front door: Convex checks the admin's role on every function call.
 const isPublic = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
 

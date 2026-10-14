@@ -71,7 +71,7 @@ export default function OverviewPage() {
           <KpiCard icon={UsersRound} label="Monthly active users" info="Distinct accounts active in the 30 days up to the latest day." loading={loading} raw={k?.users.mau} value={num(k?.users.mau ?? 0)} delta={k && delta(k.users.mau, k.users.prevMau)} spark={series && filled((d) => d.mau)} />
         </Section>
 
-        <Section title="Pro and revenue" hint={money ? "Real money: ProTrade Pro only, in ₹." : undefined}>
+        <Section title="Pro and revenue" hint={money ? "Real money: XN Markets Pro only, in ₹." : undefined}>
           <KpiCard icon={Crown} label="Pro subscribers active" loading={loading} raw={k?.pro.active} value={num(k?.pro.active ?? 0)} delta={k && k.pro.prevActive !== null ? delta(k.pro.active, k.pro.prevActive) : undefined} spark={series && filled((d) => d.proActive)} href="/users?pro=active" />
           <KpiCard icon={Percent} label="Conversion to Pro" info="Users who have ever paid for Pro, out of all users." loading={loading} value={pct(k?.pro.conversionPct ?? 0)} sub={k && `${num(k.pro.payingUsers)} paying users`} />
           {money && k?.revenue !== null && (

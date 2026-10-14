@@ -43,7 +43,7 @@ export default function PlansPage() {
     <>
       <PageHeader
         title="Plans & coupons"
-        description="What ProTrade Pro costs in the app. Price changes apply to new orders only; past payments keep their amount and days."
+        description="What XN Markets Pro costs in the app. Price changes apply to new orders only; past payments keep their amount and days."
         actions={
           canEdit && (
             <>

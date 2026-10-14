@@ -12,7 +12,7 @@ import { colors, space } from '@/theme';
 const TYPES = ['terms', 'privacy', 'refund', 'simulator_notice'] as const;
 type DocType = (typeof TYPES)[number];
 
-/** A legal document (terms, privacy, refund policy, simulator notice), as published by ProTrade. */
+/** A legal document (terms, privacy, refund policy, simulator notice), as published by XN Markets. */
 export default function LegalDoc() {
   const insets = useSafeAreaInsets();
   const { type } = useLocalSearchParams<{ type: string }>();

@@ -85,7 +85,7 @@ export default function PaymentsPage() {
     <>
       <PageHeader
         title="Payments"
-        description="ProTrade Pro orders and payments from Razorpay. This is the only real money in ProTrade."
+        description="XN Markets Pro orders and payments from Razorpay. This is the only real money in XN Markets."
         actions={
           <>
             <Button variant="outline" asChild>

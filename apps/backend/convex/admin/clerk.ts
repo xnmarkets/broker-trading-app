@@ -6,7 +6,7 @@ import { requireAdminAction } from "./lib";
 
 // Clerk Backend API calls. Two Clerk apps, two secrets, both only in Convex env:
 //   CLERK_APP_SECRET_KEY   - the mobile app (ban, sign out everywhere, delete, last sign-in)
-//   CLERK_ADMIN_SECRET_KEY - ProTrade Admin (invitations, 2FA status)
+//   CLERK_ADMIN_SECRET_KEY - XN Markets Admin (invitations, 2FA status)
 // The database change (block, erase, ...) is the source of truth and is audited in its own
 // mutation; these calls follow it from the scheduler, so a Clerk outage never loses an action.
 

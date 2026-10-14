@@ -57,7 +57,7 @@ export const directory = query({
   },
 });
 
-/** Creates the admin row and sends a Clerk invitation from the ProTrade Admin app. */
+/** Creates the admin row and sends a Clerk invitation from the XN Markets Admin app. */
 export const invite = action({
   args: { email: v.string(), name: v.string(), role },
   returns: v.object({ id: v.id("admins"), invitationSent: v.boolean(), message: v.string() }),

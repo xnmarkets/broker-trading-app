@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * ProTrade brand on shadcn's variables. Dark is the default theme; light is derived from the same
+ * XN Markets brand on shadcn's variables. Dark is the default theme; light is derived from the same
  * hues. Components never hard-code colours: they use these tokens through Tailwind.
  */
 :root {

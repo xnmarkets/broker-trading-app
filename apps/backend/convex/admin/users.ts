@@ -817,7 +817,7 @@ export const grantPro = mutation({
     await ctx.db.insert("notifications", {
       accountId,
       kind: "pro_granted",
-      title: "ProTrade Pro added",
+      title: "XN Markets Pro added",
       body: `Support added ${days} days of Pro. It's active until ${formatDay(proUntil)}.`,
       symbol: null,
       refId: null,
@@ -1060,7 +1060,7 @@ export const collectData = internalMutation({
     const { owner: _owner, search: _search, ...account } = acc;
     return {
       exportedAt: new Date().toISOString(),
-      note: "Virtual balances and P/L are simulated and have no monetary value. Payments are real ProTrade Pro purchases, in paise.",
+      note: "Virtual balances and P/L are simulated and have no monetary value. Payments are real XN Markets Pro purchases, in paise.",
       account: strip(account),
       trades: trades.map(strip),
       ledger: ledgerRows.map(strip),

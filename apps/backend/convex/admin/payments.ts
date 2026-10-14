@@ -13,7 +13,7 @@ import { audit, forbidden, invalid, requireAdmin, requireAdminAction, requireRea
 import { pageV } from "./shape";
 
 // Payments, refunds, reconciliation and the webhook log (admin section 6.4). Real money here is
-// only ProTrade Pro: Razorpay orders, payments and refunds. Card / UPI / bank details are never
+// only XN Markets Pro: Razorpay orders, payments and refunds. Card / UPI / bank details are never
 // stored; links go to the Razorpay dashboard instead.
 
 export const paymentRowV = v.object({

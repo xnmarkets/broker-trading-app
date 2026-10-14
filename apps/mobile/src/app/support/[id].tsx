@@ -67,7 +67,7 @@ export default function Ticket() {
                   <Txt style={{ fontSize: 14.5, lineHeight: 20, color: mine ? '#fff' : colors.text }}>{m.body}</Txt>
                 </View>
                 <Txt v="small" style={{ fontSize: 11, marginTop: 4 }}>
-                  {mine ? 'You' : 'ProTrade support'} · {timeAgo(m.createdAt)}
+                  {mine ? 'You' : 'XN Markets support'} · {timeAgo(m.createdAt)}
                 </Txt>
               </View>
             );

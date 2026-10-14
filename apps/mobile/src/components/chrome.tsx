@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { memo, useEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Defs, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg';
+import Svg, { Defs, G, LinearGradient as SvgGradient, Path, Rect, Stop } from 'react-native-svg';
 import { useApp, useQuote, useSpec } from '@/lib/store';
 import { useToasts, type ToastItem } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
@@ -12,18 +12,25 @@ import { Txt } from './ui';
 
 // ---------------- Logo ----------------
 
+// The XN Markets mark (white wedge + gold "XN") on a black rounded square. Source: brand/xn-icon.svg.
+const XN_PATH = 'M24 0 H38 L70 48 H56 Z M56 0 H70 L38 48 H24 Z M74 0 H86 V48 H74 Z M100 0 H112 V48 H100 Z M74 0 H88 L112 48 H98 Z';
+
 export function LogoMark({ size = 30 }: { size?: number }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 32 32">
+    <Svg width={size} height={size} viewBox="0 0 64 64">
       <Defs>
-        <SvgGradient id="lg" x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0" stopColor="#A597FF" />
-          <Stop offset="1" stopColor="#5B45F0" />
+        <SvgGradient id="xn-gold" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#FFE25C" />
+          <Stop offset="0.55" stopColor="#F7BC0A" />
+          <Stop offset="1" stopColor="#DB9A00" />
         </SvgGradient>
       </Defs>
-      <Rect x="0" y="0" width="32" height="32" rx="9" fill="url(#lg)" />
-      <Path d="M8 21.5 L13.5 15 L17.5 18.5 L24 10.5" stroke="#fff" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      <Path d="M19.5 10.5 H24 V15" stroke="#fff" strokeWidth="2.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      <Rect x="0" y="0" width="64" height="64" rx="14" fill="#000" stroke="#2A313D" strokeWidth="1" />
+      <G transform="translate(7 20.5) scale(0.446)">
+        <Path d="M0 0 L19 24 L0 24 Z" fill="#fff" />
+        <Path d="M0 24 L19 24 L0 48 Z" fill="#CFCFD4" />
+        <Path d={XN_PATH} fill="url(#xn-gold)" />
+      </G>
     </Svg>
   );
 }

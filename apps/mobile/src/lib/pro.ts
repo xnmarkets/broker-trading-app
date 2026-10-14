@@ -3,7 +3,7 @@ import { api } from './convex';
 import { useApp } from './store';
 import { useNow } from './useNow';
 
-/** ProTrade Pro for this device's account: a paid pass for app features. It never adds virtual funds. */
+/** XN Markets Pro for this device's account: a paid pass for app features. It never adds virtual funds. */
 export function usePro() {
   const accountId = useApp((s) => s.accountId);
   const status = useQuery(api.billing.status, accountId ? { accountId } : 'skip');

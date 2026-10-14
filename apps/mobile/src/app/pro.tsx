@@ -72,7 +72,7 @@ export default function Pro() {
     setOrder(null);
     if (r.status === 'paid') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast({ tone: 'success', title: 'ProTrade Pro is active', body: 'Performance analytics are unlocked.' });
+      toast({ tone: 'success', title: 'XN Markets Pro is active', body: 'Performance analytics are unlocked.' });
     } else if (r.status === 'pending') {
       toast({ tone: 'warn', title: 'Payment processing', body: r.message });
       sync();
@@ -88,7 +88,7 @@ export default function Pro() {
       <View style={styles.header}>
         <IconButton name="chevron-back" onPress={goBack} />
         <Txt v="title" style={{ fontSize: 20 }}>
-          ProTrade Pro
+          XN Markets Pro
         </Txt>
       </View>
 

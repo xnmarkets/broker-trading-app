@@ -23,12 +23,12 @@ const DEFAULT_BODIES: Record<LegalType, string> = {
   simulator_notice: NOTICE,
   terms: `# Terms of use
 
-ProTrade is a **trading simulator** for learning. ${NOTICE}
+XN Markets is a **trading simulator** for learning. ${NOTICE}
 
 ## Your account
 You sign in with your phone number. Keep access to your phone secure; you're responsible for activity on your account.
 
-## ProTrade Pro
+## XN Markets Pro
 Pro is a paid pass that unlocks app features such as performance analytics. It never adds virtual funds and has no cash value.
 
 ## Fair use
@@ -43,7 +43,7 @@ We collect your phone number (to sign you in), your simulated trading activity, 
 We use this data to run the app, keep it secure and answer support requests. You can ask for a copy of your data or for it to be erased through Help & feedback.`,
   refund: `# Refund policy
 
-ProTrade Pro is a digital pass. If something went wrong with your purchase, contact us through Help & feedback within 7 days and we'll review it. Approved refunds go back to the original payment method through Razorpay, usually within 5–7 working days. A refund may end or shorten your Pro access.`,
+XN Markets Pro is a digital pass. If something went wrong with your purchase, contact us through Help & feedback within 7 days and we'll review it. Approved refunds go back to the original payment method through Razorpay, usually within 5–7 working days. A refund may end or shorten your Pro access.`,
 };
 
 export type LegalDocView = { type: LegalType; version: number; title: string; bodyMarkdown: string; publishedAt: number | null };

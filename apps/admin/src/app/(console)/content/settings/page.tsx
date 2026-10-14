@@ -234,7 +234,7 @@ function SettingsForm({ cfg }: { cfg: Config }) {
           </div>
         </Section>
 
-        <Section icon={Crown} title="ProTrade Pro" description="The feature pass sold through Razorpay. The only real money in ProTrade.">
+        <Section icon={Crown} title="XN Markets Pro" description="The feature pass sold through Razorpay. The only real money in XN Markets.">
           <FormField
             control={form.control}
             name="proEnabled"
@@ -271,7 +271,7 @@ function SettingsForm({ cfg }: { cfg: Config }) {
           <div className="grid gap-4 sm:grid-cols-3">
             {(
               [
-                ["supportEmail", "Email", "support@protrade.app"],
+                ["supportEmail", "Email", "support@example.com"],
                 ["supportPhone", "Phone", "+91 98765 43210"],
                 ["supportWhatsApp", "WhatsApp", "+91 98765 43210"],
               ] as const

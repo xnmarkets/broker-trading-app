@@ -117,7 +117,7 @@ describe("content and app settings", () => {
     await as.mutation(api.admin.content.publishLegal, {
       type: "simulator_notice",
       title: "Practice trading only",
-      bodyMarkdown: "ProTrade is a simulator. Every balance is virtual and has no monetary value; it can't be withdrawn or exchanged for anything.",
+      bodyMarkdown: "XN Markets is a simulator. Every balance is virtual and has no monetary value; it can't be withdrawn or exchanged for anything.",
     });
     expect((await t.query(api.config.public, {})).simulatorNotice.title).toBe("Practice trading only");
   });

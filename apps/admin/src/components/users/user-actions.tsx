@@ -301,7 +301,7 @@ export const APP_ROUTES = [
   { value: "none", label: "No link" },
   { value: "/", label: "Home" },
   { value: "/markets", label: "Markets" },
-  { value: "/pro", label: "ProTrade Pro" },
+  { value: "/pro", label: "XN Markets Pro" },
   { value: "/performance", label: "Performance (Pro)" },
   { value: "/wallet", label: "Wallet" },
   { value: "/notifications", label: "Inbox" },
@@ -392,7 +392,7 @@ export function useExportUserData(id: Id<"accounts">, number: string) {
     const t = toast.loading("Collecting the user's data…");
     try {
       const json = await exportData({ accountId: id });
-      downloadBlob(`protrade-user-${number}.json`, new Blob([json], { type: "application/json" }));
+      downloadBlob(`xn-markets-user-${number}.json`, new Blob([json], { type: "application/json" }));
       toast.success("Data export downloaded", { id: t, description: "Recorded in the audit log." });
     } catch (e) {
       const { errorMessage } = await import("@/lib/errors");

@@ -299,7 +299,7 @@ function ActionsMenu({
           {can("users.pro") && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuLabel>ProTrade Pro</DropdownMenuLabel>
+              <DropdownMenuLabel>XN Markets Pro</DropdownMenuLabel>
               <DropdownMenuItem onSelect={() => onAction("grant")}>
                 <Gift /> {proActive ? "Extend Pro" : "Grant Pro"}
               </DropdownMenuItem>

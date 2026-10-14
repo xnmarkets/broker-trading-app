@@ -10,8 +10,8 @@ const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains", 
 const envTag = APP_ENV === "prod" ? "PROD" : "DEV";
 
 export const metadata: Metadata = {
-  title: { default: `ProTrade Admin · ${envTag}`, template: `%s · ProTrade Admin · ${envTag}` },
-  description: "Run ProTrade: users, payments, markets, messages and settings.",
+  title: { default: `XN Markets Admin · ${envTag}`, template: `%s · XN Markets Admin · ${envTag}` },
+  description: "XN Markets - all in one trading app. Admin console for users, payments, markets, messages and settings.",
   robots: { index: false, follow: false },
   icons: { icon: "/icon.svg" },
 };

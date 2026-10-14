@@ -1,4 +1,4 @@
-# ProTrade: demo trading app
+# XN Markets: demo trading app
 
 A forex / metals / crypto trading app with **virtual money** and **real market data from AllTick**.
 Users sign in with their phone number (Clerk, SMS code) and get a $10,000 demo account that follows
@@ -47,7 +47,7 @@ The next time the app is opened, the backend notices the change, clears cached s
 and starts streaming from AllTick. See [docs/market-data.md](docs/market-data.md) for the plan
 limits and the Convex free-tier budget.
 
-### ProTrade Pro (Razorpay)
+### XN Markets Pro (Razorpay)
 
 Pro is a paid pass (₹199 for 1 month, ₹1,499 for 12 months) that unlocks the Performance screen:
 win rate, profit factor, equity curve and results by market. It never adds virtual funds, and nothing
@@ -126,12 +126,12 @@ before publishing there.
 
 ## Admin console (`apps/admin`)
 
-A Next.js + shadcn/ui site for running ProTrade: users, Pro payments and refunds, plans and
+A Next.js + shadcn/ui site for running XN Markets: users, Pro payments and refunds, plans and
 coupons, markets and risk, messages, support, legal documents, app settings, admins and the audit
 log. Every admin action is permission-checked on the server and audited.
 
 ```bash
-cp apps/admin/.env.example apps/admin/.env.local   # fill in the ProTrade Admin Clerk keys
+cp apps/admin/.env.example apps/admin/.env.local   # fill in the XN Markets Admin Clerk keys
 pnpm admin                                         # http://localhost:3100
 ```
 
@@ -139,7 +139,7 @@ pnpm admin                                         # http://localhost:3100
 
 ```bash
 npx convex env set CLERK_ADMIN_JWT_ISSUER_DOMAIN https://<admin-app>.clerk.accounts.dev
-npx convex env set CLERK_ADMIN_SECRET_KEY sk_...     # ProTrade Admin Clerk app (invites, 2FA status)
+npx convex env set CLERK_ADMIN_SECRET_KEY sk_...     # XN Markets Admin Clerk app (invites, 2FA status)
 npx convex env set CLERK_APP_SECRET_KEY sk_...       # the mobile Clerk app (ban, sign-out, erase)
 npx convex env set CLERK_APP_DASHBOARD_URL https://dashboard.clerk.com/apps/<app>/instances/<instance>
 npx convex env set ADMIN_SITE_URL https://<admin-site>
@@ -188,7 +188,7 @@ pnpm typecheck
 - **Safety**: a stale-feed guard. With no fresh tick for 20–45 s, trading pauses with "Prices
   delayed" and P/L freezes at the last valid price.
 - **Inbox**: notifications for fills, SL / TP hits, margin calls and stop-outs.
-- **ProTrade Pro**: a Razorpay-paid pass that unlocks performance analytics (see above). The
+- **XN Markets Pro**: a Razorpay-paid pass that unlocks performance analytics (see above). The
   practice-trading notice is shown on the welcome screen and in Settings (`src/lib/legal.ts`).
 
 Not built yet (per the full spec in `BUILD_PROMPT.md`): auth, admin panel, KYC, push notifications, and

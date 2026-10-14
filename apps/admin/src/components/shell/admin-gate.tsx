@@ -32,7 +32,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
     return (
       <NoAccess
         title="Couldn't verify your session"
-        body="Convex didn't accept the sign-in token. The ProTrade Admin Clerk app may not have the Convex integration activated, or CLERK_ADMIN_JWT_ISSUER_DOMAIN isn't set on this deployment."
+        body="Convex didn't accept the sign-in token. The XN Markets Admin Clerk app may not have the Convex integration activated, or CLERK_ADMIN_JWT_ISSUER_DOMAIN isn't set on this deployment."
         action={<Button onClick={() => void clerk.signOut({ redirectUrl: "/sign-in" })}>Sign out</Button>}
       />
     );
@@ -45,7 +45,7 @@ export function AdminGate({ children }: { children: ReactNode }) {
       body={
         me?.status === "inactive"
           ? "An Owner deactivated this admin account. Ask them to reactivate it."
-          : `${email ?? "This account"} isn't a ProTrade admin. Ask an Owner to invite this email from Admins & roles.`
+          : `${email ?? "This account"} isn't a XN Markets admin. Ask an Owner to invite this email from Admins & roles.`
       }
       action={
         <SignOutButton redirectUrl="/sign-in">

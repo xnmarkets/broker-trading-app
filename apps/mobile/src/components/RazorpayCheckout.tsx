@@ -140,7 +140,7 @@ function checkoutHtml(o: CheckoutOrder): string {
     order_id: o.orderId,
     amount: o.amount,
     currency: o.currency,
-    name: 'ProTrade',
+    name: 'XN Markets',
     description: o.description,
     redirect: true,
     callback_url: o.callbackUrl,

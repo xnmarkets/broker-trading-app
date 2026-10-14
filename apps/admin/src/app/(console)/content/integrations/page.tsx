@@ -28,7 +28,7 @@ export default function IntegrationsPage() {
           <Service
             icon={CreditCard}
             title="Razorpay"
-            description="Takes payments for ProTrade Pro."
+            description="Takes payments for XN Markets Pro."
             badge={<Badge variant={i.razorpay.mode === "live" ? "success" : i.razorpay.mode === "test" ? "warning" : "muted"}>{i.razorpay.mode === "off" ? "Not configured" : `${i.razorpay.mode.toUpperCase()} mode`}</Badge>}
           >
             <Row label="Key id">{i.razorpay.keyId ? <span className="font-mono text-xs">{i.razorpay.keyId}</span> : <Missing>RAZORPAY_KEY_ID</Missing>}</Row>

@@ -111,7 +111,7 @@ export default function Settings() {
           />
         </Section>
 
-        <Section title="ProTrade Pro">
+        <Section title="XN Markets Pro">
           <Item
             label="Status"
             right={
