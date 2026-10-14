@@ -8,21 +8,30 @@ import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
 import { useApp, useQuote, useSpec } from '@/lib/store';
 import { colors, font, radius, space } from '@/theme';
 import { LogoMark } from './chrome';
+import { DEV_LOGIN_AVAILABLE, PhoneSignIn } from './PhoneSignIn';
 import { ChangePill, FlashPrice, SymbolIcon } from './market';
 import { Button, Txt } from './ui';
 
-/** Full-screen states shown before the tabs: loading and first-run welcome. */
+/** Full-screen states shown before the tabs: loading, and welcome + phone sign-in when signed out. */
 export function BootGate() {
   const phase = useBoot((s) => s.phase);
+  const [signingIn, setSigningIn] = useState<'phone' | 'dev' | null>(null);
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]}>
-      {phase === 'welcome' ? <Welcome /> : <Loading />}
+      {phase !== 'signedOut' ? (
+        <Loading />
+      ) : signingIn ? (
+        <PhoneSignIn dev={signingIn === 'dev'} onBack={() => setSigningIn(null)} />
+      ) : (
+        <Welcome onContinue={() => setSigningIn('phone')} onDev={() => setSigningIn('dev')} />
+      )}
     </View>
   );
 }
 
 function Loading() {
   const conn = useApp((s) => s.conn);
+  const error = useBoot((s) => s.error);
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setSlow(true), 6000);
@@ -31,8 +40,17 @@ function Loading() {
   return (
     <View style={styles.center}>
       <LogoMark size={56} />
-      <ActivityIndicator color={colors.accent} style={{ marginTop: space.xxl }} />
-      {slow ? (
+      {error ? (
+        <>
+          <Txt v="small" style={{ marginTop: space.xxl, textAlign: 'center', paddingHorizontal: space.xxl, lineHeight: 18 }}>
+            {error}
+          </Txt>
+          <Button title="Try again" tone="secondary" size="sm" style={{ marginTop: space.lg }} onPress={() => void useBoot.getState().openAccount()} />
+        </>
+      ) : (
+        <ActivityIndicator color={colors.accent} style={{ marginTop: space.xxl }} />
+      )}
+      {slow && !error ? (
         <Txt v="small" style={{ marginTop: space.lg, textAlign: 'center', paddingHorizontal: space.xxl, lineHeight: 18 }}>
           {conn === 'online' ? 'Loading your account…' : 'Can’t reach ProTrade yet — check your internet connection.'}
         </Txt>
@@ -55,27 +73,12 @@ function TickerRow({ symbol }: { symbol: string }) {
   );
 }
 
-function Welcome() {
-  const createAccount = useBoot((s) => s.createAccount);
+function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => void }) {
   const conn = useApp((s) => s.conn);
   const status = useApp((s) => s.status);
   const order = useApp((s) => s.symbolOrder);
   const tickers = [...new Set(['EURUSD', 'XAUUSD', 'BTCUSD', ...order])].filter((s) => order.includes(s)).slice(0, 3);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
-
-  const open = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await createAccount();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const source = status?.provider === 'alltick' ? 'AllTick' : 'a simulated feed';
   return (
@@ -119,12 +122,10 @@ function Welcome() {
         </View>
 
         <View style={{ flex: 1, minHeight: space.xxl }} />
-        {error ? (
-          <Txt v="small" color={colors.down} style={{ marginBottom: space.sm, textAlign: 'center' }}>
-            {error}
-          </Txt>
+        <Button title="Continue with phone number" size="lg" icon="arrow-forward" onPress={onContinue} />
+        {DEV_LOGIN_AVAILABLE ? (
+          <Button title="Continue as dev" tone="ghost" size="sm" icon="code-slash" style={{ marginTop: space.sm }} onPress={onDev} />
         ) : null}
-        <Button title="Open demo account" size="lg" icon="arrow-forward" loading={busy} onPress={open} />
         <Txt v="small" style={{ textAlign: 'center', marginTop: space.md, fontSize: 11, lineHeight: 15.5 }}>
           <Txt style={{ fontFamily: font.semibold, fontSize: 11, color: colors.textDim }}>{SIMULATOR_NOTICE_TITLE}. </Txt>
           {SIMULATOR_NOTICE}

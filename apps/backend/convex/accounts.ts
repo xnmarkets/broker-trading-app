@@ -1,27 +1,56 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { ConvexError } from "convex/values";
 import {
   accountById,
   addFunds as addFundsTx,
   createAccount,
+  reject,
   ordersOf,
   positionsOf,
   resetAccount,
   setLeverage as setLeverageTx,
 } from "./lib/engine";
+import { ownedAccount } from "./lib/auth";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
 import { ledgerType, notificationKind } from "./schema";
 
-// Demo accounts have no login: the app keeps its account id on the device. Ids are unguessable.
+// Every account belongs to a signed-in user (Clerk phone login). Account functions take the
+// account id and check ownership; someone else's account looks the same as a missing one.
 
 const okV = v.union(v.object({ ok: v.literal(true) }), rejectV);
 
-export const create = mutation({
-  args: {},
+/**
+ * The signed-in user's account, created on first sign-in. A device that used the app before login
+ * existed passes its old account id, and that account (balance, history, Pro) moves to the user,
+ * as long as nobody has claimed it yet.
+ */
+export const claim = mutation({
+  args: { deviceAccountId: v.optional(v.string()) },
   returns: v.object({ id: v.string() }),
-  handler: async (ctx) => ({ id: await createAccount(ctx) }),
+  handler: async (ctx, { deviceAccountId }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError("Sign in to open your account.");
+    const owner = identity.tokenIdentifier;
+    const phone = identity.phoneNumber ? { phone: identity.phoneNumber } : {};
+    const mine = await ctx.db
+      .query("accounts")
+      .withIndex("by_owner", (q) => q.eq("owner", owner))
+      .first();
+    if (mine) return { id: mine._id };
+    const legacy = deviceAccountId ? await accountById(ctx, deviceAccountId) : null;
+    if (legacy && legacy.owner === undefined) {
+      await ctx.db.patch(legacy._id, { owner, ...phone });
+      return { id: legacy._id };
+    }
+    const id = await createAccount(ctx);
+    await ctx.db.patch(id, { owner, ...phone });
+    return { id };
+  },
 });
+
+const notMine = () => reject("NOT_FOUND");
 
 /** Account, open positions and pending orders. Live P/L is computed on the client from the board. */
 export const get = query({
@@ -41,7 +70,7 @@ export const get = query({
     }),
   ),
   handler: async (ctx, { accountId }) => {
-    const acc = await accountById(ctx, accountId);
+    const acc = await ownedAccount(ctx, accountId);
     if (!acc) return null;
     const positions = (await positionsOf(ctx, acc._id)).sort((a, b) => b.openedAt - a.openedAt);
     const orders = (await ordersOf(ctx, acc._id)).sort((a, b) => b.createdAt - a.createdAt);
@@ -62,19 +91,22 @@ export const get = query({
 export const setLeverage = mutation({
   args: { accountId: v.string(), leverage: v.number() },
   returns: okV,
-  handler: async (ctx, { accountId, leverage }) => await setLeverageTx(ctx, accountId, leverage),
+  handler: async (ctx, { accountId, leverage }) =>
+    (await ownedAccount(ctx, accountId)) ? await setLeverageTx(ctx, accountId, leverage) : notMine(),
 });
 
 export const addFunds = mutation({
   args: { accountId: v.string(), amount: v.string() },
   returns: okV,
-  handler: async (ctx, { accountId, amount }) => await addFundsTx(ctx, accountId, amount),
+  handler: async (ctx, { accountId, amount }) =>
+    (await ownedAccount(ctx, accountId)) ? await addFundsTx(ctx, accountId, amount) : notMine(),
 });
 
 export const reset = mutation({
   args: { accountId: v.string(), balance: v.optional(v.string()) },
   returns: okV,
   handler: async (ctx, { accountId, balance }) => {
+    if (!(await ownedAccount(ctx, accountId))) return notMine();
     if (balance !== undefined && !/^\d{1,7}(\.\d{1,2})?$/.test(balance)) {
       return { ok: false as const, code: "INVALID_REQUEST", message: "Invalid balance" };
     }
@@ -86,7 +118,7 @@ export const trades = query({
   args: { accountId: v.string(), from: v.optional(v.number()) },
   returns: v.array(tradeV),
   handler: async (ctx, { accountId, from }) => {
-    const acc = await accountById(ctx, accountId);
+    const acc = await ownedAccount(ctx, accountId);
     if (!acc) return [];
     const rows = await ctx.db
       .query("trades")
@@ -111,7 +143,7 @@ export const ledger = query({
     }),
   ),
   handler: async (ctx, { accountId }) => {
-    const acc = await accountById(ctx, accountId);
+    const acc = await ownedAccount(ctx, accountId);
     if (!acc) return [];
     const rows = await ctx.db
       .query("ledger")
@@ -148,7 +180,7 @@ export const notifications = query({
     ),
   }),
   handler: async (ctx, { accountId }) => {
-    const acc = await accountById(ctx, accountId);
+    const acc = await ownedAccount(ctx, accountId);
     if (!acc) return { unread: 0, items: [] };
     const rows = await ctx.db
       .query("notifications")
@@ -179,7 +211,7 @@ export const markRead = mutation({
   args: { accountId: v.string() },
   returns: v.null(),
   handler: async (ctx, { accountId }) => {
-    const acc = await accountById(ctx, accountId);
+    const acc = await ownedAccount(ctx, accountId);
     if (!acc) return null;
     const unread = await ctx.db
       .query("notifications")

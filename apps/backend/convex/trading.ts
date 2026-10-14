@@ -7,12 +7,17 @@ import {
   modifyOrder as modifyOrderTx,
   modifyPosition as modifyPositionTx,
   placeOrder as placeOrderTx,
+  reject,
 } from "./lib/engine";
+import { ownedAccount } from "./lib/auth";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, tradeV } from "./lib/shape";
 import { pendingType, side } from "./schema";
 
-// Clients send intents; fills always use the server's current quote.
+// Clients send intents; fills always use the server's current quote. Every call is checked against
+// the signed-in user's account; someone else's account looks the same as a missing one.
+
+const notMine = () => reject("NOT_FOUND");
 
 const nullablePrice = v.optional(v.union(v.string(), v.null()));
 
@@ -34,6 +39,7 @@ export const placeOrder = mutation({
     rejectV,
   ),
   handler: async (ctx, { accountId, ...req }) => {
+    if (!(await ownedAccount(ctx, accountId))) return notMine();
     if (req.idempotencyKey.length < 8 || req.lots.length > 12) {
       return { ok: false as const, code: "INVALID_REQUEST", message: "Invalid request" };
     }
@@ -45,14 +51,16 @@ export const modifyPosition = mutation({
   args: { accountId: v.string(), positionId: v.string(), sl: v.union(v.string(), v.null()), tp: v.union(v.string(), v.null()) },
   returns: v.union(v.object({ ok: v.literal(true), position: positionV }), rejectV),
   handler: async (ctx, { accountId, positionId, sl, tp }) =>
-    await modifyPositionTx(ctx, await loadMarket(ctx), accountId, positionId, sl, tp),
+    (await ownedAccount(ctx, accountId))
+      ? await modifyPositionTx(ctx, await loadMarket(ctx), accountId, positionId, sl, tp)
+      : notMine(),
 });
 
 export const closePosition = mutation({
   args: { accountId: v.string(), positionId: v.string() },
   returns: v.union(v.object({ ok: v.literal(true), trade: tradeV }), rejectV),
   handler: async (ctx, { accountId, positionId }) =>
-    await closePositionTx(ctx, await loadMarket(ctx), accountId, positionId),
+    (await ownedAccount(ctx, accountId)) ? await closePositionTx(ctx, await loadMarket(ctx), accountId, positionId) : notMine(),
 });
 
 export const modifyOrder = mutation({
@@ -65,13 +73,14 @@ export const modifyOrder = mutation({
   },
   returns: v.union(v.object({ ok: v.literal(true), order: orderV }), rejectV),
   handler: async (ctx, { accountId, orderId, ...patch }) =>
-    await modifyOrderTx(ctx, await loadMarket(ctx), accountId, orderId, patch),
+    (await ownedAccount(ctx, accountId)) ? await modifyOrderTx(ctx, await loadMarket(ctx), accountId, orderId, patch) : notMine(),
 });
 
 export const cancelOrder = mutation({
   args: { accountId: v.string(), orderId: v.string() },
   returns: v.union(v.object({ ok: v.literal(true), order: orderV }), rejectV),
-  handler: async (ctx, { accountId, orderId }) => await cancelOrderTx(ctx, accountId, orderId),
+  handler: async (ctx, { accountId, orderId }) =>
+    (await ownedAccount(ctx, accountId)) ? await cancelOrderTx(ctx, accountId, orderId) : notMine(),
 });
 
 export const expire = internalMutation({

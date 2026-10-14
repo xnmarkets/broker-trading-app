@@ -5,6 +5,7 @@
   "scripts": {
     "backend": "pnpm --filter @protrade/backend dev",
     "mobile": "pnpm --filter @protrade/mobile start",
+    "phone": "pnpm --filter @protrade/mobile phone",
     "deploy:backend": "pnpm --filter @protrade/backend deploy",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck"

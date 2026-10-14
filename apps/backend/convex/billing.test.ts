@@ -10,7 +10,9 @@ const SECRET = "test_secret_123";
 const WEBHOOK_SECRET = "whsec_456";
 const DAY = 86_400_000;
 
-type T = ReturnType<typeof convexTest>;
+type T = ReturnType<ReturnType<typeof convexTest>["withIdentity"]>;
+const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice" };
+const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob" };
 
 /** A fake Razorpay API: orders get sequential ids; payments are whatever the test registers. */
 function fakeRazorpay() {
@@ -50,7 +52,7 @@ function fakeRazorpay() {
 }
 
 async function newAccount(t: T) {
-  return (await t.mutation(api.accounts.create, {})).id;
+  return (await t.mutation(api.accounts.claim, {})).id;
 }
 
 async function buy(t: T, accountId: string, plan: "month" | "year" = "month") {
@@ -82,7 +84,7 @@ describe("billing", () => {
   });
 
   it("reports plans and test mode, without the secret", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const p = await t.query(api.billing.plans, {});
     expect(p).toMatchObject({ enabled: true, testMode: true, keyId: "rzp_test_abc" });
     expect(p.plans.map((x) => [x.id, x.amount])).toEqual([["month", 19_900], ["year", 149_900]]);
@@ -90,7 +92,7 @@ describe("billing", () => {
   });
 
   it("activates Pro after a verified payment, once", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     const order = await buy(t, accountId);
     expect(order).toMatchObject({ amount: 19_900, currency: "INR", keyId: "rzp_test_abc" });
@@ -118,7 +120,7 @@ describe("billing", () => {
   });
 
   it("rejects a forged signature", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     const order = await buy(t, accountId);
     rzp.pay(order.orderId, "pay_1");
@@ -127,19 +129,26 @@ describe("billing", () => {
     expect((await t.query(api.billing.status, { accountId })).proUntil).toBeNull();
   });
 
-  it("won't confirm another account's order", async () => {
-    const t = convexTest(schema, modules);
+  it("won't let another user confirm, sync or buy for an account", async () => {
+    const t = convexTest(schema, modules).withIdentity(ALICE);
+    const bob = t.withIdentity(BOB);
     const a = await newAccount(t);
-    const b = await newAccount(t);
+    const b = await newAccount(bob);
     const order = await buy(t, a);
     rzp.pay(order.orderId, "pay_1");
-    const res = await t.action(api.billing.confirm, { accountId: b, orderId: order.orderId, paymentId: "pay_1", signature: await sign(order.orderId, "pay_1") });
-    expect(res.ok).toBe(false);
-    expect((await t.query(api.billing.status, { accountId: b })).proUntil).toBeNull();
+    const signature = await sign(order.orderId, "pay_1");
+    // Bob with his own account id, Alice's order:
+    expect((await bob.action(api.billing.confirm, { accountId: b, orderId: order.orderId, paymentId: "pay_1", signature })).ok).toBe(false);
+    // Bob naming Alice's account:
+    expect((await bob.action(api.billing.confirm, { accountId: a, orderId: order.orderId, paymentId: "pay_1", signature })).ok).toBe(false);
+    expect(await bob.action(api.billing.sync, { accountId: a })).toEqual({ activated: 0 });
+    expect((await bob.action(api.billing.createOrder, { accountId: a, plan: "month" })).ok).toBe(false);
+    expect((await bob.query(api.billing.status, { accountId: a })).proUntil).toBeNull();
+    expect((await t.query(api.billing.status, { accountId: a })).proUntil).toBeNull();
   });
 
   it("captures an authorized payment before activating", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     const order = await buy(t, accountId);
     rzp.pay(order.orderId, "pay_9", { status: "authorized" });
@@ -149,7 +158,7 @@ describe("billing", () => {
   });
 
   it("ignores a payment for the wrong amount", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     const order = await buy(t, accountId);
     rzp.pay(order.orderId, "pay_2", { amount: 100 });
@@ -159,7 +168,7 @@ describe("billing", () => {
   });
 
   it("stacks a second purchase on top of the remaining time", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     const first = await buy(t, accountId, "month");
     rzp.pay(first.orderId, "pay_a");
@@ -172,7 +181,7 @@ describe("billing", () => {
   });
 
   it("sync activates a payment the app never confirmed", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     const order = await buy(t, accountId);
     expect(await t.action(api.billing.sync, { accountId })).toEqual({ activated: 0 });
@@ -184,7 +193,7 @@ describe("billing", () => {
   });
 
   it("limits how many orders an account can open per hour", async () => {
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     for (let i = 0; i < 10; i++) await buy(t, accountId);
     const res = await t.action(api.billing.createOrder, { accountId, plan: "month" });
@@ -193,7 +202,7 @@ describe("billing", () => {
 
   it("refuses orders when Razorpay keys are missing", async () => {
     vi.stubEnv("RAZORPAY_KEY_SECRET", "");
-    const t = convexTest(schema, modules);
+    const t = convexTest(schema, modules).withIdentity(ALICE);
     const accountId = await newAccount(t);
     const res = await t.action(api.billing.createOrder, { accountId, plan: "month" });
     expect(res.ok).toBe(false);
@@ -211,7 +220,7 @@ describe("billing", () => {
     beforeEach(() => vi.stubEnv("CONVEX_SITE_URL", "https://example.convex.site"));
 
     it("verifies the posted result and redirects to the done page", async () => {
-      const t = convexTest(schema, modules);
+      const t = convexTest(schema, modules).withIdentity(ALICE);
       const accountId = await newAccount(t);
       const order = await buy(t, accountId);
       expect(order.callbackUrl).toBe("https://example.convex.site/razorpay/callback");
@@ -227,7 +236,7 @@ describe("billing", () => {
     });
 
     it("passes Razorpay's failure reason on", async () => {
-      const t = convexTest(schema, modules);
+      const t = convexTest(schema, modules).withIdentity(ALICE);
       const res = await form(t, { "error[code]": "BAD_REQUEST_ERROR", "error[description]": "Payment failed" });
       const to = new URL(res.headers.get("Location")!);
       expect(to.searchParams.get("status")).toBe("failed");
@@ -235,7 +244,7 @@ describe("billing", () => {
     });
 
     it("doesn't activate on a forged post", async () => {
-      const t = convexTest(schema, modules);
+      const t = convexTest(schema, modules).withIdentity(ALICE);
       const accountId = await newAccount(t);
       const order = await buy(t, accountId);
       rzp.pay(order.orderId, "pay_f");
@@ -251,7 +260,7 @@ describe("billing", () => {
 
     it("activates Pro for a signed payment.captured event", async () => {
       vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET);
-      const t = convexTest(schema, modules);
+      const t = convexTest(schema, modules).withIdentity(ALICE);
       const accountId = await newAccount(t);
       const order = await buy(t, accountId);
       const body = JSON.stringify({
@@ -265,7 +274,7 @@ describe("billing", () => {
 
     it("rejects a bad signature", async () => {
       vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET);
-      const t = convexTest(schema, modules);
+      const t = convexTest(schema, modules).withIdentity(ALICE);
       const accountId = await newAccount(t);
       const order = await buy(t, accountId);
       const body = JSON.stringify({
@@ -278,7 +287,7 @@ describe("billing", () => {
     });
 
     it("is off until a webhook secret is set", async () => {
-      const t = convexTest(schema, modules);
+      const t = convexTest(schema, modules).withIdentity(ALICE);
       const res = await post(t, "{}", "x");
       expect(res.status).toBe(503);
     });

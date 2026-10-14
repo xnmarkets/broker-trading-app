@@ -101,7 +101,13 @@ export default defineSchema({
     marginCallActive: v.boolean(),
     /** ProTrade Pro is active until this time (ms). Unset = never bought. */
     proUntil: v.optional(v.number()),
-  }).index("by_number", ["number"]),
+    /** Clerk user (token identifier) that owns the account. Unset = a pre-login device account. */
+    owner: v.optional(v.string()),
+    /** The owner's phone number when the account was claimed (display only). */
+    phone: v.optional(v.string()),
+  })
+    .index("by_number", ["number"])
+    .index("by_owner", ["owner"]),
 
   positions: defineTable({
     accountId: v.id("accounts"),

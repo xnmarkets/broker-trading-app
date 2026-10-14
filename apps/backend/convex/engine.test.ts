@@ -9,7 +9,10 @@ const modules = import.meta.glob("./**/*.*s");
 const WED_NOON = Date.UTC(2026, 8, 30, 12, 0, 0);
 const RUNNER = "test-runner";
 
-type T = ReturnType<typeof convexTest>;
+/** A test client signed in as one user. */
+type T = ReturnType<ReturnType<typeof convexTest>["withIdentity"]>;
+const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice", phoneNumber: "+919800000001" };
+const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob" };
 
 /** Board with marked-up client quotes that are live right now. */
 async function seed(t: T, quotes: Record<string, [string, string]>) {
@@ -65,14 +68,14 @@ let acct: string;
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(WED_NOON);
-  t = convexTest(schema, modules);
+  t = convexTest(schema, modules).withIdentity(ALICE);
   // Client (already marked-up) prices. EURUSD markup is 3 points, gold 10.
   await seed(t, {
     EURUSD: ["1.10000", "1.10010"],
     USDJPY: ["150.000", "150.020"],
     XAUUSD: ["2400.00", "2400.40"],
   });
-  acct = (await t.mutation(api.accounts.create, {})).id;
+  acct = (await t.mutation(api.accounts.claim, {})).id;
 });
 
 afterEach(() => vi.useRealTimers());
@@ -145,11 +148,16 @@ describe("market orders", () => {
   });
 
   it("can't touch another account's position", async () => {
-    const other = (await t.mutation(api.accounts.create, {})).id;
+    const bob = t.withIdentity(BOB);
+    const other = (await bob.mutation(api.accounts.claim, {})).id;
     const r = await order(t, acct, {});
     if (!r.ok || r.kind !== "position") throw new Error("no fill");
-    const c = await t.mutation(api.trading.closePosition, { accountId: other, positionId: r.position.id });
+    // Bob with his own account, Alice's position:
+    const c = await bob.mutation(api.trading.closePosition, { accountId: other, positionId: r.position.id });
     expect(!c.ok && c.code).toBe("NOT_FOUND");
+    // Bob naming Alice's account:
+    const d = await bob.mutation(api.trading.closePosition, { accountId: acct, positionId: r.position.id });
+    expect(!d.ok && d.code).toBe("NOT_FOUND");
   });
 });
 

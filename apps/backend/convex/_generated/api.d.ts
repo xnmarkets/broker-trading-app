@@ -16,6 +16,7 @@ import type * as feed from "../feed.js";
 import type * as feedRunner from "../feedRunner.js";
 import type * as http from "../http.js";
 import type * as lib_alltick from "../lib/alltick.js";
+import type * as lib_auth from "../lib/auth.js";
 import type * as lib_billing from "../lib/billing.js";
 import type * as lib_candles from "../lib/candles.js";
 import type * as lib_config from "../lib/config.js";
@@ -42,6 +43,7 @@ declare const fullApi: ApiFromModules<{
   feedRunner: typeof feedRunner;
   http: typeof http;
   "lib/alltick": typeof lib_alltick;
+  "lib/auth": typeof lib_auth;
   "lib/billing": typeof lib_billing;
   "lib/candles": typeof lib_candles;
   "lib/config": typeof lib_config;

@@ -14,6 +14,8 @@ const app = defineApp({
     /** How often the feed writes quotes and runs the engine (ms). */
     FEED_INGEST_MS: v.optional(v.string()),
     DEMO_STARTING_BALANCE: v.optional(v.string()),
+    /** Clerk Frontend API URL (e.g. https://verb-noun-00.clerk.accounts.dev); read by auth.config.ts. */
+    CLERK_JWT_ISSUER_DOMAIN: v.optional(v.string()),
     /** Razorpay API keys (Dashboard → Account & Settings → API keys). rzp_test_… keys = test mode. */
     RAZORPAY_KEY_ID: v.optional(v.string()),
     RAZORPAY_KEY_SECRET: v.optional(v.string()),

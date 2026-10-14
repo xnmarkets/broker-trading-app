@@ -1,7 +1,8 @@
 # ProTrade: demo trading app
 
 A forex / metals / crypto trading app with **virtual money** and **real market data from AllTick**.
-There is no sign-up and no admin panel yet. Each device gets its own $10,000 demo account.
+Users sign in with their phone number (Clerk, SMS code) and get a $10,000 demo account that follows
+them to any device. There is no admin panel yet.
 
 ```text
 apps/mobile       Expo SDK 57 (React Native 0.86) client app, Android first
@@ -69,17 +70,32 @@ npx convex env set RAZORPAY_WEBHOOK_SECRET …           # optional, see below
   Razorpay webhook to `<CONVEX_SITE_URL>/razorpay/webhook` (events `payment.captured`, `order.paid`)
   and set `RAZORPAY_WEBHOOK_SECRET` to its secret.
 
-### On a phone over USB
+### Phone sign-in (Clerk)
 
-Expo Go isn't used for testing. Build a native APK against the dev deployment and install it:
+1. In the Clerk Dashboard, enable sign-up and sign-in with **Phone number** (SMS code) and turn off
+   required email and password. Under **SMS → Settings**, enable India (+91); only US and Canada are
+   on by default. Under **Integrations → Convex**, click **Activate**.
+2. Put the publishable key in `apps/mobile/.env`:
+   `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_…`
+3. Give Convex the Frontend API URL, then push so `auth.config.ts` picks it up:
 
 ```bash
-cd apps/mobile
-npx expo prebuild -p android --clean --no-install
-echo "sdk.dir=$HOME/Android/Sdk" > android/local.properties
-cd android && NODE_ENV=production EXPO_PUBLIC_CONVEX_URL=https://peaceful-emu-963.convex.cloud \
-  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=3
-adb install -r app/build/outputs/apk/release/app-release.apk
+cd apps/backend
+npx convex env set CLERK_JWT_ISSUER_DOMAIN https://<your-app>.clerk.accounts.dev
+npx convex dev --once
+```
+
+With a development key (`pk_test_`), the welcome screen also shows **Continue as dev**. It signs in
+with Clerk's test number +1 201 555 0100 and code 424242; no SMS is sent. SMS codes aren't included in
+Clerk's free plan in production.
+
+### On a phone over USB
+
+Expo Go isn't used for testing. With the phone plugged in (USB debugging on):
+
+```bash
+pnpm phone            # build against the dev backend, install, and open on the phone
+CLEAN=1 pnpm phone    # regenerate android/ first, after adding native packages
 ```
 
 ### Production deployment and APK

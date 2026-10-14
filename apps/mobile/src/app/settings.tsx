@@ -1,3 +1,4 @@
+import { useClerk, useUser } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
@@ -9,7 +10,6 @@ import { goBack } from '@/lib/nav';
 import { LWC_VERSION } from '@/chart/lwc.generated';
 import { Chip, IconButton, Txt } from '@/components/ui';
 import { CONVEX_URL, api, convex } from '@/lib/convex';
-import { useBoot } from '@/lib/bootstrap';
 import { dateTime, dayLabel } from '@/lib/format';
 import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
 import { usePro } from '@/lib/pro';
@@ -53,7 +53,10 @@ export default function Settings() {
   const accountId = useApp((s) => s.accountId);
   const status = useApp((s) => s.status);
   const conn = useApp((s) => s.conn);
-  const forget = useBoot((s) => s.forget);
+  const { signOut } = useClerk();
+  const { user } = useUser();
+  const phone = user?.primaryPhoneNumber?.phoneNumber ?? null;
+  const [signingOut, setSigningOut] = useState(false);
   const pro = usePro();
   const [lev, setLev] = useState<number | null>(null);
 
@@ -84,6 +87,25 @@ export default function Settings() {
         </Txt>
       </View>
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxxl }} keyboardShouldPersistTaps="handled">
+        <Section title="Signed in">
+          <Item label="Phone number" value={phone ?? '—'} />
+          <Item
+            label={signingOut ? 'Signing out…' : 'Sign out'}
+            onPress={
+              signingOut
+                ? undefined
+                : () => {
+                    setSigningOut(true);
+                    void signOut().catch((e: unknown) => {
+                      setSigningOut(false);
+                      toast({ tone: 'error', title: 'Couldn’t sign out', body: (e as Error).message });
+                    });
+                  }
+            }
+            last
+          />
+        </Section>
+
         <Section title="ProTrade Pro">
           <Item
             label="Status"
@@ -179,8 +201,12 @@ export default function Settings() {
 
         <Section title="About">
           <Item label="Version" value={version} />
-          <Item label="Charts" value={`Lightweight Charts ${LWC_VERSION}`} onPress={() => void Linking.openURL('https://www.tradingview.com/lightweight-charts/')} />
-          <Item label="Forget account on this device" onPress={forget} last />
+          <Item
+            label="Charts"
+            value={`Lightweight Charts ${LWC_VERSION}`}
+            onPress={() => void Linking.openURL('https://www.tradingview.com/lightweight-charts/')}
+            last
+          />
         </Section>
 
         <View style={styles.notice}>

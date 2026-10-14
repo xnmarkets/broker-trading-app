@@ -1,4 +1,4 @@
-import { useQuery } from 'convex/react';
+import { useConvexAuth, useQuery } from 'convex/react';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
@@ -21,7 +21,6 @@ import {
 } from '@protrade/shared';
 import { useBoot } from './bootstrap';
 import { api, convex } from './convex';
-import { save } from './storage';
 import { useApp } from './store';
 import { toast } from './toast';
 
@@ -113,8 +112,10 @@ export function LiveSync() {
   const focus = useApp((s) => s.focus);
   const board = useQuery(api.market.board) as BoardView | undefined;
   const status = useQuery(api.market.status);
-  const acct = useQuery(api.accounts.get, accountId ? { accountId } : 'skip');
-  const notes = useQuery(api.accounts.notifications, accountId ? { accountId } : 'skip');
+  const { isAuthenticated } = useConvexAuth();
+  const mine = isAuthenticated && accountId ? { accountId } : 'skip';
+  const acct = useQuery(api.accounts.get, mine);
+  const notes = useQuery(api.accounts.notifications, mine);
 
   const boardRef = useRef<BoardView | undefined>(undefined);
   const acctRef = useRef<AccountRow | null | undefined>(undefined);
@@ -162,10 +163,8 @@ export function LiveSync() {
     if (acct === undefined) return;
     acctRef.current = acct;
     if (acct === null && accountId) {
-      // The backend no longer knows this account (e.g. data was reset): start over.
-      void save('accountId', null);
-      useApp.getState().setAccount(null);
-      useBoot.getState().forget();
+      // The account is gone or isn't this user's (e.g. data was reset): open the user's account again.
+      void useBoot.getState().openAccount();
       return;
     }
     applyRef.current();

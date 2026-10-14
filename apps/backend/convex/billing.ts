@@ -14,6 +14,7 @@ import {
   type RzpOrder,
   type RzpPayment,
 } from "./lib/billing";
+import { ownedAccount, viewerId } from "./lib/auth";
 import { accountById } from "./lib/engine";
 import { paymentFields, proPlan } from "./schema";
 
@@ -70,7 +71,7 @@ export const status = query({
     ),
   }),
   handler: async (ctx, { accountId }) => {
-    const acc = await accountById(ctx, accountId);
+    const acc = await ownedAccount(ctx, accountId);
     if (!acc) return { proUntil: null, receipts: [] };
     const rows = await ctx.db
       .query("payments")
@@ -112,7 +113,9 @@ export const createOrder = action({
   handler: async (ctx, { accountId, plan }) => {
     const cfg = billingConfig();
     if (!cfg.enabled) return fail("Payments aren’t set up on this server yet.");
-    const guard = await ctx.runQuery(internal.billing.orderGuard, { accountId });
+    const owner = await viewerId(ctx);
+    if (!owner) return fail("Sign in to buy Pro.");
+    const guard = await ctx.runQuery(internal.billing.orderGuard, { accountId, owner });
     if (!guard) return fail("Account not found.");
     if (guard.recentOrders >= MAX_ORDERS_PER_HOUR) return fail("Too many payment attempts. Try again in an hour.");
     const p = PRO_PLANS[plan];
@@ -145,7 +148,11 @@ export const createOrder = action({
 export const confirm = action({
   args: { accountId: v.string(), orderId: v.string(), paymentId: v.string(), signature: v.string() },
   returns: v.union(v.object({ ok: v.literal(true), proUntil: v.number() }), failV),
-  handler: async (ctx, args): Promise<{ ok: true; proUntil: number } | Fail> => await confirmPayment(ctx, args),
+  handler: async (ctx, args): Promise<{ ok: true; proUntil: number } | Fail> => {
+    const owner = await viewerId(ctx);
+    if (!owner || !(await ctx.runQuery(internal.billing.orderGuard, { accountId: args.accountId, owner }))) return fail("Unknown order.");
+    return await confirmPayment(ctx, args);
+  },
 });
 
 /**
@@ -181,7 +188,9 @@ export const sync = action({
   handler: async (ctx, { accountId }): Promise<{ activated: number }> => {
     const cfg = billingConfig();
     if (!cfg.enabled) return { activated: 0 };
-    const open = await ctx.runQuery(internal.billing.openOrders, { accountId });
+    const owner = await viewerId(ctx);
+    if (!owner) return { activated: 0 };
+    const open = await ctx.runQuery(internal.billing.openOrders, { accountId, owner });
     let activated = 0;
     for (const row of open) {
       try {
@@ -226,11 +235,11 @@ async function settle(
 }
 
 export const orderGuard = internalQuery({
-  args: { accountId: v.string() },
+  args: { accountId: v.string(), owner: v.string() },
   returns: v.union(v.null(), v.object({ id: v.id("accounts"), recentOrders: v.number() })),
-  handler: async (ctx, { accountId }) => {
+  handler: async (ctx, { accountId, owner }) => {
     const acc = await accountById(ctx, accountId);
-    if (!acc) return null;
+    if (!acc || acc.owner !== owner) return null;
     const since = Date.now() - 3600_000;
     const recent = await ctx.db
       .query("payments")
@@ -261,11 +270,11 @@ export const paymentByOrder = internalQuery({
 });
 
 export const openOrders = internalQuery({
-  args: { accountId: v.string() },
+  args: { accountId: v.string(), owner: v.string() },
   returns: v.array(paymentDocV),
-  handler: async (ctx, { accountId }) => {
+  handler: async (ctx, { accountId, owner }) => {
     const acc = await accountById(ctx, accountId);
-    if (!acc) return [];
+    if (!acc || acc.owner !== owner) return [];
     const since = Date.now() - SYNC_WINDOW_MS;
     const rows = await ctx.db
       .query("payments")

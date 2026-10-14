@@ -3,23 +3,33 @@ import { api, convex, newClientId } from './convex';
 import { load, save } from './storage';
 import { DEFAULT_FAVORITES, useApp } from './store';
 
-type Phase = 'loading' | 'welcome' | 'ready';
+type Phase = 'loading' | 'signedOut' | 'ready';
 
 interface BootState {
   phase: Phase;
+  /** Device preferences (favorites, client id, any account id from before login) are loaded. */
+  restored: boolean;
   /** The account query has answered at least once (so screens have data). */
   accountLoaded: boolean;
+  /** Opening the signed-in user's account failed; the loading screen offers a retry. */
+  error: string | null;
   start: () => Promise<void>;
-  createAccount: () => Promise<void>;
-  /** Forgets the demo account on this device (the backend keeps it). */
-  forget: () => void;
+  /** Signed in: open the user's account (adopting this device's pre-login account, if any). */
+  openAccount: () => Promise<void>;
+  signedOut: () => void;
   markReady: () => void;
 }
 
-/** Start-up: restore this device's ids and favorites, then either the welcome screen or the app. */
+/** Account id last used on this device. Before login existed, this was the only credential. */
+let deviceAccountId: string | null = null;
+let opening: Promise<void> | null = null;
+
+/** Start-up: restore this device's ids and favorites. Sign-in state then decides the screen (see AuthSync). */
 export const useBoot = create<BootState>((set, get) => ({
   phase: 'loading',
+  restored: false,
   accountLoaded: false,
+  error: null,
 
   start: async () => {
     const [favorites, accountId, storedClientId] = await Promise.all([
@@ -29,25 +39,37 @@ export const useBoot = create<BootState>((set, get) => ({
     ]);
     const clientId = storedClientId ?? newClientId();
     if (!storedClientId) await save('clientId', clientId);
+    deviceAccountId = accountId;
     const app = useApp.getState();
     app.setFavorites(favorites);
-    app.setIds(accountId, clientId);
-    set({ phase: accountId ? 'ready' : 'welcome', accountLoaded: false });
+    app.setIds(null, clientId);
+    set({ restored: true });
   },
 
-  createAccount: async () => {
-    const { id } = await convex.mutation(api.accounts.create, {});
-    await save('accountId', id);
-    useApp.getState().setIds(id, useApp.getState().clientId);
-    set({ phase: 'ready', accountLoaded: false });
+  openAccount: () => {
+    opening ??= (async () => {
+      set({ phase: 'loading', error: null });
+      try {
+        const { id } = await convex.mutation(api.accounts.claim, deviceAccountId ? { deviceAccountId } : {});
+        deviceAccountId = id;
+        await save('accountId', id);
+        useApp.getState().setIds(id, useApp.getState().clientId);
+        set({ phase: 'ready', accountLoaded: false });
+      } catch {
+        set({ error: 'Couldn’t open your account. Check your connection and try again.' });
+      } finally {
+        opening = null;
+      }
+    })();
+    return opening;
   },
 
-  forget: () => {
-    void save('accountId', null);
+  // The stored account id stays: it's this user's own account, which nobody else can claim.
+  signedOut: () => {
     const app = useApp.getState();
     app.setAccount(null);
     app.setIds(null, app.clientId);
-    set({ phase: 'welcome', accountLoaded: false });
+    set({ phase: 'signedOut', accountLoaded: false, error: null });
   },
 
   markReady: () => {

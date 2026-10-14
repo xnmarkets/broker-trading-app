@@ -9,7 +9,9 @@ import {
   JetBrainsMono_500Medium,
   JetBrainsMono_700Bold,
 } from '@expo-google-fonts/jetbrains-mono';
-import { ConvexProvider } from 'convex/react';
+import { ClerkProvider, useAuth } from '@clerk/expo';
+import { tokenCache } from '@clerk/expo/token-cache';
+import { ConvexProviderWithClerk } from 'convex/react-clerk';
 import { useFonts } from 'expo-font';
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -21,6 +23,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ToastHost } from '@/components/chrome';
 import { BootGate } from '@/components/BootGate';
+import { AuthSync } from '@/lib/auth';
 import { useBoot } from '@/lib/bootstrap';
 import { convex } from '@/lib/convex';
 import { LiveSync } from '@/lib/live';
@@ -28,6 +31,9 @@ import { colors } from '@/theme';
 
 // Deep links (e.g. /symbol/EURUSD) keep the tabs underneath so back goes home.
 export const unstable_settings = { initialRouteName: '(tabs)' };
+
+const CLERK_PUBLISHABLE_KEY = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
+if (!CLERK_PUBLISHABLE_KEY) throw new Error('Set EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY in apps/mobile/.env (Clerk Dashboard → API keys).');
 
 void SplashScreen.preventAutoHideAsync();
 void SystemUI.setBackgroundColorAsync(colors.bg);
@@ -56,43 +62,48 @@ export default function RootLayout() {
   });
   const phase = useBoot((s) => s.phase);
   const accountLoaded = useBoot((s) => s.accountLoaded);
+  const restored = useBoot((s) => s.restored);
 
   useEffect(() => {
     void useBoot.getState().start();
   }, []);
 
   useEffect(() => {
-    if (fontsLoaded && phase !== 'loading') void SplashScreen.hideAsync();
-  }, [fontsLoaded, phase]);
+    // The boot screen takes over from here (sign-in state may need the network).
+    if (fontsLoaded && restored) void SplashScreen.hideAsync();
+  }, [fontsLoaded, restored]);
 
   if (!fontsLoaded) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.bg }}>
       <SafeAreaProvider>
-        <ConvexProvider client={convex}>
-          <LiveSync />
-          <ThemeProvider value={navTheme}>
-            <StatusBar style="light" />
-            <View style={{ flex: 1, backgroundColor: colors.bg }}>
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: colors.bg },
-                  animation: 'slide_from_right',
-                }}>
-                <Stack.Screen name="(tabs)" />
-                <Stack.Screen name="symbol/[symbol]" />
-                <Stack.Screen name="notifications" />
-                <Stack.Screen name="settings" />
-                <Stack.Screen name="pro" />
-                <Stack.Screen name="performance" />
-              </Stack>
-              {phase !== 'ready' || !accountLoaded ? <BootGate /> : null}
-            </View>
-            <ToastHost />
-          </ThemeProvider>
-        </ConvexProvider>
+        <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} tokenCache={tokenCache}>
+          <ConvexProviderWithClerk client={convex} useAuth={useAuth}>
+            <AuthSync />
+            <LiveSync />
+            <ThemeProvider value={navTheme}>
+              <StatusBar style="light" />
+              <View style={{ flex: 1, backgroundColor: colors.bg }}>
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: colors.bg },
+                    animation: 'slide_from_right',
+                  }}>
+                  <Stack.Screen name="(tabs)" />
+                  <Stack.Screen name="symbol/[symbol]" />
+                  <Stack.Screen name="notifications" />
+                  <Stack.Screen name="settings" />
+                  <Stack.Screen name="pro" />
+                  <Stack.Screen name="performance" />
+                </Stack>
+                {phase !== 'ready' || !accountLoaded ? <BootGate /> : null}
+              </View>
+              <ToastHost />
+            </ThemeProvider>
+          </ConvexProviderWithClerk>
+        </ClerkProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
