@@ -11,7 +11,9 @@ import {
   resetAccount,
   setLeverage as setLeverageTx,
 } from "./lib/engine";
-import { ownedAccount } from "./lib/auth";
+import { isAdminToken, ownedAccount } from "./lib/auth";
+import { getAppConfig } from "./lib/appConfig";
+import { maskPhone, searchTextOf } from "./lib/ids";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
 import { ledgerType, notificationKind } from "./schema";
@@ -32,6 +34,7 @@ export const claim = mutation({
   handler: async (ctx, { deviceAccountId }) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError("Sign in to open your account.");
+    if (isAdminToken(identity)) throw new ConvexError("Admin accounts can't open a trading account.");
     const owner = identity.tokenIdentifier;
     const phone = identity.phoneNumber ? { phone: identity.phoneNumber } : {};
     const mine = await ctx.db
@@ -40,12 +43,15 @@ export const claim = mutation({
       .first();
     if (mine) return { id: mine._id };
     const legacy = deviceAccountId ? await accountById(ctx, deviceAccountId) : null;
-    if (legacy && legacy.owner === undefined) {
-      await ctx.db.patch(legacy._id, { owner, ...phone });
-      return { id: legacy._id };
-    }
-    const id = await createAccount(ctx);
-    await ctx.db.patch(id, { owner, ...phone });
+    const id = legacy && legacy.owner === undefined ? legacy._id : await createAccount(ctx);
+    const acc = (await ctx.db.get(id))!;
+    await ctx.db.patch(id, { owner, ...phone, search: searchTextOf({ number: acc.number, owner, ...phone }) });
+    await ctx.db.insert("activity", {
+      kind: "signup",
+      accountId: id,
+      text: `${maskPhone(identity.phoneNumber)} signed up · #${acc.number}`,
+      refId: null,
+    });
     return { id };
   },
 });
@@ -60,7 +66,9 @@ export const get = query({
     v.object({
       id: v.string(),
       number: v.string(),
+      status: v.union(v.literal("ACTIVE"), v.literal("BLOCKED")),
       leverage: v.number(),
+      leverageOptions: v.array(v.number()),
       balance: v.string(),
       marginCallLevel: v.string(),
       stopOutLevel: v.string(),
@@ -77,7 +85,9 @@ export const get = query({
     return {
       id: acc._id,
       number: acc.number,
+      status: acc.status,
       leverage: acc.leverage,
+      leverageOptions: (await getAppConfig(ctx)).leverageOptions,
       balance: acc.balance,
       marginCallLevel: acc.marginCallLevel,
       stopOutLevel: acc.stopOutLevel,
@@ -174,6 +184,7 @@ export const notifications = query({
         body: v.string(),
         symbol: v.union(v.string(), v.null()),
         refId: v.union(v.string(), v.null()),
+        route: v.union(v.string(), v.null()),
         createdAt: v.number(),
         read: v.boolean(),
       }),
@@ -200,6 +211,7 @@ export const notifications = query({
         body: n.body,
         symbol: n.symbol,
         refId: n.refId,
+        route: n.route ?? null,
         createdAt: Math.floor(n._creationTime),
         read: n.read,
       })),

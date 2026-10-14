@@ -5,6 +5,7 @@ import {
   type BidAsk,
   type RateLookup,
   type RejectCode,
+  type SymbolSpec,
 } from "@protrade/shared";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -43,22 +44,69 @@ export async function ensureBoard(ctx: MutationCtx): Promise<Board> {
   return (await ctx.db.get(id))!;
 }
 
+/** Admin overrides per symbol (Markets & risk). Missing fields fall back to the shared spec. */
+export type SymbolOverrides = Record<
+  string,
+  Pick<Doc<"symbolSettings">, "tradingPaused" | "spreadMarkupPoints" | "commissionPerLot" | "maxLeverage">
+>;
+
+export async function loadOverrides(ctx: QueryCtx): Promise<SymbolOverrides> {
+  const out: SymbolOverrides = {};
+  for (const row of await ctx.db.query("symbolSettings").take(100)) out[row.symbol] = row;
+  return out;
+}
+
+/** The shared spec with the admin's overrides applied. */
+export function mergeSpec(base: SymbolSpec, o: SymbolOverrides[string] | undefined): SymbolSpec {
+  if (!o) return base;
+  return {
+    ...base,
+    ...(o.spreadMarkupPoints !== null ? { spreadMarkupPoints: o.spreadMarkupPoints } : {}),
+    ...(o.commissionPerLot !== null ? { commissionPerLot: o.commissionPerLot } : {}),
+    ...(o.maxLeverage !== null ? { maxLeverage: o.maxLeverage } : {}),
+  };
+}
+
+/** `getSpec` plus the admin's overrides; the engine and the quote markup use this. */
+export async function specFor(ctx: QueryCtx, symbol: string): Promise<SymbolSpec | undefined> {
+  const base = getSpec(symbol);
+  if (!base) return undefined;
+  const row = await ctx.db
+    .query("symbolSettings")
+    .withIndex("by_symbol", (q) => q.eq("symbol", symbol))
+    .unique();
+  return mergeSpec(base, row ?? undefined);
+}
+
 /** A point-in-time view of prices used by the engine. */
 export interface Market {
   now: number;
+  /** Symbol spec with admin overrides. */
+  spec(symbol: string): SymbolSpec | undefined;
+  /** New orders are refused while an admin has paused the symbol; closing stays allowed. */
+  paused(symbol: string): boolean;
   lastQuote(symbol: string): BidAsk | undefined;
   /** Conversion rates use the last valid quote; they don't need to be tick-fresh. */
   rates: RateLookup;
   tradable(symbol: string): { ok: true; quote: BidAsk } | { ok: false; code: RejectCode };
 }
 
-export function makeMarket(board: Pick<BoardFields, "quotes" | "live" | "feed">, now: number): Market {
+export function makeMarket(
+  board: Pick<BoardFields, "quotes" | "live" | "feed">,
+  now: number,
+  overrides: SymbolOverrides = {},
+): Market {
   const lastQuote = (symbol: string): BidAsk | undefined => {
     const q = board.quotes[symbol];
     return q ? { bid: q.bid, ask: q.ask } : undefined;
   };
   return {
     now,
+    spec(symbol) {
+      const base = getSpec(symbol);
+      return base ? mergeSpec(base, overrides[symbol]) : undefined;
+    },
+    paused: (symbol) => overrides[symbol]?.tradingPaused === true,
     lastQuote,
     rates: lastQuote,
     tradable(symbol) {
@@ -75,7 +123,7 @@ export function makeMarket(board: Pick<BoardFields, "quotes" | "live" | "feed">,
 }
 
 export async function loadMarket(ctx: QueryCtx): Promise<Market> {
-  return makeMarket(await readBoard(ctx), Date.now());
+  return makeMarket(await readBoard(ctx), Date.now(), await loadOverrides(ctx));
 }
 
 const DEFAULTS = ["EURUSD", "XAUUSD", "BTCUSD", "GBPUSD", "USDJPY", ...SYMBOLS.map((s) => s.symbol)];

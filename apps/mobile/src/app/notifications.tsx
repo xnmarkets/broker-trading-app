@@ -26,6 +26,10 @@ const KIND: Record<AppNotification['kind'], { icon: keyof typeof Ionicons.glyphM
   funds_added: { icon: 'wallet-outline', color: colors.up },
   account_reset: { icon: 'refresh', color: colors.warn },
   pro_activated: { icon: 'sparkles', color: colors.accent },
+  pro_granted: { icon: 'gift-outline', color: colors.accent },
+  admin_message: { icon: 'chatbubble-ellipses-outline', color: colors.accent },
+  announcement: { icon: 'megaphone-outline', color: colors.warn },
+  support_reply: { icon: 'help-buoy-outline', color: colors.up },
 };
 
 export default function Notifications() {

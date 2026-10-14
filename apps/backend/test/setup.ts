@@ -1,0 +1,16 @@
+/// <reference types="vite/client" />
+import aggregateTest from "@convex-dev/aggregate/test";
+import rateLimiterTest from "@convex-dev/rate-limiter/test";
+import { convexTest, type TestConvex as ConvexTestInstance } from "convex-test";
+import schema from "../convex/schema";
+
+const AGGREGATES = ["usersByCreated", "usersByStatus", "usersByProUntil", "usersByFirstPaid", "paidPayments", "processedRefunds"];
+
+/** A convex-test instance with this app's components registered. */
+export function setupTest(modules: Record<string, () => Promise<any>>): ConvexTestInstance<typeof schema> {
+  const t = convexTest(schema, modules);
+  for (const name of AGGREGATES) aggregateTest.register(t, name);
+  rateLimiterTest.register(t, "rateLimiter");
+  return t;
+}
+

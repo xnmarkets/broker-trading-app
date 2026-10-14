@@ -16,12 +16,16 @@ export const closeReason = v.union(
   v.literal("tp"),
   v.literal("stop_out"),
   v.literal("reset"),
+  v.literal("admin"),
+  v.literal("outage"),
 );
 export const ledgerType = v.union(
   v.literal("DEPOSIT"),
   v.literal("TRADE_PNL"),
   v.literal("COMMISSION"),
   v.literal("RESET"),
+  /** Virtual credit or debit by an admin. Never linked to a payment; the note carries the reason. */
+  v.literal("ADMIN_ADJUSTMENT"),
 );
 export const notificationKind = v.union(
   v.literal("order_filled"),
@@ -37,14 +41,24 @@ export const notificationKind = v.union(
   v.literal("funds_added"),
   v.literal("account_reset"),
   v.literal("pro_activated"),
+  v.literal("pro_granted"),
+  v.literal("admin_message"),
+  v.literal("announcement"),
+  v.literal("support_reply"),
 );
 /** ProTrade Pro passes sold through Razorpay. They unlock app features only, never virtual funds. */
-export const proPlan = v.union(v.literal("month"), v.literal("year"));
-export const paymentStatus = v.union(v.literal("created"), v.literal("paid"), v.literal("failed"));
+export const paymentStatus = v.union(
+  v.literal("created"),
+  v.literal("paid"),
+  v.literal("failed"),
+  v.literal("refunded"),
+  v.literal("partially_refunded"),
+);
 /** One row per Razorpay order. Amounts are in paise. */
 export const paymentFields = {
   accountId: v.id("accounts"),
-  plan: proPlan,
+  /** Plan code from the `plans` table ("month" and "year" are the original two). */
+  plan: v.string(),
   amount: v.number(),
   currency: v.literal("INR"),
   orderId: v.string(),
@@ -52,7 +66,80 @@ export const paymentFields = {
   paymentId: v.union(v.string(), v.null()),
   method: v.union(v.string(), v.null()),
   paidAt: v.union(v.number(), v.null()),
+  /** Order time (ms) when it differs from _creationTime (seeded demo history). */
+  createdAt: v.optional(v.number()),
+  /** Pro days this payment buys, fixed when the order is created (price changes apply to new orders only). */
+  days: v.optional(v.number()),
+  /** Plan price before the coupon (paise). */
+  listAmount: v.optional(v.number()),
+  couponId: v.optional(v.id("coupons")),
+  amountRefunded: v.optional(v.number()),
+  /** Pro days already taken back by refunds with "revoke", so a second refund can't take them again. */
+  daysRevoked: v.optional(v.number()),
+  /** Razorpay fee and GST on the fee (paise), when Razorpay reports them. */
+  fee: v.optional(v.number()),
+  tax: v.optional(v.number()),
 };
+export const role = v.union(
+  v.literal("owner"),
+  v.literal("admin"),
+  v.literal("support"),
+  v.literal("finance"),
+  v.literal("viewer"),
+);
+export const legalDocType = v.union(
+  v.literal("terms"),
+  v.literal("privacy"),
+  v.literal("refund"),
+  v.literal("simulator_notice"),
+);
+export const audience = v.union(v.literal("all"), v.literal("pro"), v.literal("non_pro"));
+/** Who a broadcast goes to. */
+export const segment = v.union(
+  v.object({ kind: v.literal("all") }),
+  v.object({ kind: v.literal("pro") }),
+  v.object({ kind: v.literal("non_pro") }),
+  v.object({ kind: v.literal("inactive"), days: v.number() }),
+  v.object({ kind: v.literal("open_positions") }),
+  v.object({ kind: v.literal("signed_up"), from: v.number(), to: v.number() }),
+  v.object({ kind: v.literal("accounts"), numbers: v.array(v.string()) }),
+);
+export const ticketStatus = v.union(v.literal("open"), v.literal("pending"), v.literal("resolved"));
+export const ticketPriority = v.union(v.literal("low"), v.literal("normal"), v.literal("high"), v.literal("urgent"));
+export const ticketCategory = v.union(
+  v.literal("account"),
+  v.literal("trading"),
+  v.literal("pro"),
+  v.literal("bug"),
+  v.literal("feedback"),
+  v.literal("other"),
+);
+export const refundStatus = v.union(v.literal("pending"), v.literal("processed"), v.literal("failed"));
+export const alertKind = v.union(
+  v.literal("payment_not_activated"),
+  v.literal("webhook_invalid_signature"),
+  v.literal("refund_failed"),
+  v.literal("webhook_error"),
+);
+export const activityKind = v.union(
+  v.literal("signup"),
+  v.literal("pro_purchase"),
+  v.literal("refund"),
+  v.literal("block"),
+  v.literal("unblock"),
+  v.literal("ticket"),
+  v.literal("pro_grant"),
+);
+export const exportKind = v.union(
+  v.literal("users"),
+  v.literal("trades"),
+  v.literal("ledger"),
+  v.literal("payments"),
+  v.literal("refunds"),
+  v.literal("revenue_daily"),
+  v.literal("revenue_monthly"),
+  v.literal("audit"),
+);
 export const timeframe = v.union(
   v.literal("1m"),
   v.literal("5m"),
@@ -105,9 +192,33 @@ export default defineSchema({
     owner: v.optional(v.string()),
     /** The owner's phone number when the account was claimed (display only). */
     phone: v.optional(v.string()),
+    /** Sign-up time (ms). Equals _creationTime except for seeded demo accounts. Unset only on rows from before it existed. */
+    createdAt: v.optional(v.number()),
+    /** Last app heartbeat (ms), written at most every 10 minutes. */
+    lastSeenAt: v.optional(v.number()),
+    /** App version from the last heartbeat. */
+    appVersion: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    /** Closed trades and their summed virtual P/L, kept by the engine for the admin lists. */
+    tradeCount: v.optional(v.number()),
+    realizedPnl: v.optional(v.string()),
+    /** First real Pro payment (ms); drives conversion and ARPPU. */
+    firstPaidAt: v.optional(v.number()),
+    /** Set when the user was erased under a DPDP request: phone anonymised, Clerk user deleted. */
+    erasedAt: v.optional(v.number()),
+    /** Fake demo data from admin.seed.demo (no Clerk user behind it). */
+    seeded: v.optional(v.boolean()),
+    /** Account number, phone digits and Clerk id, for admin search. */
+    search: v.optional(v.string()),
   })
     .index("by_number", ["number"])
-    .index("by_owner", ["owner"]),
+    .index("by_owner", ["owner"])
+    .index("by_createdAt", ["createdAt"])
+    .index("by_phone", ["phone"])
+    .index("by_status", ["status"])
+    .index("by_proUntil", ["proUntil"])
+    .index("by_lastSeenAt", ["lastSeenAt"])
+    .searchIndex("search", { searchField: "search", filterFields: ["status"] }),
 
   positions: defineTable({
     accountId: v.id("accounts"),
@@ -124,7 +235,8 @@ export default defineSchema({
     openedAt: v.number(),
   })
     .index("by_account", ["accountId"])
-    .index("by_symbol", ["symbol"]),
+    .index("by_symbol", ["symbol"])
+    .index("by_openedAt", ["openedAt"]),
 
   orders: defineTable({
     accountId: v.id("accounts"),
@@ -140,7 +252,8 @@ export default defineSchema({
   })
     .index("by_account", ["accountId"])
     .index("by_symbol", ["symbol"])
-    .index("by_expiry", ["expiresAt"]),
+    .index("by_expiry", ["expiresAt"])
+    .index("by_createdAt", ["createdAt"]),
 
   trades: defineTable({
     accountId: v.id("accounts"),
@@ -158,7 +271,12 @@ export default defineSchema({
     openedAt: v.number(),
     closedAt: v.number(),
     reason: closeReason,
-  }).index("by_account_closedAt", ["accountId", "closedAt"]),
+  })
+    .index("by_account_closedAt", ["accountId", "closedAt"])
+    .index("by_account_symbol_closedAt", ["accountId", "symbol", "closedAt"])
+    .index("by_closedAt", ["closedAt"])
+    .index("by_openedAt", ["openedAt"])
+    .index("by_symbol_closedAt", ["symbol", "closedAt"]),
 
   ledger: defineTable({
     accountId: v.id("accounts"),
@@ -167,6 +285,8 @@ export default defineSchema({
     balanceAfter: v.string(),
     refId: v.union(v.string(), v.null()),
     note: v.union(v.string(), v.null()),
+    /** Entry time (ms) when it differs from _creationTime (seeded demo history). */
+    at: v.optional(v.number()),
   }).index("by_account", ["accountId"]),
 
   notifications: defineTable({
@@ -177,13 +297,21 @@ export default defineSchema({
     symbol: v.union(v.string(), v.null()),
     refId: v.union(v.string(), v.null()),
     read: v.boolean(),
+    /** App screen to open when tapped (e.g. "/pro"). */
+    route: v.optional(v.string()),
+    /** The broadcast that sent it, if any. */
+    broadcastId: v.optional(v.id("broadcasts")),
   })
     .index("by_account", ["accountId"])
     .index("by_account_read", ["accountId", "read"]),
 
   payments: defineTable(paymentFields)
     .index("by_order", ["orderId"])
-    .index("by_account", ["accountId"]),
+    .index("by_account", ["accountId"])
+    .index("by_payment", ["paymentId"])
+    .index("by_status", ["status"])
+    .index("by_paidAt", ["paidAt"])
+    .index("by_coupon", ["couponId"]),
 
   idempotency: defineTable({
     accountId: v.id("accounts"),
@@ -217,9 +345,11 @@ export default defineSchema({
     accountId: v.union(v.id("accounts"), v.null()),
     focus: v.array(v.string()),
     seenAt: v.number(),
+    appVersion: v.optional(v.string()),
   })
     .index("by_client", ["clientId"])
-    .index("by_seenAt", ["seenAt"]),
+    .index("by_seenAt", ["seenAt"])
+    .index("by_account", ["accountId"]),
 
   /** Single document: every symbol's latest quote plus feed status. Written by the feed each second. */
   board: defineTable({
@@ -239,6 +369,328 @@ export default defineSchema({
       nextMaintenanceAt: v.number(),
     }),
   }),
+
+  // ---------------- admin ----------------
+
+  admins: defineTable({
+    /** Set on the admin's first sign-in (Clerk issuer + user id). */
+    tokenIdentifier: v.optional(v.string()),
+    email: v.string(),
+    name: v.string(),
+    role,
+    active: v.boolean(),
+    invitedBy: v.union(v.id("admins"), v.null()),
+    createdAt: v.number(),
+    lastSeenAt: v.union(v.number(), v.null()),
+    /** From Clerk, refreshed on sign-in. */
+    twoFactor: v.optional(v.boolean()),
+    clerkUserId: v.optional(v.string()),
+  })
+    .index("by_token", ["tokenIdentifier"])
+    .index("by_email", ["email"])
+    .index("by_role", ["role"]),
+
+  /** Append-only: nothing ever edits or deletes a row. */
+  adminAudit: defineTable({
+    adminId: v.union(v.id("admins"), v.null()),
+    adminEmail: v.string(),
+    adminRole: v.string(),
+    action: v.string(),
+    targetType: v.string(),
+    targetId: v.string(),
+    /** Only the changed fields. */
+    before: v.optional(v.any()),
+    after: v.optional(v.any()),
+    reason: v.optional(v.string()),
+    /** Clerk session id (Clerk keeps the IP and device per session). */
+    sessionId: v.optional(v.string()),
+  })
+    .index("by_admin", ["adminId"])
+    .index("by_action", ["action"])
+    .index("by_target", ["targetType", "targetId"]),
+
+  adminNotes: defineTable({
+    accountId: v.id("accounts"),
+    adminId: v.id("admins"),
+    body: v.string(),
+    tags: v.array(v.string()),
+    pinned: v.boolean(),
+    createdAt: v.number(),
+  }).index("by_account", ["accountId"]),
+
+  plans: defineTable({
+    code: v.string(),
+    name: v.string(),
+    durationDays: v.number(),
+    /** Paise. */
+    priceInr: v.number(),
+    active: v.boolean(),
+    sortOrder: v.number(),
+    badge: v.union(v.string(), v.null()),
+    featureBullets: v.array(v.string()),
+  })
+    .index("by_code", ["code"])
+    .index("by_sort", ["sortOrder"]),
+
+  coupons: defineTable({
+    code: v.string(),
+    percentOff: v.union(v.number(), v.null()),
+    /** Paise. */
+    amountOff: v.union(v.number(), v.null()),
+    validFrom: v.union(v.number(), v.null()),
+    validTo: v.union(v.number(), v.null()),
+    maxRedemptions: v.union(v.number(), v.null()),
+    perUserLimit: v.union(v.number(), v.null()),
+    /** Empty = every plan. */
+    planCodes: v.array(v.string()),
+    active: v.boolean(),
+    redemptions: v.number(),
+    createdBy: v.id("admins"),
+  }).index("by_code", ["code"]),
+
+  couponRedemptions: defineTable({
+    couponId: v.id("coupons"),
+    accountId: v.id("accounts"),
+    paymentId: v.id("payments"),
+    /** Discount given (paise). */
+    discount: v.number(),
+  })
+    .index("by_coupon", ["couponId"])
+    .index("by_coupon_account", ["couponId", "accountId"]),
+
+  refunds: defineTable({
+    paymentId: v.id("payments"),
+    accountId: v.id("accounts"),
+    razorpayRefundId: v.union(v.string(), v.null()),
+    /** Paise. */
+    amount: v.number(),
+    status: refundStatus,
+    reason: v.string(),
+    proAction: v.union(v.literal("revoke"), v.literal("keep")),
+    /** Pro days this refund took back. */
+    daysRevoked: v.number(),
+    adminId: v.union(v.id("admins"), v.null()),
+    createdAt: v.number(),
+    processedAt: v.union(v.number(), v.null()),
+    /** Sent to Razorpay so a retried request can't refund twice. */
+    idempotencyKey: v.string(),
+    error: v.union(v.string(), v.null()),
+  })
+    .index("by_payment", ["paymentId"])
+    .index("by_rzp", ["razorpayRefundId"])
+    .index("by_key", ["idempotencyKey"])
+    .index("by_status", ["status"])
+    .index("by_account", ["accountId"]),
+
+  /** Every Razorpay webhook, valid or not, written before it is processed. Card details are stripped. */
+  webhookEvents: defineTable({
+    event: v.string(),
+    signatureValid: v.boolean(),
+    orderId: v.union(v.string(), v.null()),
+    paymentId: v.union(v.string(), v.null()),
+    refundId: v.union(v.string(), v.null()),
+    /** received → then what processing did. */
+    result: v.string(),
+    payload: v.string(),
+    replays: v.optional(v.number()),
+  })
+    .index("by_order", ["orderId"])
+    .index("by_payment", ["paymentId"])
+    .index("by_signature", ["signatureValid"]),
+
+  /** Problems that need a person: shown on the dashboard until resolved. */
+  alerts: defineTable({
+    kind: alertKind,
+    message: v.string(),
+    refType: v.string(),
+    refId: v.string(),
+    resolvedAt: v.union(v.number(), v.null()),
+    resolvedBy: v.union(v.id("admins"), v.null()),
+  })
+    .index("by_resolved", ["resolvedAt"])
+    .index("by_ref", ["refType", "refId"]),
+
+  symbolSettings: defineTable({
+    symbol: v.string(),
+    tradingPaused: v.boolean(),
+    spreadMarkupPoints: v.union(v.number(), v.null()),
+    commissionPerLot: v.union(v.string(), v.null()),
+    maxLeverage: v.union(v.number(), v.null()),
+    note: v.union(v.string(), v.null()),
+    updatedAt: v.number(),
+  }).index("by_symbol", ["symbol"]),
+
+  /** Single document. */
+  appConfig: defineTable({
+    maintenance: v.object({ on: v.boolean(), message: v.string() }),
+    minAppVersion: v.string(),
+    demoStartingBalance: v.string(),
+    defaultLeverage: v.number(),
+    leverageOptions: v.array(v.number()),
+    maxVirtualBalance: v.string(),
+    proEnabled: v.boolean(),
+    couponsEnabled: v.boolean(),
+    supportEmail: v.string(),
+    supportPhone: v.string(),
+    supportWhatsApp: v.string(),
+  }),
+
+  legalDocs: defineTable({
+    type: legalDocType,
+    version: v.number(),
+    title: v.string(),
+    bodyMarkdown: v.string(),
+    publishedAt: v.number(),
+    publishedBy: v.union(v.id("admins"), v.null()),
+    /** Short summary of what changed, shown in version history. */
+    changeNote: v.optional(v.string()),
+  }).index("by_type_version", ["type", "version"]),
+
+  termsAcceptances: defineTable({
+    accountId: v.id("accounts"),
+    docType: legalDocType,
+    version: v.number(),
+    acceptedAt: v.number(),
+  })
+    .index("by_account_doc", ["accountId", "docType", "version"])
+    .index("by_doc_version", ["docType", "version"]),
+
+  announcements: defineTable({
+    title: v.string(),
+    body: v.string(),
+    ctaLabel: v.union(v.string(), v.null()),
+    ctaRoute: v.union(v.string(), v.null()),
+    audience,
+    startsAt: v.number(),
+    endsAt: v.union(v.number(), v.null()),
+    active: v.boolean(),
+    createdBy: v.union(v.id("admins"), v.null()),
+  }).index("by_active", ["active"]),
+
+  broadcasts: defineTable({
+    title: v.string(),
+    body: v.string(),
+    route: v.union(v.string(), v.null()),
+    segment,
+    scheduledAt: v.number(),
+    status: v.union(
+      v.literal("scheduled"),
+      v.literal("sending"),
+      v.literal("done"),
+      v.literal("cancelled"),
+    ),
+    /** Accounts matching the segment so far; final once status is done. */
+    targetCount: v.number(),
+    sentCount: v.number(),
+    /** Accounts examined so far and the total to examine (progress). */
+    scanned: v.number(),
+    toScan: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    createdBy: v.union(v.id("admins"), v.null()),
+    finishedAt: v.union(v.number(), v.null()),
+  }).index("by_status", ["status"]),
+
+  supportTickets: defineTable({
+    accountId: v.id("accounts"),
+    category: ticketCategory,
+    subject: v.string(),
+    status: ticketStatus,
+    assigneeId: v.union(v.id("admins"), v.null()),
+    priority: ticketPriority,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    /** First admin reply (SLA). */
+    firstResponseAt: v.union(v.number(), v.null()),
+    /** The user wrote last and nobody has answered yet. */
+    awaitingAdmin: v.boolean(),
+  })
+    .index("by_account", ["accountId"])
+    .index("by_status_created", ["status", "createdAt"])
+    .index("by_updated", ["updatedAt"])
+    .index("by_assignee", ["assigneeId", "status"]),
+
+  ticketMessages: defineTable({
+    ticketId: v.id("supportTickets"),
+    from: v.union(v.literal("user"), v.literal("admin")),
+    adminId: v.union(v.id("admins"), v.null()),
+    body: v.string(),
+    createdAt: v.number(),
+  }).index("by_ticket", ["ticketId"]),
+
+  savedReplies: defineTable({
+    title: v.string(),
+    body: v.string(),
+    createdBy: v.id("admins"),
+  }),
+
+  /** One row per IST day. Amounts in paise; virtual notional in USD. */
+  dailyStats: defineTable({
+    day: v.string(),
+    signups: v.number(),
+    dau: v.number(),
+    mau: v.number(),
+    ordersPlaced: v.number(),
+    tradesClosed: v.number(),
+    volumeLots: v.number(),
+    notionalUsd: v.number(),
+    proPurchases: v.number(),
+    revenue: v.number(),
+    refunds: v.number(),
+    proActive: v.number(),
+    marginCalls: v.number(),
+    stopOuts: v.number(),
+    openPositions: v.number(),
+    revenueByPlan: v.record(v.string(), v.number()),
+    purchasesByPlan: v.record(v.string(), v.number()),
+    revenueByMethod: v.record(v.string(), v.number()),
+    revenueByCoupon: v.record(v.string(), v.number()),
+    fees: v.number(),
+    tax: v.number(),
+    lotsBySymbol: v.record(v.string(), v.number()),
+    /** Repeat purchases by accounts that had paid before (renewals). */
+    renewals: v.number(),
+    computedAt: v.number(),
+  }).index("by_day", ["day"]),
+
+  /** One row per account per IST day it opened the app (DAU / MAU). */
+  activeDays: defineTable({
+    accountId: v.id("accounts"),
+    day: v.string(),
+  })
+    .index("by_day", ["day"])
+    .index("by_account_day", ["accountId", "day"]),
+
+  /** Margin calls and stop-outs, written by the engine. */
+  riskEvents: defineTable({
+    accountId: v.id("accounts"),
+    kind: v.union(v.literal("margin_call"), v.literal("stop_out")),
+    marginLevel: v.string(),
+    symbol: v.union(v.string(), v.null()),
+    at: v.number(),
+  })
+    .index("by_at", ["at"])
+    .index("by_account", ["accountId"]),
+
+  /** The dashboard's live feed: sign-ups, purchases, refunds, blocks, tickets. */
+  activity: defineTable({
+    kind: activityKind,
+    accountId: v.union(v.id("accounts"), v.null()),
+    text: v.string(),
+    refId: v.union(v.string(), v.null()),
+    /** Event time (ms) when it differs from _creationTime (seeded demo history). */
+    at: v.optional(v.number()),
+  }).index("by_account", ["accountId"]),
+
+  /** CSV exports written to file storage. */
+  exports: defineTable({
+    kind: exportKind,
+    params: v.any(),
+    status: v.union(v.literal("running"), v.literal("done"), v.literal("failed")),
+    rows: v.number(),
+    fileId: v.union(v.id("_storage"), v.null()),
+    error: v.union(v.string(), v.null()),
+    adminId: v.id("admins"),
+  }).index("by_admin", ["adminId"]),
 
   /** Small shared state: the provider REST rate gate. */
   kv: defineTable({

@@ -2,42 +2,54 @@ import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { env, httpAction } from "./_generated/server";
 import { confirmPayment } from "./billing";
-import { billingConfig, hmacSha256Hex, safeEqual, type RzpPayment } from "./lib/billing";
+import { billingConfig, hmacSha256Hex, safeEqual } from "./lib/billing";
+import { processEvent, type WebhookEvent } from "./webhooks";
 
 const http = httpRouter();
 
 /**
- * Razorpay webhook (Dashboard → Webhooks → <site URL>/razorpay/webhook, events payment.captured and
- * order.paid). Activates Pro even if the app closed before confirming. Off until
- * RAZORPAY_WEBHOOK_SECRET is set.
+ * Razorpay webhook (Dashboard → Webhooks → <site URL>/razorpay/webhook; events payment.captured,
+ * order.paid, payment.failed, refund.processed, refund.failed). Every event is logged first, valid
+ * or not. Off until RAZORPAY_WEBHOOK_SECRET is set.
  */
 http.route({
   path: "/razorpay/webhook",
   method: "POST",
   handler: httpAction(async (ctx, req) => {
     const { webhookSecret } = billingConfig();
-    if (!webhookSecret) return new Response("Webhook not configured", { status: 503 });
     const body = await req.text();
-    const signature = req.headers.get("x-razorpay-signature") ?? "";
-    if (!safeEqual(await hmacSha256Hex(webhookSecret, body), signature)) {
-      return new Response("Invalid signature", { status: 400 });
-    }
-    let event: { event?: string; payload?: { payment?: { entity?: RzpPayment } } };
+    let event: WebhookEvent = {};
+    let json = true;
     try {
-      event = JSON.parse(body);
+      event = JSON.parse(body) as WebhookEvent;
     } catch {
+      json = false;
+    }
+    const name = typeof event.event === "string" ? event.event : "unknown";
+    if (!webhookSecret) {
+      await ctx.runMutation(internal.webhooks.log, { event: name, signatureValid: false, payload: body, result: "rejected: webhook secret not set" });
+      return new Response("Webhook not configured", { status: 503 });
+    }
+    const signature = req.headers.get("x-razorpay-signature") ?? "";
+    const valid = safeEqual(await hmacSha256Hex(webhookSecret, body), signature);
+    const id = await ctx.runMutation(internal.webhooks.log, {
+      event: name,
+      signatureValid: valid,
+      payload: body,
+      result: valid ? "received" : "rejected: invalid signature",
+    });
+    if (!valid) return new Response("Invalid signature", { status: 400 });
+    if (!json) {
+      await ctx.runMutation(internal.webhooks.setResult, { id, result: "rejected: invalid JSON" });
       return new Response("Invalid JSON", { status: 400 });
     }
-    const payment = event.payload?.payment?.entity;
-    if ((event.event === "payment.captured" || event.event === "order.paid") && payment?.order_id && payment.status === "captured") {
-      await ctx.runMutation(internal.billing.markPaid, {
-        orderId: payment.order_id,
-        paymentId: payment.id,
-        amount: payment.amount,
-        currency: payment.currency,
-        method: payment.method ?? null,
-      });
+    let result: string;
+    try {
+      result = await processEvent(ctx, event);
+    } catch (e) {
+      result = `error: ${(e as Error).message}`.slice(0, 300);
     }
+    await ctx.runMutation(internal.webhooks.setResult, { id, result });
     // 200 for everything else too, so Razorpay doesn't retry events we don't use.
     return new Response(null, { status: 200 });
   }),

@@ -1,9 +1,8 @@
 /// <reference types="vite/client" />
-import { convexTest } from "convex-test";
+import { setupTest } from "../test/setup";
 import { describe, expect, it } from "vitest";
 import { api } from "./_generated/api";
 import { createAccount } from "./lib/engine";
-import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.*s");
 const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice", phoneNumber: "+919800000001" };
@@ -11,12 +10,12 @@ const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob
 
 describe("accounts and sign-in", () => {
   it("needs a signed-in user to open an account", async () => {
-    const t = convexTest(schema, modules);
+    const t = setupTest(modules);
     await expect(t.mutation(api.accounts.claim, {})).rejects.toThrow(/Sign in/);
   });
 
   it("gives each user one account, the same on every call", async () => {
-    const t = convexTest(schema, modules);
+    const t = setupTest(modules);
     const alice = t.withIdentity(ALICE);
     const a1 = (await alice.mutation(api.accounts.claim, {})).id;
     const a2 = (await alice.mutation(api.accounts.claim, {})).id;
@@ -28,7 +27,7 @@ describe("accounts and sign-in", () => {
   });
 
   it("moves a pre-login device account to the first user who signs in on it", async () => {
-    const t = convexTest(schema, modules);
+    const t = setupTest(modules);
     const device = await t.run(async (ctx) => await createAccount(ctx));
     const alice = (await t.withIdentity(ALICE).mutation(api.accounts.claim, { deviceAccountId: device })).id;
     expect(alice).toBe(device);
@@ -38,7 +37,7 @@ describe("accounts and sign-in", () => {
   });
 
   it("keeps an existing account when the device also has an old one", async () => {
-    const t = convexTest(schema, modules);
+    const t = setupTest(modules);
     const alice = t.withIdentity(ALICE);
     const mine = (await alice.mutation(api.accounts.claim, {})).id;
     const device = await t.run(async (ctx) => await createAccount(ctx));
@@ -46,7 +45,7 @@ describe("accounts and sign-in", () => {
   });
 
   it("hides another user's account and refuses changes to it", async () => {
-    const t = convexTest(schema, modules);
+    const t = setupTest(modules);
     const a = (await t.withIdentity(ALICE).mutation(api.accounts.claim, {})).id;
     const bob = t.withIdentity(BOB);
     expect(await bob.query(api.accounts.get, { accountId: a })).toBeNull();
@@ -61,7 +60,7 @@ describe("accounts and sign-in", () => {
   });
 
   it("shows nothing to a signed-out request", async () => {
-    const t = convexTest(schema, modules);
+    const t = setupTest(modules);
     const a = (await t.withIdentity(ALICE).mutation(api.accounts.claim, {})).id;
     expect(await t.query(api.accounts.get, { accountId: a })).toBeNull();
     expect((await t.query(api.billing.status, { accountId: a })).proUntil).toBeNull();

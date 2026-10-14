@@ -9,24 +9,55 @@
  */
 
 import type * as accounts from "../accounts.js";
+import type * as admin_admins from "../admin/admins.js";
+import type * as admin_audit from "../admin/audit.js";
+import type * as admin_bootstrap from "../admin/bootstrap.js";
+import type * as admin_clerk from "../admin/clerk.js";
+import type * as admin_content from "../admin/content.js";
+import type * as admin_dashboard from "../admin/dashboard.js";
+import type * as admin_exports from "../admin/exports.js";
+import type * as admin_lib from "../admin/lib.js";
+import type * as admin_markets from "../admin/markets.js";
+import type * as admin_me from "../admin/me.js";
+import type * as admin_messages from "../admin/messages.js";
+import type * as admin_migrations from "../admin/migrations.js";
+import type * as admin_payments from "../admin/payments.js";
+import type * as admin_permissions from "../admin/permissions.js";
+import type * as admin_plans from "../admin/plans.js";
+import type * as admin_search from "../admin/search.js";
+import type * as admin_seed from "../admin/seed.js";
+import type * as admin_shape from "../admin/shape.js";
+import type * as admin_stats from "../admin/stats.js";
+import type * as admin_support from "../admin/support.js";
+import type * as admin_users from "../admin/users.js";
 import type * as alltick from "../alltick.js";
 import type * as billing from "../billing.js";
+import type * as config from "../config.js";
 import type * as crons from "../crons.js";
 import type * as feed from "../feed.js";
 import type * as feedRunner from "../feedRunner.js";
 import type * as http from "../http.js";
+import type * as legal from "../legal.js";
+import type * as lib_aggregates from "../lib/aggregates.js";
 import type * as lib_alltick from "../lib/alltick.js";
+import type * as lib_appConfig from "../lib/appConfig.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_billing from "../lib/billing.js";
 import type * as lib_candles from "../lib/candles.js";
 import type * as lib_config from "../lib/config.js";
 import type * as lib_engine from "../lib/engine.js";
+import type * as lib_ids from "../lib/ids.js";
+import type * as lib_legal from "../lib/legal.js";
+import type * as lib_limits from "../lib/limits.js";
 import type * as lib_market from "../lib/market.js";
 import type * as lib_mock from "../lib/mock.js";
+import type * as lib_plans from "../lib/plans.js";
 import type * as lib_shape from "../lib/shape.js";
 import type * as market from "../market.js";
 import type * as presence from "../presence.js";
+import type * as support from "../support.js";
 import type * as trading from "../trading.js";
+import type * as webhooks from "../webhooks.js";
 
 import type {
   ApiFromModules,
@@ -36,24 +67,55 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   accounts: typeof accounts;
+  "admin/admins": typeof admin_admins;
+  "admin/audit": typeof admin_audit;
+  "admin/bootstrap": typeof admin_bootstrap;
+  "admin/clerk": typeof admin_clerk;
+  "admin/content": typeof admin_content;
+  "admin/dashboard": typeof admin_dashboard;
+  "admin/exports": typeof admin_exports;
+  "admin/lib": typeof admin_lib;
+  "admin/markets": typeof admin_markets;
+  "admin/me": typeof admin_me;
+  "admin/messages": typeof admin_messages;
+  "admin/migrations": typeof admin_migrations;
+  "admin/payments": typeof admin_payments;
+  "admin/permissions": typeof admin_permissions;
+  "admin/plans": typeof admin_plans;
+  "admin/search": typeof admin_search;
+  "admin/seed": typeof admin_seed;
+  "admin/shape": typeof admin_shape;
+  "admin/stats": typeof admin_stats;
+  "admin/support": typeof admin_support;
+  "admin/users": typeof admin_users;
   alltick: typeof alltick;
   billing: typeof billing;
+  config: typeof config;
   crons: typeof crons;
   feed: typeof feed;
   feedRunner: typeof feedRunner;
   http: typeof http;
+  legal: typeof legal;
+  "lib/aggregates": typeof lib_aggregates;
   "lib/alltick": typeof lib_alltick;
+  "lib/appConfig": typeof lib_appConfig;
   "lib/auth": typeof lib_auth;
   "lib/billing": typeof lib_billing;
   "lib/candles": typeof lib_candles;
   "lib/config": typeof lib_config;
   "lib/engine": typeof lib_engine;
+  "lib/ids": typeof lib_ids;
+  "lib/legal": typeof lib_legal;
+  "lib/limits": typeof lib_limits;
   "lib/market": typeof lib_market;
   "lib/mock": typeof lib_mock;
+  "lib/plans": typeof lib_plans;
   "lib/shape": typeof lib_shape;
   market: typeof market;
   presence: typeof presence;
+  support: typeof support;
   trading: typeof trading;
+  webhooks: typeof webhooks;
 }>;
 
 /**
@@ -82,4 +144,12 @@ export declare const internal: FilterApi<
   FunctionReference<any, "internal">
 >;
 
-export declare const components: {};
+export declare const components: {
+  usersByCreated: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"usersByCreated">;
+  usersByStatus: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"usersByStatus">;
+  usersByProUntil: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"usersByProUntil">;
+  usersByFirstPaid: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"usersByFirstPaid">;
+  paidPayments: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"paidPayments">;
+  processedRefunds: import("@convex-dev/aggregate/_generated/component.js").ComponentApi<"processedRefunds">;
+  rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+};

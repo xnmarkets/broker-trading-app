@@ -65,3 +65,12 @@ export function demoConfig() {
 export const PRESENCE_TTL_MS = 45_000;
 /** The feed runner is considered dead if it hasn't written for this long. */
 export const RUNNER_TTL_MS = 12_000;
+
+/** "peaceful-emu-963" from the deployment URL ("local" in tests). */
+export function deploymentName(): string {
+  try {
+    return new URL(process.env.CONVEX_CLOUD_URL ?? "").hostname.split(".")[0] || "local";
+  } catch {
+    return "local";
+  }
+}

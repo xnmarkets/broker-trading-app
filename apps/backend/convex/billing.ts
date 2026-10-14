@@ -1,10 +1,8 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { action, env, internalMutation, internalQuery, query, type ActionCtx } from "./_generated/server";
 import {
-  PRO_PLANS,
-  PRO_PLAN_IDS,
   billingConfig,
   checkoutSignatureValid,
   extendPro,
@@ -14,9 +12,13 @@ import {
   type RzpOrder,
   type RzpPayment,
 } from "./lib/billing";
+import { patchAccount, recordPaidPayment } from "./lib/aggregates";
+import { getAppConfig } from "./lib/appConfig";
 import { ownedAccount, viewerId } from "./lib/auth";
 import { accountById } from "./lib/engine";
-import { paymentFields, proPlan } from "./schema";
+import { maskPhone } from "./lib/ids";
+import { allPlans, checkCoupon, planByCode } from "./lib/plans";
+import { paymentFields, paymentStatus } from "./schema";
 
 // Flow: the app asks for an order (createOrder), pays in Razorpay Checkout, then sends the signed
 // result here (confirm). The server checks the signature and asks Razorpay for the payment before
@@ -32,24 +34,65 @@ const MAX_ORDERS_PER_HOUR = 10;
 /** How far back `sync` looks for unconfirmed payments. */
 const SYNC_WINDOW_MS = 48 * 3600_000;
 
+/** Active plans from the `plans` table (the admin edits them), in display order. */
 export const plans = query({
   args: {},
   returns: v.object({
     enabled: v.boolean(),
     testMode: v.boolean(),
     keyId: v.union(v.string(), v.null()),
+    couponsEnabled: v.boolean(),
     plans: v.array(
-      v.object({ id: proPlan, label: v.string(), days: v.number(), amount: v.number(), currency: v.literal("INR") }),
+      v.object({
+        id: v.string(),
+        label: v.string(),
+        days: v.number(),
+        amount: v.number(),
+        currency: v.literal("INR"),
+        badge: v.union(v.string(), v.null()),
+        featureBullets: v.array(v.string()),
+      }),
     ),
   }),
-  handler: async () => {
+  handler: async (ctx) => {
     const cfg = billingConfig();
+    const app = await getAppConfig(ctx);
+    const enabled = cfg.enabled && app.proEnabled;
     return {
-      enabled: cfg.enabled,
+      enabled,
       testMode: cfg.testMode,
-      keyId: cfg.enabled ? cfg.keyId : null,
-      plans: PRO_PLAN_IDS.map((id) => ({ id, ...PRO_PLANS[id], currency: "INR" as const })),
+      keyId: enabled ? cfg.keyId : null,
+      couponsEnabled: app.couponsEnabled,
+      plans: (await allPlans(ctx))
+        .filter((p) => p.active)
+        .map((p) => ({
+          id: p.code,
+          label: p.name,
+          days: p.durationDays,
+          amount: p.priceInr,
+          currency: "INR" as const,
+          badge: p.badge,
+          featureBullets: p.featureBullets,
+        })),
     };
+  },
+});
+
+/** The price of a plan with a coupon applied, for the Pro screen. */
+export const previewCoupon = query({
+  args: { accountId: v.string(), plan: v.string(), code: v.string() },
+  returns: v.union(
+    v.object({ ok: v.literal(true), amount: v.number(), discount: v.number(), code: v.string() }),
+    failV,
+  ),
+  handler: async (ctx, { accountId, plan, code }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return fail("Account not found.");
+    if (!(await getAppConfig(ctx)).couponsEnabled) return fail("Coupons aren’t available right now.");
+    const p = await planByCode(ctx, plan);
+    if (!p || !p.active) return fail("That plan isn’t available.");
+    const res = await checkCoupon(ctx, code, p, acc._id, Date.now());
+    return res.ok ? { ok: true as const, amount: res.amount, discount: res.discount, code: res.coupon.code } : fail(res.message);
   },
 });
 
@@ -61,12 +104,14 @@ export const status = query({
     receipts: v.array(
       v.object({
         id: v.string(),
-        plan: proPlan,
+        plan: v.string(),
         amount: v.number(),
         currency: v.literal("INR"),
         paymentId: v.union(v.string(), v.null()),
         method: v.union(v.string(), v.null()),
         paidAt: v.number(),
+        status: paymentStatus,
+        amountRefunded: v.number(),
       }),
     ),
   }),
@@ -81,7 +126,7 @@ export const status = query({
     return {
       proUntil: acc.proUntil ?? null,
       receipts: rows
-        .filter((r) => r.status === "paid")
+        .filter((r) => r.paidAt !== null && r.status !== "created" && r.status !== "failed")
         .map((r) => ({
           id: r._id,
           plan: r.plan,
@@ -90,13 +135,33 @@ export const status = query({
           paymentId: r.paymentId,
           method: r.method,
           paidAt: r.paidAt ?? r._creationTime,
+          status: r.status,
+          amountRefunded: r.amountRefunded ?? 0,
         })),
     };
   },
 });
 
+type CreateOrderResult =
+  | { ok: true; orderId: string; amount: number; currency: "INR"; keyId: string; description: string; callbackUrl: string }
+  | Fail;
+type OrderGuard =
+  | null
+  | { ok: false; message: string }
+  | {
+      ok: true;
+      id: Id<"accounts">;
+      recentOrders: number;
+      amount: number;
+      listAmount: number;
+      days: number;
+      label: string;
+      couponId: Id<"coupons"> | null;
+      couponCode: string | null;
+    };
+
 export const createOrder = action({
-  args: { accountId: v.string(), plan: proPlan },
+  args: { accountId: v.string(), plan: v.string(), couponCode: v.optional(v.string()) },
   returns: v.union(
     v.object({
       ok: v.literal(true),
@@ -110,35 +175,43 @@ export const createOrder = action({
     }),
     failV,
   ),
-  handler: async (ctx, { accountId, plan }) => {
+  handler: async (ctx, { accountId, plan, couponCode }): Promise<CreateOrderResult> => {
     const cfg = billingConfig();
     if (!cfg.enabled) return fail("Payments aren’t set up on this server yet.");
     const owner = await viewerId(ctx);
     if (!owner) return fail("Sign in to buy Pro.");
-    const guard = await ctx.runQuery(internal.billing.orderGuard, { accountId, owner });
+    const guard: OrderGuard = await ctx.runQuery(internal.billing.orderGuard, { accountId, owner, plan, couponCode });
     if (!guard) return fail("Account not found.");
+    if (!guard.ok) return fail(guard.message);
     if (guard.recentOrders >= MAX_ORDERS_PER_HOUR) return fail("Too many payment attempts. Try again in an hour.");
-    const p = PRO_PLANS[plan];
     let order: RzpOrder;
     try {
       order = await razorpay<RzpOrder>(cfg, "POST", "/orders", {
-        amount: p.amount,
+        amount: guard.amount,
         currency: "INR",
         receipt: `pro-${plan}-${Date.now().toString(36)}`,
-        notes: { accountId: guard.id, plan },
+        notes: { accountId: guard.id, plan, ...(guard.couponId ? { coupon: guard.couponCode } : {}) },
       });
     } catch (e) {
       console.warn(`createOrder: ${(e as Error).message}`);
       return fail("Couldn’t reach Razorpay. Check your connection and try again.");
     }
-    await ctx.runMutation(internal.billing.recordOrder, { accountId: guard.id, plan, amount: p.amount, orderId: order.id });
+    await ctx.runMutation(internal.billing.recordOrder, {
+      accountId: guard.id,
+      plan,
+      amount: guard.amount,
+      listAmount: guard.listAmount,
+      days: guard.days,
+      orderId: order.id,
+      ...(guard.couponId ? { couponId: guard.couponId } : {}),
+    });
     return {
       ok: true as const,
       orderId: order.id,
-      amount: p.amount,
+      amount: guard.amount,
       currency: "INR" as const,
       keyId: cfg.keyId,
-      description: p.label,
+      description: guard.label,
       callbackUrl: `${env.CONVEX_SITE_URL}/razorpay/callback`,
     };
   },
@@ -231,27 +304,77 @@ async function settle(
     amount: payment.amount,
     currency: payment.currency,
     method: payment.method ?? null,
+    ...(typeof payment.fee === "number" ? { fee: payment.fee } : {}),
+    ...(typeof payment.tax === "number" ? { tax: payment.tax } : {}),
   });
 }
 
+/** Checks an account may buy this plan now, and prices it (coupon included). Null = not the owner's account. */
 export const orderGuard = internalQuery({
-  args: { accountId: v.string(), owner: v.string() },
-  returns: v.union(v.null(), v.object({ id: v.id("accounts"), recentOrders: v.number() })),
-  handler: async (ctx, { accountId, owner }) => {
+  args: { accountId: v.string(), owner: v.string(), plan: v.optional(v.string()), couponCode: v.optional(v.string()) },
+  returns: v.union(
+    v.null(),
+    v.object({ ok: v.literal(false), message: v.string() }),
+    v.object({
+      ok: v.literal(true),
+      id: v.id("accounts"),
+      recentOrders: v.number(),
+      amount: v.number(),
+      listAmount: v.number(),
+      days: v.number(),
+      label: v.string(),
+      couponId: v.union(v.id("coupons"), v.null()),
+      couponCode: v.union(v.string(), v.null()),
+    }),
+  ),
+  handler: async (ctx, { accountId, owner, plan, couponCode }) => {
     const acc = await accountById(ctx, accountId);
     if (!acc || acc.owner !== owner) return null;
+    const no = (message: string) => ({ ok: false as const, message });
+    if (acc.status !== "ACTIVE") return no("Your account is blocked. Contact support.");
+    const app = await getAppConfig(ctx);
+    if (!app.proEnabled) return no("ProTrade Pro isn’t available right now.");
     const since = Date.now() - 3600_000;
     const recent = await ctx.db
       .query("payments")
       .withIndex("by_account", (q) => q.eq("accountId", acc._id))
       .order("desc")
       .take(MAX_ORDERS_PER_HOUR + 1);
-    return { id: acc._id, recentOrders: recent.filter((r) => r._creationTime > since).length };
+    const p = plan === undefined ? null : await planByCode(ctx, plan);
+    if (!p || !p.active) return no("That plan isn’t available.");
+    let amount = p.priceInr;
+    let coupon: Doc<"coupons"> | null = null;
+    if (couponCode && couponCode.trim() !== "") {
+      if (!app.couponsEnabled) return no("Coupons aren’t available right now.");
+      const c = await checkCoupon(ctx, couponCode, p, acc._id, Date.now());
+      if (!c.ok) return no(c.message);
+      amount = c.amount;
+      coupon = c.coupon;
+    }
+    return {
+      ok: true as const,
+      id: acc._id,
+      recentOrders: recent.filter((r) => r._creationTime > since).length,
+      amount,
+      listAmount: p.priceInr,
+      days: p.durationDays,
+      label: p.name,
+      couponId: coupon?._id ?? null,
+      couponCode: coupon?.code ?? null,
+    };
   },
 });
 
 export const recordOrder = internalMutation({
-  args: { accountId: v.id("accounts"), plan: proPlan, amount: v.number(), orderId: v.string() },
+  args: {
+    accountId: v.id("accounts"),
+    plan: v.string(),
+    amount: v.number(),
+    listAmount: v.number(),
+    days: v.number(),
+    orderId: v.string(),
+    couponId: v.optional(v.id("coupons")),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     await ctx.db.insert("payments", { ...args, currency: "INR", status: "created", paymentId: null, method: null, paidAt: null });
@@ -290,9 +413,17 @@ export const openOrders = internalQuery({
  * same payment. Returns null if the order is unknown or the amount doesn't match.
  */
 export const markPaid = internalMutation({
-  args: { orderId: v.string(), paymentId: v.string(), amount: v.number(), currency: v.string(), method: v.union(v.string(), v.null()) },
-  returns: v.union(v.null(), v.object({ proUntil: v.number() })),
-  handler: async (ctx, { orderId, paymentId, amount, currency, method }) => {
+  args: {
+    orderId: v.string(),
+    paymentId: v.string(),
+    amount: v.number(),
+    currency: v.string(),
+    method: v.union(v.string(), v.null()),
+    fee: v.optional(v.number()),
+    tax: v.optional(v.number()),
+  },
+  returns: v.union(v.null(), v.object({ proUntil: v.number(), fresh: v.boolean() })),
+  handler: async (ctx, { orderId, paymentId, amount, currency, method, fee, tax }) => {
     const row = await ctx.db
       .query("payments")
       .withIndex("by_order", (q) => q.eq("orderId", orderId))
@@ -300,11 +431,50 @@ export const markPaid = internalMutation({
     if (!row || row.amount !== amount || row.currency !== currency) return null;
     const acc = await ctx.db.get(row.accountId);
     if (!acc) return null;
-    if (row.status === "paid") return { proUntil: acc.proUntil ?? 0 };
+    if (row.status !== "created" && row.status !== "failed") {
+      if (fee !== undefined && row.fee === undefined) await ctx.db.patch(row._id, { fee, ...(tax !== undefined ? { tax } : {}) });
+      return { proUntil: acc.proUntil ?? 0, fresh: false };
+    }
     const now = Date.now();
-    const proUntil = extendPro(acc.proUntil, now, PRO_PLANS[row.plan].days);
-    await ctx.db.patch(row._id, { status: "paid", paymentId, method, paidAt: now });
-    await ctx.db.patch(acc._id, { proUntil });
+    const days = row.days ?? (await planByCode(ctx, row.plan))?.durationDays ?? 30;
+    const proUntil = extendPro(acc.proUntil, now, days);
+    await ctx.db.patch(row._id, {
+      status: "paid",
+      paymentId,
+      method,
+      paidAt: now,
+      days,
+      ...(fee !== undefined ? { fee } : {}),
+      ...(tax !== undefined ? { tax } : {}),
+    });
+    await patchAccount(ctx, acc._id, { proUntil, ...(acc.firstPaidAt === undefined ? { firstPaidAt: now } : {}) });
+    await recordPaidPayment(ctx, (await ctx.db.get(row._id))!);
+    if (row.couponId) {
+      const coupon = await ctx.db.get(row.couponId);
+      if (coupon) {
+        await ctx.db.patch(coupon._id, { redemptions: coupon.redemptions + 1 });
+        await ctx.db.insert("couponRedemptions", {
+          couponId: coupon._id,
+          accountId: acc._id,
+          paymentId: row._id,
+          discount: (row.listAmount ?? row.amount) - row.amount,
+        });
+      }
+    }
+    // A payment that activates late closes any "paid but not activated" alert for it.
+    for (const alert of await ctx.db
+      .query("alerts")
+      .withIndex("by_ref", (q) => q.eq("refType", "payment").eq("refId", row._id))
+      .take(10)) {
+      if (alert.resolvedAt === null && alert.kind === "payment_not_activated") await ctx.db.patch(alert._id, { resolvedAt: now });
+    }
+    const rupees = `₹${(amount / 100).toLocaleString("en-IN")}`;
+    await ctx.db.insert("activity", {
+      kind: "pro_purchase",
+      accountId: acc._id,
+      text: `${maskPhone(acc.phone)} bought Pro · ${days >= 360 ? "12 months" : `${days} days`} · ${rupees}`,
+      refId: row._id,
+    });
     await ctx.db.insert("notifications", {
       accountId: acc._id,
       kind: "pro_activated",
@@ -313,7 +483,23 @@ export const markPaid = internalMutation({
       symbol: null,
       refId: paymentId,
       read: false,
+      route: "/pro",
     });
-    return { proUntil };
+    return { proUntil, fresh: true };
+  },
+});
+
+/** Razorpay reported the payment failed: mark the order failed unless it already went through. */
+export const markFailed = internalMutation({
+  args: { orderId: v.string(), paymentId: v.string(), method: v.union(v.string(), v.null()) },
+  returns: v.boolean(),
+  handler: async (ctx, { orderId, paymentId, method }) => {
+    const row = await ctx.db
+      .query("payments")
+      .withIndex("by_order", (q) => q.eq("orderId", orderId))
+      .unique();
+    if (!row || row.status !== "created") return false;
+    await ctx.db.patch(row._id, { status: "failed", paymentId, method });
+    return true;
   },
 });

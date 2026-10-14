@@ -49,6 +49,10 @@ const TONE: Record<AppNotification['kind'], 'success' | 'error' | 'info' | 'warn
   funds_added: 'success',
   account_reset: 'info',
   pro_activated: 'success',
+  pro_granted: 'success',
+  admin_message: 'info',
+  announcement: 'info',
+  support_reply: 'info',
 };
 
 interface AccountRow {

@@ -20,6 +20,7 @@ const LEDGER_META: Record<LedgerEntry['type'], { icon: keyof typeof Ionicons.gly
   TRADE_PNL: { icon: 'swap-vertical', label: 'Trade P/L', tint: colors.accent },
   COMMISSION: { icon: 'receipt-outline', label: 'Commission', tint: colors.textDim },
   RESET: { icon: 'refresh', label: 'Account reset', tint: colors.warn },
+  ADMIN_ADJUSTMENT: { icon: 'person-circle-outline', label: 'Support adjustment (virtual)', tint: colors.accent },
 };
 
 const FUND_PRESETS = ['1000', '5000', '10000', '25000'];

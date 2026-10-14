@@ -5,7 +5,6 @@ import {
   closePriceFor,
   commissionFor,
   dec,
-  getSpec,
   money,
   openPriceFor,
   pendingSide,
@@ -33,7 +32,8 @@ import {
 } from "@protrade/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { demoConfig } from "./config";
+import { addAccount } from "./aggregates";
+import { getAppConfig } from "./appConfig";
 import type { Market } from "./market";
 import { toOrder, toPosition, toTrade } from "./shape";
 
@@ -49,8 +49,6 @@ export const reject = (code: RejectCode, detail?: string): Reject => ({
   message: detail ? `${REJECT_MESSAGES[code]}: ${detail}` : REJECT_MESSAGES[code],
 });
 
-export const LEVERAGE_OPTIONS = [10, 20, 30, 50, 100, 200, 300, 400, 500];
-
 const SIDE_LABEL: Record<Side, string> = { buy: "Buy", sell: "Sell" };
 const TYPE_LABEL: Record<PendingType, string> = {
   buy_limit: "Buy Limit",
@@ -64,6 +62,8 @@ const REASON_LABEL: Record<CloseReason, string> = {
   tp: "take profit",
   stop_out: "stop out",
   reset: "reset",
+  admin: "closed by support",
+  outage: "feed outage, closed at the last valid price",
 };
 
 const ticket = () => String(Math.floor(100_000_000 + Math.random() * 900_000_000));
@@ -99,7 +99,7 @@ export async function ordersOf(ctx: QueryCtx, accountId: Id<"accounts">) {
 }
 
 /** Appends a ledger entry and applies it to the balance. */
-async function ledger(
+export async function ledger(
   ctx: MutationCtx,
   accountId: Id<"accounts">,
   type: LedgerType,
@@ -114,7 +114,7 @@ async function ledger(
   return after;
 }
 
-async function notify(
+export async function notify(
   ctx: MutationCtx,
   accountId: Id<"accounts">,
   kind: NotificationKind,
@@ -127,7 +127,7 @@ async function notify(
 }
 
 export async function createAccount(ctx: MutationCtx): Promise<Id<"accounts">> {
-  const cfg = demoConfig();
+  const cfg = await getAppConfig(ctx);
   let number = String(Math.floor(50_000_000 + Math.random() * 10_000_000));
   while (await ctx.db.query("accounts").withIndex("by_number", (q) => q.eq("number", number)).first()) {
     number = String(Math.floor(50_000_000 + Math.random() * 10_000_000));
@@ -137,11 +137,16 @@ export async function createAccount(ctx: MutationCtx): Promise<Id<"accounts">> {
     leverage: cfg.defaultLeverage,
     balance: "0.00",
     status: "ACTIVE",
-    marginCallLevel: cfg.marginCallLevel,
-    stopOutLevel: cfg.stopOutLevel,
+    marginCallLevel: "100",
+    stopOutLevel: "50",
     marginCallActive: false,
+    tradeCount: 0,
+    realizedPnl: "0.00",
+    search: number,
+    createdAt: Date.now(),
   });
-  await ledger(ctx, id, "DEPOSIT", money(cfg.startingBalance), null, "Demo starting balance");
+  await addAccount(ctx, id);
+  await ledger(ctx, id, "DEPOSIT", money(cfg.demoStartingBalance), null, "Demo starting balance");
   return id;
 }
 
@@ -149,7 +154,7 @@ export async function addFunds(ctx: MutationCtx, accountId: string, amount: stri
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
   if (!/^\d+(\.\d{1,2})?$/.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
-  const cap = demoConfig().maxBalance;
+  const cap = (await getAppConfig(ctx)).maxVirtualBalance;
   if (dec(acc.balance).plus(amount).gt(cap)) {
     return reject("INVALID_REQUEST", `demo balance is capped at $${Number(cap).toLocaleString("en-US")}`);
   }
@@ -161,7 +166,7 @@ export async function addFunds(ctx: MutationCtx, accountId: string, amount: stri
 export async function setLeverage(ctx: MutationCtx, accountId: string, leverage: number): Promise<Result<{}>> {
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
-  if (!LEVERAGE_OPTIONS.includes(leverage)) return reject("INVALID_REQUEST", "leverage");
+  if (!(await getAppConfig(ctx)).leverageOptions.includes(leverage)) return reject("INVALID_REQUEST", "leverage");
   await ctx.db.patch(acc._id, { leverage });
   return { ok: true };
 }
@@ -171,10 +176,11 @@ export async function resetAccount(
   ctx: MutationCtx,
   market: Market,
   accountId: string,
-  balance = demoConfig().startingBalance,
+  balanceArg?: string,
 ): Promise<Result<{}>> {
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
+  const balance = balanceArg ?? (await getAppConfig(ctx)).demoStartingBalance;
   for (const p of await positionsOf(ctx, acc._id)) {
     const q = market.lastQuote(p.symbol);
     await closeInTx(ctx, market, p, q ? closePriceFor(p.side, q) : p.openPrice, "reset");
@@ -192,7 +198,7 @@ export async function resetAccount(
 
 /** Floating P/L at the last valid quote (frozen while a symbol is stale). Unrounded. */
 function value(market: Market, p: Doc<"positions">): string {
-  const spec = getSpec(p.symbol);
+  const spec = market.spec(p.symbol);
   const q = market.lastQuote(p.symbol);
   if (!spec || !q) return "0";
   try {
@@ -247,8 +253,9 @@ async function placeOrderInner(
   req: PlaceOrderRequest,
 ): Promise<PlaceOrderResult> {
   if (acc.status !== "ACTIVE") return reject("ACCOUNT_BLOCKED");
-  const spec = getSpec(req.symbol);
+  const spec = market.spec(req.symbol);
   if (!spec) return reject("INVALID_SYMBOL");
+  if (market.paused(spec.symbol)) return reject("TRADING_PAUSED");
 
   if (validateVolume(spec, req.lots)) {
     return reject("INVALID_VOLUME", `${spec.minLot}–${spec.maxLot} lots in steps of ${spec.lotStep}`);
@@ -373,7 +380,7 @@ export async function modifyPosition(
 ): Promise<Result<{ position: Position }>> {
   const p = await ownPosition(ctx, accountId, positionId);
   if (!p) return reject("NOT_FOUND");
-  const spec = getSpec(p.symbol)!;
+  const spec = market.spec(p.symbol)!;
   const nsl = normPrice(spec, sl);
   const ntp = normPrice(spec, tp);
   if (nsl === undefined || ntp === undefined) return reject("INVALID_STOPS");
@@ -394,7 +401,7 @@ export async function modifyOrder(
 ): Promise<Result<{ order: PendingOrder }>> {
   const o = await ownOrder(ctx, accountId, orderId);
   if (!o) return reject("NOT_FOUND");
-  const spec = getSpec(o.symbol)!;
+  const spec = market.spec(o.symbol)!;
   const price = patch.price === undefined ? o.price : normPrice(spec, patch.price);
   const sl = normPrice(spec, patch.sl);
   const tp = normPrice(spec, patch.tp);
@@ -435,14 +442,14 @@ export async function cancelOrder(
 }
 
 /** Realizes P/L through the ledger, moves the position to history, and notifies. */
-async function closeInTx(
+export async function closeInTx(
   ctx: MutationCtx,
   market: Market,
   p: Doc<"positions">,
   closePrice: string,
   reason: CloseReason,
 ): Promise<Trade> {
-  const spec = getSpec(p.symbol)!;
+  const spec = market.spec(p.symbol)!;
   let profit = dec(0);
   try {
     profit = pnlUsd({ spec, side: p.side, lots: p.lots, openPrice: p.openPrice, closePrice, rates: market.rates });
@@ -471,6 +478,11 @@ async function closeInTx(
   const id = await ctx.db.insert("trades", doc);
   const why = reason === "manual" ? "" : ` · ${REASON_LABEL[reason]}`;
   await ledger(ctx, p.accountId, "TRADE_PNL", profitStr, p.ticket, `${SIDE_LABEL[p.side]} ${p.lots} ${p.symbol}${why}`);
+  const acc = (await ctx.db.get(p.accountId))!;
+  await ctx.db.patch(p.accountId, {
+    tradeCount: (acc.tradeCount ?? 0) + 1,
+    realizedPnl: money(dec(acc.realizedPnl ?? "0").plus(profitStr)),
+  });
 
   const kinds: Record<CloseReason, [NotificationKind, string]> = {
     manual: ["position_closed", "Position closed"],
@@ -478,6 +490,8 @@ async function closeInTx(
     tp: ["tp_hit", "Take profit hit"],
     stop_out: ["stop_out", "Stop out"],
     reset: ["position_closed", "Position closed"],
+    admin: ["position_closed", "Position closed by support"],
+    outage: ["position_closed", "Position closed: price feed outage"],
   };
   const [kind, title] = kinds[reason];
   const amt = `${profit.gte(0) ? "+" : "−"}$${profit.abs().toFixed(2)}`;
@@ -497,7 +511,7 @@ export async function processTicks(ctx: MutationCtx, market: Market, symbols: st
     const t = market.tradable(symbol);
     if (!t.ok) continue;
     const q = t.quote;
-    const spec = getSpec(symbol)!;
+    const spec = market.spec(symbol)!;
 
     const orders = await ctx.db.query("orders").withIndex("by_symbol", (x) => x.eq("symbol", symbol)).take(500);
     for (const o of orders) {
@@ -528,6 +542,13 @@ async function checkMargin(ctx: MutationCtx, market: Market, accountId: Id<"acco
   if (m.marginLevel === null) return;
 
   if (m.marginLevel.lt(acc.stopOutLevel)) {
+    await ctx.db.insert("riskEvents", {
+      accountId,
+      kind: "stop_out",
+      marginLevel: m.marginLevel.toFixed(2),
+      symbol: null,
+      at: market.now,
+    });
     const plan = stopOutPlan(
       acc.balance,
       valued.map((x) => ({ id: x.row._id, margin: x.row.margin, pnl: x.pnl, closable: market.tradable(x.row.symbol).ok })),
@@ -544,6 +565,13 @@ async function checkMargin(ctx: MutationCtx, market: Market, accountId: Id<"acco
   if (m.marginLevel.lt(acc.marginCallLevel)) {
     if (!acc.marginCallActive) {
       await ctx.db.patch(accountId, { marginCallActive: true });
+      await ctx.db.insert("riskEvents", {
+        accountId,
+        kind: "margin_call",
+        marginLevel: m.marginLevel.toFixed(2),
+        symbol: null,
+        at: market.now,
+      });
       await notify(ctx, accountId, "margin_call", "Margin call", `Margin level is ${m.marginLevel.toFixed(0)}%. Positions are closed automatically below ${acc.stopOutLevel}%.`);
     }
   } else if (acc.marginCallActive) {

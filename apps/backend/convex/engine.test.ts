@@ -1,16 +1,15 @@
 /// <reference types="vite/client" />
-import { convexTest } from "convex-test";
+import { setupTest } from "../test/setup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dec } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
-import schema from "./schema";
 
 const modules = import.meta.glob("./**/*.*s");
 const WED_NOON = Date.UTC(2026, 8, 30, 12, 0, 0);
 const RUNNER = "test-runner";
 
 /** A test client signed in as one user. */
-type T = ReturnType<ReturnType<typeof convexTest>["withIdentity"]>;
+type T = ReturnType<ReturnType<typeof setupTest>["withIdentity"]>;
 const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice", phoneNumber: "+919800000001" };
 const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob" };
 
@@ -68,7 +67,7 @@ let acct: string;
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(WED_NOON);
-  t = convexTest(schema, modules).withIdentity(ALICE);
+  t = setupTest(modules).withIdentity(ALICE);
   // Client (already marked-up) prices. EURUSD markup is 3 points, gold 10.
   await seed(t, {
     EURUSD: ["1.10000", "1.10010"],

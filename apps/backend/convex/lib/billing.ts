@@ -3,13 +3,12 @@ import { env } from "../_generated/server";
 // ProTrade Pro: a pass bought with real money (Razorpay) that unlocks app features. It never adds
 // virtual funds and nothing is ever paid out; virtual balances have no monetary value.
 
+/** The original two plans; they seed the `plans` table (lib/plans.ts). */
 export const PRO_PLANS = {
   month: { label: "Pro · 1 month", days: 30, amount: 19_900 },
   year: { label: "Pro · 12 months", days: 365, amount: 149_900 },
 } as const;
 
-export type ProPlanId = keyof typeof PRO_PLANS;
-export const PRO_PLAN_IDS = Object.keys(PRO_PLANS) as ProPlanId[];
 
 const DAY_MS = 86_400_000;
 
@@ -73,14 +72,38 @@ export interface RzpPayment {
   currency: string;
   status: "created" | "authorized" | "captured" | "refunded" | "failed";
   method?: string | null;
+  /** Razorpay's fee and the GST on it (paise), once captured. */
+  fee?: number | null;
+  tax?: number | null;
+  amount_refunded?: number;
+  refund_status?: string | null;
+  captured?: boolean;
+  created_at?: number;
+  error_description?: string | null;
 }
 
-export async function razorpay<T>(cfg: Pick<BillingConfig, "keyId" | "keySecret">, method: "GET" | "POST", path: string, body?: object): Promise<T> {
+export interface RzpRefund {
+  id: string;
+  payment_id: string;
+  amount: number;
+  currency: string;
+  status: "pending" | "processed" | "failed";
+  created_at?: number;
+}
+
+export async function razorpay<T>(
+  cfg: Pick<BillingConfig, "keyId" | "keySecret">,
+  method: "GET" | "POST",
+  path: string,
+  body?: object,
+  headers: Record<string, string> = {},
+): Promise<T> {
   const res = await fetch(`https://api.razorpay.com/v1${path}`, {
     method,
     headers: {
       Authorization: `Basic ${btoa(`${cfg.keyId}:${cfg.keySecret}`)}`,
       ...(body ? { "Content-Type": "application/json" } : {}),
+      ...headers,
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(15_000),
@@ -89,3 +112,24 @@ export async function razorpay<T>(cfg: Pick<BillingConfig, "keyId" | "keySecret"
   if (!res.ok) throw new Error(`Razorpay ${method} ${path}: ${res.status} ${json.error?.description ?? ""}`.trim());
   return json as T;
 }
+
+/** Payment fields never stored: Razorpay keeps card, UPI and bank details; we keep only the method. */
+const SENSITIVE = new Set(["card", "card_id", "vpa", "bank", "wallet_id", "email", "contact", "acquirer_data", "token_id", "upi"]);
+
+/** A copy of a Razorpay payload with card / UPI / bank / contact details removed. */
+export function scrub(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(scrub);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = SENSITIVE.has(k) ? "[removed]" : scrub(v);
+    return out;
+  }
+  return value;
+}
+
+/** Razorpay dashboard links (the dashboard switches test / live itself). */
+export const rzpDashboard = {
+  payment: (id: string) => `https://dashboard.razorpay.com/app/payments/${id}`,
+  order: (id: string) => `https://dashboard.razorpay.com/app/orders/${id}`,
+  refund: (id: string) => `https://dashboard.razorpay.com/app/refunds/${id}`,
+};

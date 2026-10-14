@@ -36,6 +36,8 @@ const REASON: Record<Trade['reason'], string> = {
   tp: 'Take profit',
   stop_out: 'Stop out',
   reset: 'Reset',
+  admin: 'Closed by support',
+  outage: 'Feed outage',
 };
 
 const isNum = (v: string) => /^\d+(\.\d+)?$/.test(v);

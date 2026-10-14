@@ -16,7 +16,7 @@ import { useApp } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
 
-type PlanId = 'month' | 'year';
+type PlanId = string;
 
 const BENEFITS: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string }[] = [
   { icon: 'analytics-outline', title: 'Performance analytics', body: 'Win rate, profit factor, average win and loss, best and worst trades.' },

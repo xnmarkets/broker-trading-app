@@ -33,6 +33,7 @@ export type RejectCode =
   | 'PRICES_UNAVAILABLE'
   | 'NOT_STREAMING'
   | 'ACCOUNT_BLOCKED'
+  | 'TRADING_PAUSED'
   | 'NOT_FOUND';
 
 export const REJECT_MESSAGES: Record<RejectCode, string> = {
@@ -46,6 +47,7 @@ export const REJECT_MESSAGES: Record<RejectCode, string> = {
   PRICES_UNAVAILABLE: 'Prices delayed, trading paused',
   NOT_STREAMING: 'Live prices are not streaming for this symbol',
   ACCOUNT_BLOCKED: 'Account is blocked',
+  TRADING_PAUSED: 'Trading is paused for this symbol. You can still close open positions',
   NOT_FOUND: 'Not found',
 };
 
@@ -84,7 +86,8 @@ export interface PendingOrder {
   createdAt: number;
 }
 
-export type CloseReason = 'manual' | 'sl' | 'tp' | 'stop_out' | 'reset';
+/** admin = closed by support; outage = closed at the last valid price during a feed outage. */
+export type CloseReason = 'manual' | 'sl' | 'tp' | 'stop_out' | 'reset' | 'admin' | 'outage';
 
 export interface Trade {
   id: string;
@@ -105,7 +108,8 @@ export interface Trade {
   reason: CloseReason;
 }
 
-export type LedgerType = 'DEPOSIT' | 'TRADE_PNL' | 'COMMISSION' | 'RESET';
+/** ADMIN_ADJUSTMENT is a virtual credit or debit made by support; it is never linked to a payment. */
+export type LedgerType = 'DEPOSIT' | 'TRADE_PNL' | 'COMMISSION' | 'RESET' | 'ADMIN_ADJUSTMENT';
 
 export interface LedgerEntry {
   id: string;
@@ -148,7 +152,11 @@ export type NotificationKind =
   | 'order_expired'
   | 'funds_added'
   | 'account_reset'
-  | 'pro_activated';
+  | 'pro_activated'
+  | 'pro_granted'
+  | 'admin_message'
+  | 'announcement'
+  | 'support_reply';
 
 export interface AppNotification {
   id: string;

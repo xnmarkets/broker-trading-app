@@ -1,3 +1,5 @@
+import aggregate from "@convex-dev/aggregate/convex.config.js";
+import rateLimiter from "@convex-dev/rate-limiter/convex.config.js";
 import { defineApp } from "convex/server";
 import { v } from "convex/values";
 
@@ -22,7 +24,28 @@ const app = defineApp({
     /** Secret set on the Razorpay webhook pointing at <site URL>/razorpay/webhook. Unset = webhook off. */
     RAZORPAY_WEBHOOK_SECRET: v.optional(v.string()),
     DEMO_DEFAULT_LEVERAGE: v.optional(v.string()),
+    /** Clerk Frontend API URL of the separate "ProTrade Admin" Clerk app (admin site sign-in). */
+    CLERK_ADMIN_JWT_ISSUER_DOMAIN: v.optional(v.string()),
+    /** Secret key of the ProTrade Admin Clerk app: invitations and 2FA status. */
+    CLERK_ADMIN_SECRET_KEY: v.optional(v.string()),
+    /** Secret key of the mobile app's Clerk app: ban, sign out everywhere, delete on erasure. */
+    CLERK_APP_SECRET_KEY: v.optional(v.string()),
+    /** Clerk dashboard users page of the mobile app, e.g. https://dashboard.clerk.com/apps/app_…/instances/ins_…/users */
+    CLERK_APP_DASHBOARD_URL: v.optional(v.string()),
+    /** Where Clerk invitations send new admins (the admin site's /sign-in URL). */
+    ADMIN_SITE_URL: v.optional(v.string()),
+    /** "prod" on the production deployment; admin.seed.demo refuses to run there. */
+    APP_ENV: v.optional(v.string()),
   },
 });
+
+// Live dashboard totals (no table scans): users, blocked users, Pro active, paying users, revenue.
+app.use(aggregate, { name: "usersByCreated" });
+app.use(aggregate, { name: "usersByStatus" });
+app.use(aggregate, { name: "usersByProUntil" });
+app.use(aggregate, { name: "usersByFirstPaid" });
+app.use(aggregate, { name: "paidPayments" });
+app.use(aggregate, { name: "processedRefunds" });
+app.use(rateLimiter);
 
 export default app;

@@ -1,13 +1,15 @@
 import type { AuthConfig } from "convex/server";
 
-// Clerk issues the session tokens (phone number + SMS code sign-in). Set CLERK_JWT_ISSUER_DOMAIN on
-// each deployment to the Clerk app's Frontend API URL, and activate the Convex integration in the
-// Clerk dashboard (it issues tokens with the "convex" audience).
+// Two Clerk apps issue tokens, and each has the Convex integration activated (tokens carry the
+// "convex" audience):
+// - the mobile app (phone number + SMS code): CLERK_JWT_ISSUER_DOMAIN
+// - ProTrade Admin (email + password + TOTP, invitation only): CLERK_ADMIN_JWT_ISSUER_DOMAIN
+// lib/auth.ts tells them apart by issuer, so a user token can never act as an admin and an admin
+// token can never own a trading account.
+const issuers = [process.env.CLERK_JWT_ISSUER_DOMAIN, process.env.CLERK_ADMIN_JWT_ISSUER_DOMAIN].filter(
+  (d): d is string => !!d && d.trim() !== "",
+);
+
 export default {
-  providers: [
-    {
-      domain: process.env.CLERK_JWT_ISSUER_DOMAIN!,
-      applicationID: "convex",
-    },
-  ],
+  providers: issuers.map((domain) => ({ domain: domain.trim(), applicationID: "convex" })),
 } satisfies AuthConfig;

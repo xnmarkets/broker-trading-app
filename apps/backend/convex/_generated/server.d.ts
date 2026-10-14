@@ -30,11 +30,18 @@ import type { DataModel } from "./dataModel.js";
 type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
+  readonly ADMIN_SITE_URL: string | undefined;
   readonly ALLTICK_PLAN: string | undefined;
   readonly ALLTICK_REST_URL: string | undefined;
   readonly ALLTICK_SYMBOLS: string | undefined;
   readonly ALLTICK_TOKEN: string | undefined;
   readonly ALLTICK_WS_URL: string | undefined;
+  readonly APP_ENV: string | undefined;
+  readonly CLERK_ADMIN_JWT_ISSUER_DOMAIN: string | undefined;
+  readonly CLERK_ADMIN_SECRET_KEY: string | undefined;
+  readonly CLERK_APP_DASHBOARD_URL: string | undefined;
+  readonly CLERK_APP_SECRET_KEY: string | undefined;
+  readonly CLERK_JWT_ISSUER_DOMAIN: string | undefined;
   readonly DEMO_DEFAULT_LEVERAGE: string | undefined;
   readonly DEMO_STARTING_BALANCE: string | undefined;
   readonly FEED_INGEST_MS: string | undefined;
