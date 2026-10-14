@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dec, type LivePosition } from '@protrade/shared';
+import { AnnouncementBanner } from '@/components/AnnouncementBanner';
 import { ConnectionBanner, LogoMark, SymbolRow } from '@/components/chrome';
 import { ManagePositionSheet, PositionCard } from '@/components/positions';
 import { EmptyState, IconButton, SectionHeader, Txt } from '@/components/ui';
@@ -151,6 +152,7 @@ export default function Home() {
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: space.xxxl }}>
         <AccountHero />
+        <AnnouncementBanner />
 
         <View style={styles.qaRow}>
           <QuickAction icon="swap-vertical" label="Trade" onPress={() => router.push('/markets')} />

@@ -4,7 +4,7 @@ import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RazorpayCheckout, type CheckoutOrder, type CheckoutResult } from '@/components/RazorpayCheckout';
 import { Button, IconButton, Tag, Txt } from '@/components/ui';
@@ -13,6 +13,7 @@ import { dayLabel } from '@/lib/format';
 import { goBack } from '@/lib/nav';
 import { inr, usePro } from '@/lib/pro';
 import { useApp } from '@/lib/store';
+import { useDebounced } from '@/lib/useDebounced';
 import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
 
@@ -31,7 +32,10 @@ export default function Pro() {
   const accountId = useApp((s) => s.accountId);
   const billing = useQuery(api.billing.plans);
   const pro = usePro();
-  const [plan, setPlan] = useState<PlanId>('year');
+  const [picked, setPicked] = useState<PlanId | null>(null);
+  const [couponOpen, setCouponOpen] = useState(false);
+  const [coupon, setCoupon] = useState('');
+  const code = useDebounced(coupon.trim().toUpperCase(), 400);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<CheckoutOrder | null>(null);
@@ -42,15 +46,19 @@ export default function Pro() {
   };
   useEffect(sync, [accountId]);
 
+  // Default to the yearly plan when it exists (best value), else the first one listed.
+  const plan = picked ?? billing?.plans.find((p) => p.id === 'year')?.id ?? billing?.plans[0]?.id ?? null;
   const selected = billing?.plans.find((p) => p.id === plan);
-  const monthly = billing?.plans.find((p) => p.id === 'month');
+  const preview = useQuery(api.billing.previewCoupon, accountId && plan && code.length >= 3 && billing?.couponsEnabled ? { accountId, plan, code } : 'skip');
+  const applied = preview?.ok ? preview : null;
+  const payAmount = applied?.amount ?? selected?.amount;
 
   const pay = async () => {
-    if (!accountId || !selected) return;
+    if (!accountId || !selected || !plan) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await convex.action(api.billing.createOrder, { accountId, plan });
+      const res = await convex.action(api.billing.createOrder, { accountId, plan, ...(applied ? { couponCode: applied.code } : {}) });
       if (!res.ok) throw new Error(res.message);
       setOrder(res);
     } catch (e) {
@@ -137,30 +145,72 @@ export default function Pro() {
             <View style={{ gap: space.sm }}>
               {billing.plans.map((p) => {
                 const on = p.id === plan;
-                const saving = monthly && p.id === 'year' ? Math.round((1 - p.amount / (monthly.amount * 12)) * 100) : 0;
+                const months = Math.round(p.days / 30.4);
                 return (
                   <Pressable
                     key={p.id}
                     onPress={() => {
                       void Haptics.selectionAsync();
-                      setPlan(p.id);
+                      setPicked(p.id);
                     }}
                     style={[styles.plan, on && styles.planOn]}>
-                    <View style={[styles.radio, on && { borderColor: colors.accent }]}>{on ? <View style={styles.radioDot} /> : null}</View>
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-                        <Txt style={{ fontFamily: font.semibold, fontSize: 15, color: colors.text }}>{p.id === 'year' ? '12 months' : '1 month'}</Txt>
-                        {saving > 0 ? <Tag label={`Save ${saving}%`} tone="up" /> : null}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+                      <View style={[styles.radio, on && { borderColor: colors.accent }]}>{on ? <View style={styles.radioDot} /> : null}</View>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+                          <Txt style={{ fontFamily: font.semibold, fontSize: 15, color: colors.text }}>{p.label}</Txt>
+                          {p.badge ? <Tag label={p.badge} tone="up" /> : null}
+                        </View>
+                        <Txt v="small" style={{ marginTop: 3 }}>
+                          {months >= 2 ? `${inr(Math.round(p.amount / months / 100) * 100)} a month, billed once` : 'Billed once, no auto-renewal'}
+                        </Txt>
                       </View>
-                      <Txt v="small" style={{ marginTop: 3 }}>
-                        {p.id === 'year' ? `${inr(Math.round(p.amount / 12 / 100) * 100)} a month, billed once` : 'Billed once, no auto-renewal'}
-                      </Txt>
+                      <Txt style={{ fontFamily: font.monoBold, fontSize: 17, color: colors.text }}>{inr(p.amount)}</Txt>
                     </View>
-                    <Txt style={{ fontFamily: font.monoBold, fontSize: 17, color: colors.text }}>{inr(p.amount)}</Txt>
+                    {on && p.featureBullets.length ? (
+                      <View style={{ marginTop: space.md, marginLeft: 32, gap: 6 }}>
+                        {p.featureBullets.map((b) => (
+                          <View key={b} style={{ flexDirection: 'row', gap: 8 }}>
+                            <Ionicons name="checkmark" size={14} color={colors.up} style={{ marginTop: 2 }} />
+                            <Txt v="small" color={colors.textDim} style={{ flex: 1, lineHeight: 18 }}>
+                              {b}
+                            </Txt>
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
                   </Pressable>
                 );
               })}
             </View>
+
+            {billing.couponsEnabled ? (
+              couponOpen ? (
+                <View style={{ marginTop: space.md }}>
+                  <TextInput
+                    value={coupon}
+                    onChangeText={setCoupon}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={20}
+                    placeholder="Coupon code"
+                    placeholderTextColor={colors.textMute}
+                    style={styles.coupon}
+                  />
+                  {code.length >= 3 && preview ? (
+                    <Txt v="small" color={preview.ok ? colors.up : colors.down} style={{ marginTop: 6, marginLeft: 4 }}>
+                      {preview.ok ? `${preview.code} applied: ${inr(preview.discount)} off` : preview.message}
+                    </Txt>
+                  ) : null}
+                </View>
+              ) : (
+                <Pressable onPress={() => setCouponOpen(true)} hitSlop={8} style={{ marginTop: space.md, alignSelf: 'flex-start', marginLeft: 4 }}>
+                  <Txt v="label" color={colors.accent}>
+                    Have a coupon?
+                  </Txt>
+                </Pressable>
+              )
+            ) : null}
 
             {billing.testMode ? (
               <View style={[styles.note, { backgroundColor: colors.warnDim, marginTop: space.md }]}>
@@ -179,7 +229,7 @@ export default function Pro() {
             ) : null}
 
             <Button
-              title={selected ? `${pro.active ? 'Extend' : 'Pay'} ${inr(selected.amount)} with Razorpay` : 'Pay with Razorpay'}
+              title={selected && payAmount !== undefined ? `${pro.active ? 'Extend' : 'Pay'} ${inr(payAmount)} with Razorpay` : 'Pay with Razorpay'}
               icon="lock-closed"
               size="lg"
               loading={busy}
@@ -204,7 +254,7 @@ export default function Pro() {
               {pro.receipts.map((r, i) => (
                 <View key={r.id} style={[styles.receipt, i > 0 && styles.receiptBorder]}>
                   <View style={{ flex: 1 }}>
-                    <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{r.plan === 'year' ? 'Pro · 12 months' : 'Pro · 1 month'}</Txt>
+                    <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>Pro · {billing?.plans.find((p) => p.id === r.plan)?.label ?? (r.plan === 'year' ? '12 months' : r.plan === 'month' ? '1 month' : r.plan)}</Txt>
                     <Txt v="small" numberOfLines={1} style={{ marginTop: 2, fontSize: 11.5 }}>
                       {dayLabel(r.paidAt)}
                       {r.method ? ` · ${r.method.toUpperCase()}` : ''}
@@ -264,9 +314,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   plan: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
     padding: space.lg,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
@@ -293,6 +340,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface2,
   },
   code: { fontFamily: font.mono, fontSize: 12, color: colors.text },
+  coupon: {
+    height: 46,
+    paddingHorizontal: space.lg,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+    color: colors.text,
+    fontFamily: font.mono,
+    fontSize: 15,
+    letterSpacing: 1,
+  },
   group: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,

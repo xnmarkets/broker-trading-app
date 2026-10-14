@@ -22,6 +22,7 @@ import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ToastHost } from '@/components/chrome';
+import { AppGate } from '@/components/AppGate';
 import { BootGate } from '@/components/BootGate';
 import { AuthSync } from '@/lib/auth';
 import { useBoot } from '@/lib/bootstrap';
@@ -97,8 +98,13 @@ export default function RootLayout() {
                   <Stack.Screen name="settings" />
                   <Stack.Screen name="pro" />
                   <Stack.Screen name="performance" />
+                  <Stack.Screen name="support/index" />
+                  <Stack.Screen name="support/new" />
+                  <Stack.Screen name="support/[id]" />
+                  <Stack.Screen name="legal/[type]" />
                 </Stack>
                 {phase !== 'ready' || !accountLoaded ? <BootGate /> : null}
+                <AppGate />
               </View>
               <ToastHost />
             </ThemeProvider>

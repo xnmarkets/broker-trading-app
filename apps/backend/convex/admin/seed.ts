@@ -14,7 +14,7 @@ import { DEFAULT_PLANS } from "../lib/plans";
 //   npx convex run admin/seed:demo
 // Refuses to run on production.
 
-const PROD_DEPLOYMENT = "watchful-ibis-329";
+const PROD_DEPLOYMENT = "rugged-canary-552";
 
 function rng(seed: number) {
   let a = seed >>> 0;

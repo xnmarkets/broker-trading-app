@@ -1,4 +1,5 @@
 import { useConvexAuth, useQuery } from 'convex/react';
+import { APP_VERSION } from './version';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
@@ -215,7 +216,7 @@ export function LiveSync() {
     const beat = () => {
       if (!active) return;
       void convex
-        .mutation(api.presence.heartbeat, { clientId, accountId: accountId ?? undefined, focus: useApp.getState().focus })
+        .mutation(api.presence.heartbeat, { clientId, accountId: accountId ?? undefined, focus: useApp.getState().focus, appVersion: APP_VERSION })
         .catch(() => {});
     };
     beat();

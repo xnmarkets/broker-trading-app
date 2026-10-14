@@ -100,12 +100,12 @@ CLEAN=1 pnpm phone    # regenerate android/ first, after adding native packages
 
 ### Production deployment and APK
 
-Two Convex deployments exist in the `protrade` project:
+Two Convex deployments exist in the `xn-market` project (team `wealth-academy`):
 
 | Deployment | URL | Used by |
 | --- | --- | --- |
-| dev (`peaceful-emu-963`) | `https://peaceful-emu-963.convex.cloud` | `pnpm mobile` / Expo Go (`apps/mobile/.env`) |
-| production (`watchful-ibis-329`) | `https://watchful-ibis-329.convex.cloud` | Release builds (`apps/mobile/.env.production`) |
+| dev (`effervescent-roadrunner-942`) | `https://effervescent-roadrunner-942.ap-southeast-2.convex.cloud` | `pnpm mobile` / Expo Go (`apps/mobile/.env`) |
+| production (`rugged-canary-552`) | `https://rugged-canary-552.convex.cloud` | Release builds (`apps/mobile/.env.production`) |
 
 They have separate data and separate environment variables.
 
@@ -123,6 +123,48 @@ cd android && NODE_ENV=production ./gradlew assembleRelease -PreactNativeArchite
 The APK is signed with the default debug keystore. That is fine for installing it directly on
 phones ("install from unknown sources"), but not for the Play Store: generate a release keystore
 before publishing there.
+
+## Admin console (`apps/admin`)
+
+A Next.js + shadcn/ui site for running ProTrade: users, Pro payments and refunds, plans and
+coupons, markets and risk, messages, support, legal documents, app settings, admins and the audit
+log. Every admin action is permission-checked on the server and audited.
+
+```bash
+cp apps/admin/.env.example apps/admin/.env.local   # fill in the ProTrade Admin Clerk keys
+pnpm admin                                         # http://localhost:3100
+```
+
+**One-time setup on a Convex deployment** (from `apps/backend`):
+
+```bash
+npx convex env set CLERK_ADMIN_JWT_ISSUER_DOMAIN https://<admin-app>.clerk.accounts.dev
+npx convex env set CLERK_ADMIN_SECRET_KEY sk_...     # ProTrade Admin Clerk app (invites, 2FA status)
+npx convex env set CLERK_APP_SECRET_KEY sk_...       # the mobile Clerk app (ban, sign-out, erase)
+npx convex env set CLERK_APP_DASHBOARD_URL https://dashboard.clerk.com/apps/<app>/instances/<instance>
+npx convex env set ADMIN_SITE_URL https://<admin-site>
+npx convex run admin/migrations:run
+npx convex run admin/bootstrap:createOwner '{"email":"you@example.com"}'
+npx convex run admin/seed:demo                       # dev only: refuses on prod
+```
+
+Sign in at `/sign-in` with that email; the first Owner then invites everyone else from
+**Admins & roles**. On production also set `APP_ENV=prod`.
+
+**Vercel:** two projects with root directory `apps/admin`: `protrade-admin-dev` (Convex dev, dev
+Clerk keys) and `protrade-admin` (Convex prod, production Clerk keys), each with the variables
+from `.env.example`.
+
+**Roles** (the full matrix is on the Admins & roles page and in
+`apps/backend/convex/admin/permissions.ts`):
+
+| Role | Can do |
+| --- | --- |
+| Owner | Everything, including managing admins |
+| Admin | Everything except managing admins |
+| Support | Users, support inbox, one-to-one messages; virtual adjustments up to $100,000 and Pro grants up to 30 days |
+| Finance | Payments, refunds, plans and coupons |
+| Viewer | Read-only dashboard, users and payments |
 
 ## Tests
 

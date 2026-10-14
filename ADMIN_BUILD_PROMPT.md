@@ -46,7 +46,7 @@ apps/backend      Convex backend (functions in apps/backend/convex)
 packages/shared   Symbol specs, trading math (decimal.js), shared types
 ```
 
-**Convex deployments:** dev `peaceful-emu-963`, prod `watchful-ibis-329`. Each has its own data and
+**Convex deployments** (project `xn-market`, team `wealth-academy`): dev `effervescent-roadrunner-942`, prod `rugged-canary-552`. Each has its own data and
 environment variables. Env vars are declared in `apps/backend/convex/convex.config.ts` (typed
 `env`).
 
@@ -174,8 +174,8 @@ white trend arrow (`apps/mobile/src/components/chrome.tsx`).
 ### 3.4 Deploying on Vercel
 
 - **Two Vercel projects** from the same GitHub repo:
-  - `protrade-admin-dev` points at Convex **dev** (`peaceful-emu-963`) with the dev Clerk keys.
-  - `protrade-admin` points at Convex **prod** (`watchful-ibis-329`) with the production Clerk keys.
+  - `protrade-admin-dev` points at Convex **dev** (`effervescent-roadrunner-942`) with the dev Clerk keys.
+  - `protrade-admin` points at Convex **prod** (`rugged-canary-552`) with the production Clerk keys.
   Show the environment as a coloured badge in the top bar (DEV amber, PROD red) and in the browser
   tab title.
 - **Monorepo settings** (both projects):
@@ -779,12 +779,10 @@ continue from "What's left". Don't redo finished work.
 
 ### Things to know
 
-- **Convex CLI login is a different team now** (`wealth-academy`). A `convex codegen` run in
-  this session reconfigured `apps/backend/.env.local` to that team's `xn-market` project (pushes
-  were rejected; `.env.local` was restored to `peaceful-emu-963`) and created untracked files
-  `apps/backend/{.agents,.claude,AGENTS.md,CLAUDE.md,skills-lock.json}` and
-  `convex/_generated/ai/` — delete them. Re-login to the `shyam-raghuwanshi` team before any
-  `convex dev/codegen/deploy`.
+- **The main Convex project is `xn-market` (team `wealth-academy`)**: dev
+  `effervescent-roadrunner-942`, prod `rugged-canary-552`. The old `peaceful-emu-963` /
+  `watchful-ibis-329` deployments are retired. The new dev deployment started empty: the first
+  `npx convex dev --once` stops until `CLERK_JWT_ISSUER_DOMAIN` (and the other env vars) are set.
 - Until real codegen runs, `_generated/api.d.ts` and `server.d.ts` (Env) were written by an
   offline script that lists every module + components; regenerate the same way after adding
   modules, or run `npx convex dev --once` once logged in to the right team.

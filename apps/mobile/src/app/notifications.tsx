@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from 'convex/react';
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,6 +31,16 @@ const KIND: Record<AppNotification['kind'], { icon: keyof typeof Ionicons.glyphM
   announcement: { icon: 'megaphone-outline', color: colors.warn },
   support_reply: { icon: 'help-buoy-outline', color: colors.up },
 };
+
+type Item = NonNullable<ReturnType<typeof useQuery<typeof api.accounts.notifications>>>['items'][number];
+
+/** Where tapping a notification goes: its deep link, else the symbol or screen it's about. */
+function open(n: Item) {
+  if (n.route) router.push(n.route as Href);
+  else if (n.symbol) router.push(`/symbol/${n.symbol}`);
+  else if (n.kind === 'pro_activated' || n.kind === 'pro_granted') router.push('/pro');
+  else if (n.kind === 'support_reply' && n.refId) router.push(`/support/${n.refId}`);
+}
 
 export default function Notifications() {
   const insets = useSafeAreaInsets();
@@ -78,7 +88,7 @@ export default function Notifications() {
           const fresh = !n.read || !!freshIds?.has(n.id);
           return (
             <Pressable
-              onPress={() => (n.symbol ? router.push(`/symbol/${n.symbol}`) : n.kind === 'pro_activated' ? router.push('/pro') : undefined)}
+              onPress={() => open(n)}
               style={({ pressed }) => [styles.row, fresh && { backgroundColor: 'rgba(138,123,255,0.05)' }, pressed && { backgroundColor: colors.surface2 }]}>
               <View style={[styles.icon, { backgroundColor: `${k.color}1F` }]}>
                 <Ionicons name={k.icon} size={18} color={k.color} />
@@ -102,7 +112,7 @@ export default function Notifications() {
         contentContainerStyle={{ paddingBottom: insets.bottom + space.xxl }}
         ListEmptyComponent={
           q === undefined ? null : (
-            <EmptyState icon="notifications-off-outline" title="All quiet" body="Fills, SL/TP hits, margin calls and other account events show up here." />
+            <EmptyState icon="notifications-off-outline" title="All quiet" body="Fills, SL/TP hits, margin calls, support replies and messages from ProTrade show up here." />
           )
         }
       />

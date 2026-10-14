@@ -7,6 +7,7 @@ const KEYS = {
   indicators: 'protrade.indicators',
   timeframe: 'protrade.timeframe',
   lastLots: 'protrade.lastLots',
+  dismissedBanners: 'protrade.dismissedBanners',
 } as const;
 
 export type StorageKey = keyof typeof KEYS;

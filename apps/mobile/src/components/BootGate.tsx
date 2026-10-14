@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from 'convex/react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBoot } from '@/lib/bootstrap';
+import { api } from '@/lib/convex';
 import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
 import { useApp, useQuote, useSpec } from '@/lib/store';
 import { colors, font, radius, space } from '@/theme';
@@ -79,6 +81,8 @@ function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => v
   const order = useApp((s) => s.symbolOrder);
   const tickers = [...new Set(['EURUSD', 'XAUUSD', 'BTCUSD', ...order])].filter((s) => order.includes(s)).slice(0, 3);
   const insets = useSafeAreaInsets();
+  // The admin can reword the notice (it's versioned); the built-in text shows until it loads.
+  const cfg = useQuery(api.config.public);
 
   const source = status?.provider === 'alltick' ? 'AllTick' : 'a simulated feed';
   return (
@@ -127,8 +131,8 @@ function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => v
           <Button title="Continue as dev" tone="ghost" size="sm" icon="code-slash" style={{ marginTop: space.sm }} onPress={onDev} />
         ) : null}
         <Txt v="small" style={{ textAlign: 'center', marginTop: space.md, fontSize: 11, lineHeight: 15.5 }}>
-          <Txt style={{ fontFamily: font.semibold, fontSize: 11, color: colors.textDim }}>{SIMULATOR_NOTICE_TITLE}. </Txt>
-          {SIMULATOR_NOTICE}
+          <Txt style={{ fontFamily: font.semibold, fontSize: 11, color: colors.textDim }}>{cfg?.simulatorNotice.title ?? SIMULATOR_NOTICE_TITLE}. </Txt>
+          {cfg?.simulatorNotice.body ?? SIMULATOR_NOTICE}
         </Txt>
       </ScrollView>
     </View>

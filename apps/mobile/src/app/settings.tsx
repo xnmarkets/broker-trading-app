@@ -2,6 +2,7 @@ import { useClerk, useUser } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import * as Haptics from 'expo-haptics';
+import { useQuery } from 'convex/react';
 import { useState, type ReactNode } from 'react';
 import { router } from 'expo-router';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
@@ -17,6 +18,7 @@ import { useApp } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
 
+/** Shown until the account loads; the admin sets the real options in App settings. */
 const LEVERAGES = [10, 30, 50, 100, 200, 500];
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -58,6 +60,9 @@ export default function Settings() {
   const phone = user?.primaryPhoneNumber?.phoneNumber ?? null;
   const [signingOut, setSigningOut] = useState(false);
   const pro = usePro();
+  const cfg = useQuery(api.config.public);
+  const acct = useQuery(api.accounts.get, accountId ? { accountId } : 'skip');
+  const leverages = acct?.leverageOptions ?? LEVERAGES;
   const [lev, setLev] = useState<number | null>(null);
 
   const changeLeverage = async (l: number) => {
@@ -119,6 +124,10 @@ export default function Settings() {
           <Item label={pro.active ? 'Extend Pro & receipts' : 'See plans'} onPress={() => router.push('/pro')} last />
         </Section>
 
+        <Section title="Help">
+          <Item label="Help & feedback" onPress={() => router.push('/support')} last />
+        </Section>
+
         <Section title="Demo account">
           <Item label="Account number" value={account ? `#${account.number}` : '—'} />
           <Item label="Currency" value="USD" />
@@ -131,7 +140,7 @@ export default function Settings() {
             Leverage
           </Txt>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {LEVERAGES.map((l) => (
+            {leverages.map((l) => (
               <Chip key={l} label={lev === l ? '…' : `1:${l}`} active={account?.leverage === l} onPress={() => void changeLeverage(l)} />
             ))}
           </View>
@@ -209,12 +218,18 @@ export default function Settings() {
           />
         </Section>
 
+        <Section title="Legal">
+          <Item label="Terms of use" onPress={() => router.push('/legal/terms')} />
+          <Item label="Privacy policy" onPress={() => router.push('/legal/privacy')} />
+          <Item label="Refund policy" onPress={() => router.push('/legal/refund')} last />
+        </Section>
+
         <View style={styles.notice}>
           <Txt v="caption" color={colors.textDim}>
-            {SIMULATOR_NOTICE_TITLE}
+            {cfg?.simulatorNotice.title ?? SIMULATOR_NOTICE_TITLE}
           </Txt>
           <Txt v="small" style={{ marginTop: space.sm, lineHeight: 17, fontSize: 12 }}>
-            {SIMULATOR_NOTICE}
+            {cfg?.simulatorNotice.body ?? SIMULATOR_NOTICE}
           </Txt>
         </View>
       </ScrollView>
