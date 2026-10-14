@@ -674,7 +674,7 @@ Each milestone ends with its acceptance criteria met, tests green and a commit.
 
 ## 15. Progress so far (handoff for the next session)
 
-Work is on branch **`admin-site`** (several commits on top of `master`). Read this section first, then
+Everything is on **`master`** (the `admin-site` branch was merged and deleted). Read this section first, then
 continue from "What's left". Don't redo finished work.
 
 ### Done
@@ -763,16 +763,17 @@ continue from "What's left". Don't redo finished work.
    `react-markdown`, versions, acceptance report), `/content/settings` (react-hook-form + zod),
    `/content/integrations`, `/admins` (invite action, role change, deactivate, 2FA), `/audit`
    (filters + diff view; `DiffView` is exported from `components/users/user-tabs.tsx`).
-2. **Mobile (section 7)** in `apps/mobile`: blocked screen (`accounts.get` now returns `status`),
+2. **Mobile (section 7)** — code done and typechecked (`components/AppGate.tsx`,
+   `AnnouncementBanner.tsx`, `Markdown.tsx`, `app/support/*`, `app/legal/[type].tsx`, Pro, Settings,
+   inbox deep links, heartbeat version). **Not yet checked on the phone.** Original notes: blocked screen (`accounts.get` now returns `status`),
    maintenance + "Update required" from `config.public`, Home announcements banner
    (`config.announcements`, dismiss per id), new notification kinds + `route` deep links (types
    already added), Help & feedback screens (`support.*`, route `/support` and `/support/[id]`),
    terms acceptance (`legal.pending/accept`) + legal docs in Settings, Pro screen from
    `billing.plans` with coupon entry (`previewCoupon`, `createOrder({couponCode})`), send
    `appVersion` in the heartbeat (`lib/live.tsx`). Test on the USB phone with `pnpm phone`.
-3. **Ops / docs**: root `package.json` script `"admin"` is added in the working tree but not
-   committed, because the same file has the user's uncommitted `phone` script change (which looks
-   like a typo: `cd app/mobile` should be `apps/mobile`); `apps/admin/.env.example`;
+3. **Ops / docs**: `admin` script, `apps/admin/.env.example` and the README "Admin" section are
+   done. Left: `apps/admin/.env.example`;
    Playwright e2e (`apps/admin/e2e`, Clerk test emails `+clerk_test`, code 424242); README "Admin"
    section (setup, `pnpm admin`, first admin, env vars, Vercel, role matrix); lint pass
    (`pnpm --filter @protrade/admin lint`).
