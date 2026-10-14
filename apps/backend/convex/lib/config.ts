@@ -1,3 +1,4 @@
+import { SYMBOLS } from "@protrade/shared";
 import { env } from "../_generated/server";
 
 export type AllTickPlan = "free" | "basic" | "premium" | "professional";
@@ -17,6 +18,20 @@ const PLANS: Record<AllTickPlan, PlanLimits> = {
   professional: { restIntervalMs: 80, restDailyLimit: 1_700_000, maxLiveSymbols: 3000, codesPerRequest: 50 },
 };
 
+const ALL_SYMBOLS = SYMBOLS.map((s) => s.symbol);
+
+/**
+ * Symbols the data plan covers. AllTick rejects a whole request ("code unauthorized") if it names a
+ * symbol the token isn't licensed for, so with a token, ALLTICK_SYMBOLS lists the ones to use.
+ */
+function planSymbols(token: string): string[] {
+  const raw = env.ALLTICK_SYMBOLS?.trim();
+  if (!token || !raw) return ALL_SYMBOLS;
+  const wanted = new Set(raw.split(",").map((s) => s.trim().toUpperCase()));
+  const list = ALL_SYMBOLS.filter((s) => wanted.has(s));
+  return list.length ? list : ALL_SYMBOLS;
+}
+
 export function marketConfig() {
   const token = env.ALLTICK_TOKEN?.trim() ?? "";
   const planName = (env.ALLTICK_PLAN?.trim() || "free") as AllTickPlan;
@@ -28,6 +43,8 @@ export function marketConfig() {
     restBase: env.ALLTICK_REST_URL?.trim() || "https://quote.alltick.co/quote-b-api",
     wsUrl: env.ALLTICK_WS_URL?.trim() || "wss://quote.alltick.co/quote-b-ws-api",
     ...plan,
+    /** Symbols with market data; the rest are hidden and can't be traded. */
+    symbols: planSymbols(token),
     /** null = unlimited (simulated feed streams everything). */
     maxLive: token ? plan.maxLiveSymbols : null,
     ingestMs: Math.max(500, Number(env.FEED_INGEST_MS) || 1000),

@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { SYMBOLS, applyMarkup, getSpec } from "@protrade/shared";
+import { applyMarkup, getSpec } from "@protrade/shared";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { RateLimitedError, fetchDepth, fetchKlines } from "./lib/alltick";
@@ -85,7 +85,7 @@ export const maintenancePlan = internalQuery({
     const cfg = marketConfig();
     const board = await readBoard(ctx);
     const now = Date.now();
-    const all = SYMBOLS.map((s) => s.symbol);
+    const all = cfg.symbols;
     const missing = all.filter((s) => !board.quotes[s]);
     if (missing.length) return { kind: "snapshot" as const, symbols: missing.slice(0, cfg.codesPerRequest) };
     for (const s of all) {

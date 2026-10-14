@@ -45,6 +45,8 @@ export const status = query({
   returns: v.object({
     provider: v.union(v.literal("alltick"), v.literal("mock")),
     plan: v.string(),
+    /** Symbols with market data on the current plan. */
+    symbols: v.array(v.string()),
     maxLiveSymbols: v.union(v.number(), v.null()),
     liveSymbols: v.array(v.string()),
     connected: v.boolean(),
@@ -63,6 +65,7 @@ export const status = query({
     return {
       provider: cfg.provider,
       plan: cfg.plan,
+      symbols: cfg.symbols,
       maxLiveSymbols: cfg.maxLive,
       liveSymbols: Object.keys(b.live),
       connected: b.feed.connected,
@@ -107,7 +110,7 @@ export const ensureHistory = mutation({
   args: { symbol: v.string(), tf: timeframe, olderThan: v.optional(v.number()) },
   returns: v.union(v.literal("fresh"), v.literal("fetching"), v.literal("cooldown"), v.literal("exhausted")),
   handler: async (ctx, { symbol, tf, olderThan }) => {
-    if (!getSpec(symbol)) return "fresh" as const;
+    if (!getSpec(symbol) || !marketConfig().symbols.includes(symbol)) return "fresh" as const;
     const now = Date.now();
     const meta = await getMeta(ctx, symbol, tf);
     if (olderThan !== undefined && meta?.exhausted) return "exhausted" as const;

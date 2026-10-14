@@ -1,0 +1,305 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useQuery } from 'convex/react';
+import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { RazorpayCheckout, type CheckoutOrder, type CheckoutResult } from '@/components/RazorpayCheckout';
+import { Button, IconButton, Tag, Txt } from '@/components/ui';
+import { api, convex } from '@/lib/convex';
+import { dayLabel } from '@/lib/format';
+import { goBack } from '@/lib/nav';
+import { inr, usePro } from '@/lib/pro';
+import { useApp } from '@/lib/store';
+import { toast } from '@/lib/toast';
+import { colors, font, radius, space } from '@/theme';
+
+type PlanId = 'month' | 'year';
+
+const BENEFITS: { icon: keyof typeof Ionicons.glyphMap; title: string; body: string }[] = [
+  { icon: 'analytics-outline', title: 'Performance analytics', body: 'Win rate, profit factor, average win and loss, best and worst trades.' },
+  { icon: 'trending-up-outline', title: 'Equity curve', body: 'Your closed-trade results over time, for any period.' },
+  { icon: 'pie-chart-outline', title: 'Results by market', body: 'Net P/L and win rate per symbol and per direction, so you see where your edge is.' },
+];
+
+const PAY_ERROR = 'Couldn’t start the payment';
+
+export default function Pro() {
+  const insets = useSafeAreaInsets();
+  const accountId = useApp((s) => s.accountId);
+  const billing = useQuery(api.billing.plans);
+  const pro = usePro();
+  const [plan, setPlan] = useState<PlanId>('year');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [order, setOrder] = useState<CheckoutOrder | null>(null);
+
+  // Pick up payments that went through while the app was closed or the checkout was interrupted.
+  const sync = () => {
+    if (accountId) void convex.action(api.billing.sync, { accountId }).catch(() => {});
+  };
+  useEffect(sync, [accountId]);
+
+  const selected = billing?.plans.find((p) => p.id === plan);
+  const monthly = billing?.plans.find((p) => p.id === 'month');
+
+  const pay = async () => {
+    if (!accountId || !selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await convex.action(api.billing.createOrder, { accountId, plan });
+      if (!res.ok) throw new Error(res.message);
+      setOrder(res);
+    } catch (e) {
+      setError((e as Error).message || PAY_ERROR);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onResult = (r: CheckoutResult) => {
+    setOrder(null);
+    if (r.status === 'paid') {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast({ tone: 'success', title: 'ProTrade Pro is active', body: 'Performance analytics are unlocked.' });
+    } else if (r.status === 'pending') {
+      toast({ tone: 'warn', title: 'Payment processing', body: r.message });
+      sync();
+    } else if (r.status === 'dismissed') {
+      sync();
+    } else {
+      setError(r.message);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1, paddingTop: insets.top }}>
+      <View style={styles.header}>
+        <IconButton name="chevron-back" onPress={goBack} />
+        <Txt v="title" style={{ fontSize: 20 }}>
+          ProTrade Pro
+        </Txt>
+      </View>
+
+      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxxl }}>
+        <LinearGradient colors={['#2B2370', '#17133A', '#0F0E1E']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+          <View style={styles.glow} />
+          <View style={styles.badge}>
+            <Ionicons name="sparkles" size={20} color="#fff" />
+          </View>
+          <Txt style={styles.heroTitle}>Train like a pro.</Txt>
+          <Txt v="body" color="rgba(237,240,245,0.72)" style={{ marginTop: space.sm, lineHeight: 21 }}>
+            See what works in your practice trading with analytics built from every trade you close.
+          </Txt>
+          {pro.active && pro.proUntil ? (
+            <View style={styles.activePill}>
+              <Ionicons name="checkmark-circle" size={15} color={colors.up} />
+              <Txt style={{ fontFamily: font.semibold, fontSize: 12.5, color: colors.up }}>Active until {dayLabel(pro.proUntil)}</Txt>
+            </View>
+          ) : null}
+        </LinearGradient>
+
+        <View style={{ gap: space.lg, marginTop: space.xl }}>
+          {BENEFITS.map((b) => (
+            <View key={b.title} style={{ flexDirection: 'row', gap: space.md }}>
+              <View style={styles.benefitIcon}>
+                <Ionicons name={b.icon} size={18} color={colors.accent} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Txt style={{ fontFamily: font.semibold, fontSize: 15, color: colors.text }}>{b.title}</Txt>
+                <Txt v="small" color={colors.textDim} style={{ marginTop: 3, lineHeight: 18, fontSize: 13 }}>
+                  {b.body}
+                </Txt>
+              </View>
+            </View>
+          ))}
+        </View>
+
+        {pro.active ? (
+          <Button title="Open performance" icon="analytics" size="lg" style={{ marginTop: space.xxl }} onPress={() => router.push('/performance')} />
+        ) : null}
+
+        <Txt v="caption" style={{ marginTop: space.xxl, marginBottom: space.sm, marginLeft: 4 }}>
+          {pro.active ? 'Extend Pro' : 'Choose a plan'}
+        </Txt>
+        {billing === undefined ? null : !billing.enabled ? (
+          <View style={styles.note}>
+            <Ionicons name="construct-outline" size={16} color={colors.textDim} />
+            <Txt v="small" color={colors.textDim} style={{ flex: 1, lineHeight: 17 }}>
+              Payments aren’t set up on this server yet. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on Convex.
+            </Txt>
+          </View>
+        ) : (
+          <>
+            <View style={{ gap: space.sm }}>
+              {billing.plans.map((p) => {
+                const on = p.id === plan;
+                const saving = monthly && p.id === 'year' ? Math.round((1 - p.amount / (monthly.amount * 12)) * 100) : 0;
+                return (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => {
+                      void Haptics.selectionAsync();
+                      setPlan(p.id);
+                    }}
+                    style={[styles.plan, on && styles.planOn]}>
+                    <View style={[styles.radio, on && { borderColor: colors.accent }]}>{on ? <View style={styles.radioDot} /> : null}</View>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+                        <Txt style={{ fontFamily: font.semibold, fontSize: 15, color: colors.text }}>{p.id === 'year' ? '12 months' : '1 month'}</Txt>
+                        {saving > 0 ? <Tag label={`Save ${saving}%`} tone="up" /> : null}
+                      </View>
+                      <Txt v="small" style={{ marginTop: 3 }}>
+                        {p.id === 'year' ? `${inr(Math.round(p.amount / 12 / 100) * 100)} a month, billed once` : 'Billed once, no auto-renewal'}
+                      </Txt>
+                    </View>
+                    <Txt style={{ fontFamily: font.monoBold, fontSize: 17, color: colors.text }}>{inr(p.amount)}</Txt>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {billing.testMode ? (
+              <View style={[styles.note, { backgroundColor: colors.warnDim, marginTop: space.md }]}>
+                <Ionicons name="flask-outline" size={16} color={colors.warn} />
+                <Txt v="small" color={colors.text} style={{ flex: 1, lineHeight: 17, fontSize: 12 }}>
+                  Test mode: no real money moves. Pay with UPI ID <Txt style={styles.code}>success@razorpay</Txt> or card{' '}
+                  <Txt style={styles.code}>{'4111\u00A01111\u00A01111\u00A01111'}</Txt> (any future expiry, any CVV).
+                </Txt>
+              </View>
+            ) : null}
+
+            {error ? (
+              <Txt v="small" color={colors.down} style={{ marginTop: space.md, lineHeight: 17 }}>
+                {error}
+              </Txt>
+            ) : null}
+
+            <Button
+              title={selected ? `${pro.active ? 'Extend' : 'Pay'} ${inr(selected.amount)} with Razorpay` : 'Pay with Razorpay'}
+              icon="lock-closed"
+              size="lg"
+              loading={busy}
+              disabled={!selected || !accountId}
+              style={{ marginTop: space.lg }}
+              onPress={() => void pay()}
+            />
+          </>
+        )}
+
+        <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
+          Pro unlocks app features only. It doesn’t add virtual funds, and virtual balances can’t be cashed out. Payments are
+          processed by Razorpay.
+        </Txt>
+
+        {pro.receipts.length ? (
+          <>
+            <Txt v="caption" style={{ marginTop: space.xxl, marginBottom: space.sm, marginLeft: 4 }}>
+              Receipts
+            </Txt>
+            <View style={styles.group}>
+              {pro.receipts.map((r, i) => (
+                <View key={r.id} style={[styles.receipt, i > 0 && styles.receiptBorder]}>
+                  <View style={{ flex: 1 }}>
+                    <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{r.plan === 'year' ? 'Pro · 12 months' : 'Pro · 1 month'}</Txt>
+                    <Txt v="small" numberOfLines={1} style={{ marginTop: 2, fontSize: 11.5 }}>
+                      {dayLabel(r.paidAt)}
+                      {r.method ? ` · ${r.method.toUpperCase()}` : ''}
+                      {r.paymentId ? ` · ${r.paymentId}` : ''}
+                    </Txt>
+                  </View>
+                  <Txt style={{ fontFamily: font.mono, fontSize: 14, color: colors.text }}>{inr(r.amount)}</Txt>
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
+      </ScrollView>
+
+      <RazorpayCheckout order={order} onResult={onResult} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
+  hero: {
+    borderRadius: radius.xl,
+    padding: space.xl,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(138,123,255,0.35)',
+    marginTop: space.xs,
+  },
+  glow: { position: 'absolute', top: -90, right: -70, width: 240, height: 240, borderRadius: 120, backgroundColor: 'rgba(138,123,255,0.22)' },
+  badge: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    backgroundColor: colors.accentStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTitle: { fontFamily: font.bold, fontSize: 28, lineHeight: 33, letterSpacing: -0.9, color: colors.text, marginTop: space.lg },
+  activePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    marginTop: space.lg,
+    paddingHorizontal: 10,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(34,211,154,0.14)',
+  },
+  benefitIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: colors.accentDim,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  plan: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.lg,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  planOn: { borderColor: colors.accent, backgroundColor: 'rgba(138,123,255,0.08)' },
+  radio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
+  note: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface2,
+  },
+  code: { fontFamily: font.mono, fontSize: 12, color: colors.text },
+  group: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  receipt: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 12 },
+  receiptBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+});

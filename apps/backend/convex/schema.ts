@@ -36,7 +36,23 @@ export const notificationKind = v.union(
   v.literal("order_expired"),
   v.literal("funds_added"),
   v.literal("account_reset"),
+  v.literal("pro_activated"),
 );
+/** ProTrade Pro passes sold through Razorpay. They unlock app features only, never virtual funds. */
+export const proPlan = v.union(v.literal("month"), v.literal("year"));
+export const paymentStatus = v.union(v.literal("created"), v.literal("paid"), v.literal("failed"));
+/** One row per Razorpay order. Amounts are in paise. */
+export const paymentFields = {
+  accountId: v.id("accounts"),
+  plan: proPlan,
+  amount: v.number(),
+  currency: v.literal("INR"),
+  orderId: v.string(),
+  status: paymentStatus,
+  paymentId: v.union(v.string(), v.null()),
+  method: v.union(v.string(), v.null()),
+  paidAt: v.union(v.number(), v.null()),
+};
 export const timeframe = v.union(
   v.literal("1m"),
   v.literal("5m"),
@@ -83,6 +99,8 @@ export default defineSchema({
     marginCallLevel: v.string(),
     stopOutLevel: v.string(),
     marginCallActive: v.boolean(),
+    /** ProTrade Pro is active until this time (ms). Unset = never bought. */
+    proUntil: v.optional(v.number()),
   }).index("by_number", ["number"]),
 
   positions: defineTable({
@@ -156,6 +174,10 @@ export default defineSchema({
   })
     .index("by_account", ["accountId"])
     .index("by_account_read", ["accountId", "read"]),
+
+  payments: defineTable(paymentFields)
+    .index("by_order", ["orderId"])
+    .index("by_account", ["accountId"]),
 
   idempotency: defineTable({
     accountId: v.id("accounts"),

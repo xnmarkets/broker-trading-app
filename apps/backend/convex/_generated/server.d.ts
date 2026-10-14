@@ -32,11 +32,15 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly ALLTICK_PLAN: string | undefined;
   readonly ALLTICK_REST_URL: string | undefined;
+  readonly ALLTICK_SYMBOLS: string | undefined;
   readonly ALLTICK_TOKEN: string | undefined;
   readonly ALLTICK_WS_URL: string | undefined;
   readonly DEMO_DEFAULT_LEVERAGE: string | undefined;
   readonly DEMO_STARTING_BALANCE: string | undefined;
   readonly FEED_INGEST_MS: string | undefined;
+  readonly RAZORPAY_KEY_ID: string | undefined;
+  readonly RAZORPAY_KEY_SECRET: string | undefined;
+  readonly RAZORPAY_WEBHOOK_SECRET: string | undefined;
 };
 
 /**

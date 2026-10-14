@@ -147,7 +147,8 @@ export type NotificationKind =
   | 'order_rejected'
   | 'order_expired'
   | 'funds_added'
-  | 'account_reset';
+  | 'account_reset'
+  | 'pro_activated';
 
 export interface AppNotification {
   id: string;
@@ -181,6 +182,8 @@ export type PlaceOrderResult =
 export interface ProviderStatus {
   provider: 'alltick' | 'mock';
   plan: string;
+  /** Symbols with market data on the current plan; the app lists only these. */
+  symbols: string[];
   maxLiveSymbols: number | null;
   liveSymbols: string[];
   connected: boolean;

@@ -115,7 +115,10 @@ export function chooseLive(args: {
   focus: string[];
   recent: string[];
   maxLive: number | null;
+  /** Symbols the data plan covers; nothing else can stream. */
+  available: string[];
 }): string[] {
-  const all = [...new Set([...args.exposed, ...args.focus, ...args.recent, ...DEFAULTS])];
+  const ok = new Set(args.available);
+  const all = [...new Set([...args.exposed, ...args.focus, ...args.recent, ...DEFAULTS])].filter((s) => ok.has(s));
   return args.maxLive === null ? all : all.slice(0, args.maxLive);
 }

@@ -7,7 +7,6 @@ There is no sign-up and no admin panel yet. Each device gets its own $10,000 dem
 apps/mobile       Expo SDK 57 (React Native 0.86) client app, Android first
 apps/backend      Convex backend: market feed, candles, trading engine, database
 packages/shared   Symbol specs, trading math (decimal.js), shared types
-archive/          The earlier Fastify + SQLite server, kept for reference (safe to delete)
 ```
 
 The backend is hosted free on [Convex](https://convex.dev). There is no server to run: the app
@@ -36,11 +35,52 @@ Without a token, the backend runs a simulated feed. To switch to real prices:
 cd apps/backend
 npx convex env set ALLTICK_TOKEN <your token>     # from alltick.co → Dashboard → API keys
 npx convex env set ALLTICK_PLAN free              # free | basic | premium | professional
+npx convex env set ALLTICK_SYMBOLS XAUUSD,BTCUSD,USDJPY   # symbols your token is licensed for
 ```
+
+AllTick rejects a whole request ("code unauthorized") if it names a symbol the token isn't licensed
+for. `ALLTICK_SYMBOLS` lists the app symbols to use; the app shows only those. The current free token
+covers XAUUSD, BTCUSD and USDJPY. Leave it unset to use all 13 symbols.
 
 The next time the app is opened, the backend notices the change, clears cached simulated candles,
 and starts streaming from AllTick. See [docs/market-data.md](docs/market-data.md) for the plan
 limits and the Convex free-tier budget.
+
+### ProTrade Pro (Razorpay)
+
+Pro is a paid pass (₹199 for 1 month, ₹1,499 for 12 months) that unlocks the Performance screen:
+win rate, profit factor, equity curve and results by market. It never adds virtual funds, and nothing
+is ever paid out: virtual balances have no monetary value. Real-money deposits and withdrawals are
+out of scope by design.
+
+```bash
+cd apps/backend
+npx convex env set RAZORPAY_KEY_ID rzp_test_…          # Razorpay Dashboard → API keys
+npx convex env set RAZORPAY_KEY_SECRET …
+npx convex env set RAZORPAY_WEBHOOK_SECRET …           # optional, see below
+```
+
+- `rzp_test_` keys run in test mode. Pay with test netbanking ("Success" on the demo bank page), UPI
+  `success@razorpay`, or card 4111 1111 1111 1111.
+- Checkout runs in a WebView in redirect mode. Razorpay posts the result to
+  `<CONVEX_SITE_URL>/razorpay/callback`. The backend checks the signature and asks Razorpay for the
+  payment before activating Pro.
+- The Pro screen also reconciles payments the app never confirmed. For an extra safety net, add a
+  Razorpay webhook to `<CONVEX_SITE_URL>/razorpay/webhook` (events `payment.captured`, `order.paid`)
+  and set `RAZORPAY_WEBHOOK_SECRET` to its secret.
+
+### On a phone over USB
+
+Expo Go isn't used for testing. Build a native APK against the dev deployment and install it:
+
+```bash
+cd apps/mobile
+npx expo prebuild -p android --clean --no-install
+echo "sdk.dir=$HOME/Android/Sdk" > android/local.properties
+cd android && NODE_ENV=production EXPO_PUBLIC_CONVEX_URL=https://peaceful-emu-963.convex.cloud \
+  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=3
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
 
 ### Production deployment and APK
 
@@ -71,7 +111,7 @@ before publishing there.
 ## Tests
 
 ```bash
-pnpm test        # trading math (33 tests) + backend engine on convex-test (15 tests)
+pnpm test        # trading math (33 tests) + backend engine and billing on convex-test (32 tests)
 pnpm typecheck
 ```
 
@@ -90,9 +130,12 @@ pnpm typecheck
 - **Safety**: a stale-feed guard. With no fresh tick for 20–45 s, trading pauses with "Prices
   delayed" and P/L freezes at the last valid price.
 - **Inbox**: notifications for fills, SL / TP hits, margin calls and stop-outs.
+- **ProTrade Pro**: a Razorpay-paid pass that unlocks performance analytics (see above). The
+  practice-trading notice is shown on the welcome screen and in Settings (`src/lib/legal.ts`).
 
-Not built yet (per the full spec in `BUILD_PROMPT.md`): auth, admin panel, KYC, real deposits and
-withdrawals, push notifications, and Hindi.
+Not built yet (per the full spec in `BUILD_PROMPT.md`): auth, admin panel, KYC, push notifications, and
+Hindi. Real-money deposits and withdrawals will not be built: the app is a simulator, and Razorpay is
+used only for the Pro pass.
 
 ## How the backend works
 

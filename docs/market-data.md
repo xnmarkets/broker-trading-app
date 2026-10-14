@@ -46,6 +46,14 @@ On the **free** plan:
   fill a gap after the symbol stopped streaming.
 - A failed fetch waits 60 s before retrying.
 
+### Licensed symbols
+
+AllTick answers `ret 604 "code unauthorized"` for any symbol the token isn't licensed for, and one
+such symbol fails the whole batch (REST or WebSocket subscribe). Set `ALLTICK_SYMBOLS` to the app
+symbols your token covers (currently `XAUUSD,BTCUSD,USDJPY`). The feed then streams, snapshots and
+fetches history only for those, and the app lists only those (`market.status` returns them as
+`symbols`).
+
 ## Convex free-tier budget
 
 The feed runs only while at least one app is open and in the foreground, so an idle deployment uses

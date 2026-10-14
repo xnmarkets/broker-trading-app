@@ -97,7 +97,13 @@ async function ingestCore(
   const clients = await activeClients(ctx, now);
   const focus = [...new Set([...clients].sort((a, b) => b.seenAt - a.seenAt).flatMap((c) => c.focus))];
   const recent = [...new Set([...focus, ...board.recent])].slice(0, 20);
-  const liveList = chooseLive({ exposed: await exposedSymbols(ctx), focus, recent, maxLive: board.feed.maxLive });
+  const liveList = chooseLive({
+    exposed: await exposedSymbols(ctx),
+    focus,
+    recent,
+    maxLive: board.feed.maxLive,
+    available: cfg.symbols,
+  });
   const live: Record<string, number> = {};
   for (const s of liveList) live[s] = board.live[s] ?? now;
 
