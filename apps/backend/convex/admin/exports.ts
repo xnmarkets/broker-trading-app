@@ -216,3 +216,16 @@ export const finish = internalMutation({
     return null;
   },
 });
+
+/** Records a CSV the admin site built from rows already on screen (exports are always audited). */
+export const logClientExport = mutation({
+  args: { table: v.string(), rows: v.number(), filters: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { table, rows, filters }) => {
+    const me = await requireAdmin(ctx, "exports");
+    if (table === "audit" && !can(me.role, "audit.view")) throw forbidden("Only Owners and Admins can export the audit log.");
+    await rateLimiter.limit(ctx, "export", { key: me.admin._id, throws: true });
+    await audit(ctx, me, { action: "export.table", targetType: "export", targetId: table, after: { rows, ...(filters ? { filters: filters.slice(0, 500) } : {}) } });
+    return null;
+  },
+});

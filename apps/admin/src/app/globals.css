@@ -1,0 +1,210 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * ProTrade brand on shadcn's variables. Dark is the default theme; light is derived from the same
+ * hues. Components never hard-code colours: they use these tokens through Tailwind.
+ */
+:root {
+  --radius: 0.65rem;
+
+  --background: #f6f7fa;
+  --foreground: #0d1015;
+  --card: #ffffff;
+  --card-foreground: #0d1015;
+  --popover: #ffffff;
+  --popover-foreground: #0d1015;
+  --primary: #6f5cf6;
+  --primary-foreground: #ffffff;
+  --secondary: #eef0f5;
+  --secondary-foreground: #1a1f27;
+  --muted: #eef0f5;
+  --muted-foreground: #576072;
+  --accent: #ecebff;
+  --accent-foreground: #2c2380;
+  --destructive: #d92f4f;
+  --border: #e2e5ec;
+  --input: #d5d9e2;
+  --ring: #8a7bff;
+
+  --success: #0b8a61;
+  --success-foreground: #ffffff;
+  --warning: #a8670c;
+  --warning-foreground: #ffffff;
+  --profit: #0b8a61;
+  --loss: #d92f4f;
+  --brand-from: #8a7bff;
+  --brand-to: #6f5cf6;
+
+  --chart-1: #6f5cf6;
+  --chart-2: #0c9466;
+  --chart-3: #3b8fe0;
+  --chart-4: #b97609;
+  --chart-5: #e5486a;
+
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1a1f27;
+  --sidebar-primary: #6f5cf6;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f1f0ff;
+  --sidebar-accent-foreground: #2c2380;
+  --sidebar-border: #e2e5ec;
+  --sidebar-ring: #8a7bff;
+}
+
+.dark {
+  --background: #06080b;
+  --foreground: #edf0f5;
+  --card: #0d1015;
+  --card-foreground: #edf0f5;
+  --popover: #13171e;
+  --popover-foreground: #edf0f5;
+  --primary: #6f5cf6;
+  --primary-foreground: #ffffff;
+  --secondary: #13171e;
+  --secondary-foreground: #edf0f5;
+  --muted: #13171e;
+  --muted-foreground: #a2abb9;
+  --accent: #1a1f29;
+  --accent-foreground: #edf0f5;
+  --destructive: #ff5470;
+  --border: #1e242e;
+  --input: #2a313d;
+  --ring: #8a7bff;
+
+  --success: #22d39a;
+  --success-foreground: #04150f;
+  --warning: #f7b955;
+  --warning-foreground: #1d1303;
+  --profit: #22d39a;
+  --loss: #ff5470;
+
+  --chart-1: #8a7bff;
+  --chart-2: #22d39a;
+  --chart-3: #5fb0ff;
+  --chart-4: #f7b955;
+  --chart-5: #ff5470;
+
+  --sidebar: #090b0f;
+  --sidebar-foreground: #c9cfda;
+  --sidebar-primary: #8a7bff;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #13171e;
+  --sidebar-accent-foreground: #edf0f5;
+  --sidebar-border: #1a1f28;
+  --sidebar-ring: #8a7bff;
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-profit: var(--profit);
+  --color-loss: var(--loss);
+  --color-brand-from: var(--brand-from);
+  --color-brand-to: var(--brand-to);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --animate-live-pulse: live-pulse 1.8s ease-out infinite;
+  --animate-flash: flash 1.2s ease-out;
+
+  @keyframes live-pulse {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in oklab, var(--success) 60%, transparent);
+    }
+    70% {
+      box-shadow: 0 0 0 6px transparent;
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+  @keyframes flash {
+    0% {
+      background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 35%, transparent);
+  }
+}
+
+@layer utilities {
+  /* Tabular figures for every number in tables and KPIs. */
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .bg-brand {
+    background-image: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
