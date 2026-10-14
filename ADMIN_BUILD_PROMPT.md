@@ -669,3 +669,107 @@ Each milestone ends with its acceptance criteria met, tests green and a commit.
   real money is held), copy trading, investment advice, and a native admin app.
 - **Push notifications** (FCM / expo-notifications): design the notification model so push can be
   added later.
+
+---
+
+## 15. Progress so far (handoff for the next session)
+
+Work is on branch **`admin-site`** (2 commits on top of `master`). Read this section first, then
+continue from "What's left". Don't redo finished work.
+
+### Done
+
+**Backend (commit `20934d9`) — all of section 4, 5 and 9 is implemented and tested.**
+- `apps/backend/convex/admin/*.ts`: `permissions` (role matrix, shared with the site), `lib`
+  (`requireAdmin`, `requireAdminAction`, `audit`, `diff`, reason/limit checks), `me` (`me`, `touch`
+  links invites by verified email), `bootstrap.createOwner`, `users`, `clerk` (ban, revoke
+  sessions, delete, user info, 2FA), `payments` (list/get, idempotent `refund`, `resync`,
+  `razorpayRecord`, alerts, webhook log + `replayWebhook`, `reconcile` + `reconcileFix`, refunds
+  list), `plans` (plans + coupons), `markets` (symbols, `updateSymbol`, exposure, global
+  positions/orders, risk events, feed status, purge candles, `outagePreview`,
+  `closeAllAtLastPrice`), `messages` (batched broadcasts, announcements), `support`, `content`
+  (legal versioning, acceptance report, app config, integrations), `admins`, `audit`,
+  `dashboard` (kpis/series/activity/alerts/system), `stats` (dailyStats roll-up + backfill),
+  `exports` (CSV to storage + `logClientExport`), `search` (⌘K), `migrations.run`, `seed.demo`.
+- App-facing: `config.public`, `config.announcements`, `legal.doc/pending/accept`,
+  `support.create/mine/thread/reply`, `billing.plans/previewCoupon` (plans table + coupons),
+  `presence.heartbeat` takes `appVersion` and writes `lastSeenAt` + `activeDays`.
+- Engine: `market.spec()` merges `symbolSettings`; `TRADING_PAUSED`; appConfig replaces
+  `demoConfig`; trade counters; `riskEvents`; close reasons `admin` / `outage`.
+- Explicit time fields so seeded history charts correctly: `accounts.createdAt` (index
+  `by_createdAt`), `payments.createdAt`, `ledger.at`, `activity.at`.
+- Components: 6 `@convex-dev/aggregate` instances + `@convex-dev/rate-limiter` (convex.config.ts).
+- Tests: **76 backend tests pass** (`pnpm --filter @protrade/backend test`): role matrix incl.
+  mobile token, audit, limits, refunds (mock Razorpay), webhooks + replay, pause/overrides,
+  outage, broadcasts, stats, coupons, ticket round trip, legal, config, exports, seed.
+  Helpers: `apps/backend/test/setup.ts` (`setupTest` registers components), `test/admin.ts`.
+
+**Admin site (commit `9be9bd2`) — `apps/admin`, Next.js 16.4 + shadcn (new-york), builds.**
+- Next 16 uses `src/proxy.ts` (not middleware.ts). `cacheComponents` is off (all client data).
+  React pinned to 19.2.3 to match the mobile app (hoisted node_modules).
+- Foundations: `app/providers.tsx`, `app/layout.tsx`, theme in `globals.css` (brand tokens,
+  success/warning/profit/loss, light chart-2/4 darkened to pass the dataviz validator), sign-in /
+  sign-up (invitations) pages, `components/shell/*` (admin gate + `useMe().can()`, sidebar, top
+  bar with env badge, ⌘K palette with quick actions → `/users/[id]?action=block`, shortcuts
+  `g u / g p / g s / g m / / / ?`, alerts bell, user menu).
+- Shared: `components/data-table/*` (DataTable over `usePaginatedQuery` with search, filters,
+  sort, column visibility, density, pagination, saved views, bulk select, `onRowClick`, audited
+  CSV via `hooks/use-export.ts`), `components/common/*` (PageHeader, Inr / VirtualUsd + "virtual"
+  tag, CopyId, RelativeTime, MaskedPhone with audited reveal, badges, Empty/Error states, LiveDot,
+  ActionDialog with preview + required reason + type-to-confirm), `components/charts/*`
+  (DayBars, DayArea, RankBars, Donut, Sparkline, KpiCard), `hooks/use-board.ts` (live P/L and
+  equity computed in the browser from `api.market.board`), `lib/format.ts` (₹ Indian grouping,
+  IST dates), `lib/ranges.ts`.
+- Pages done: `/` overview (6.1), `/users` + `/users/[id]` (6.2–6.3, all actions and tabs),
+  `/payments`, `/payments/[id]` (refund dialog with Pro-expiry preview, re-sync, live Razorpay
+  record, resolve alert), `/payments/reconciliation`, `/payments/webhooks`.
+
+### What's left (in order)
+
+1. **Admin pages** (nav already links to them, see `components/shell/nav.ts`):
+   `/plans` (plan editor with live app-card preview, coupons + redemptions), `/revenue` (totals by
+   plan/method/coupon, fees/GST, MRR trend, Pro renewal cohort from `dailyStats.renewals`, export
+   jobs via `api.admin.exports.start/mine` with Progress), `/markets` (tabs: symbols with live
+   quote/feed state + edit dialog + "affects new orders immediately" banner, exposure, risk events,
+   feed tools incl. purge and outage close-all with preview), `/markets/positions` (global
+   positions/orders with force-close/cancel), `/messages` (compose with inbox preview, audience:
+   one user via `users.sendMessage` / segment via `segmentSize` + `createBroadcast` / CSV of
+   account numbers, schedule; history with live progress; announcements with preview),
+   `/support` + `/support/[id]` (inbox with SLA timers, thread + side panel, saved replies,
+   assign/priority/status), `/content/legal` (Resizable markdown editor + preview with
+   `react-markdown`, versions, acceptance report), `/content/settings` (react-hook-form + zod),
+   `/content/integrations`, `/admins` (invite action, role change, deactivate, 2FA), `/audit`
+   (filters + diff view; `DiffView` is exported from `components/users/user-tabs.tsx`).
+2. **Mobile (section 7)** in `apps/mobile`: blocked screen (`accounts.get` now returns `status`),
+   maintenance + "Update required" from `config.public`, Home announcements banner
+   (`config.announcements`, dismiss per id), new notification kinds + `route` deep links (types
+   already added), Help & feedback screens (`support.*`, route `/support` and `/support/[id]`),
+   terms acceptance (`legal.pending/accept`) + legal docs in Settings, Pro screen from
+   `billing.plans` with coupon entry (`previewCoupon`, `createOrder({couponCode})`), send
+   `appVersion` in the heartbeat (`lib/live.tsx`). Test on the USB phone with `pnpm phone`.
+3. **Ops / docs**: root `package.json` script `"admin": "pnpm --filter @protrade/admin dev"`
+   (not added yet — the root file also has an uncommitted change to the `phone` script that
+   looks like a typo: `cd app/mobile` should be `apps/mobile`); `apps/admin/.env.example`;
+   Playwright e2e (`apps/admin/e2e`, Clerk test emails `+clerk_test`, code 424242); README "Admin"
+   section (setup, `pnpm admin`, first admin, env vars, Vercel, role matrix); lint pass
+   (`pnpm --filter @protrade/admin lint`).
+
+### Things to know
+
+- **Convex CLI login is a different team now** (`wealth-academy`). A `convex codegen` run in
+  this session reconfigured `apps/backend/.env.local` to that team's `xn-market` project (pushes
+  were rejected; `.env.local` was restored to `peaceful-emu-963`) and created untracked files
+  `apps/backend/{.agents,.claude,AGENTS.md,CLAUDE.md,skills-lock.json}` and
+  `convex/_generated/ai/` — delete them. Re-login to the `shyam-raghuwanshi` team before any
+  `convex dev/codegen/deploy`.
+- Until real codegen runs, `_generated/api.d.ts` and `server.d.ts` (Env) were written by an
+  offline script that lists every module + components; regenerate the same way after adding
+  modules, or run `npx convex dev --once` once logged in to the right team.
+- After the first push to dev: `npx convex run admin/migrations:run`, then
+  `npx convex run admin/bootstrap:createOwner '{"email":"…"}'`, then
+  `npx convex run admin/seed:demo` (refuses on prod), env vars per section 3.4 / 9
+  (`CLERK_ADMIN_JWT_ISSUER_DOMAIN`, `CLERK_ADMIN_SECRET_KEY`, `CLERK_APP_SECRET_KEY`,
+  `CLERK_APP_DASHBOARD_URL`, `ADMIN_SITE_URL`, `APP_ENV=prod` on prod).
+- Needs the user: the ProTrade Admin Clerk app (email+password, TOTP required, invitations only,
+  Convex integration), the two Vercel projects, and phone testing.
+- Lint hook in this repo rejects `.filter()` on DB queries and unbounded `.collect()`; use indexes.
