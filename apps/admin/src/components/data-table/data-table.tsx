@@ -30,35 +30,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { useLocalStorage } from "@/hooks/use-local-storage";
 import { SavedViews } from "./saved-views";
 
 export type Paging = {
   status: "LoadingFirstPage" | "CanLoadMore" | "LoadingMore" | "Exhausted";
   loadMore: (n: number) => void;
 };
-
-function useStored<T>(key: string, initial: T): [T, (v: T) => void] {
-  const [v, setV] = useState<T>(initial);
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) setV(JSON.parse(raw) as T);
-    } catch {
-      // Storage unavailable: keep defaults.
-    }
-  }, [key]);
-  return [
-    v,
-    (next: T) => {
-      setV(next);
-      try {
-        localStorage.setItem(key, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-    },
-  ];
-}
 
 export interface DataTableProps<T> {
   /** Stable id: column visibility, density and saved views are remembered per table. */
@@ -113,9 +91,9 @@ export function DataTable<T>({
   const router = useRouter();
   const [sorting, setSorting] = useState<SortingState>([]);
   const [selection, setSelection] = useState<RowSelectionState>({});
-  const [visibility, setVisibility] = useStored<VisibilityState>(`pt:cols:${id}`, Object.fromEntries(initialHidden.map((c) => [c, false])));
-  const [density, setDensity] = useStored<"comfortable" | "compact">(`pt:density:${id}`, "comfortable");
-  const [pageSize, setPageSize] = useStored<number>(`pt:size:${id}`, pageSizes[0]!);
+  const [visibility, setVisibility] = useLocalStorage<VisibilityState>(`pt:cols:${id}`, Object.fromEntries(initialHidden.map((c) => [c, false])));
+  const [density, setDensity] = useLocalStorage<"comfortable" | "compact">(`pt:density:${id}`, "comfortable");
+  const [pageSize, setPageSize] = useLocalStorage<number>(`pt:size:${id}`, pageSizes[0]!);
   const [page, setPage] = useState(0);
   const rows = useMemo(() => data ?? [], [data]);
 

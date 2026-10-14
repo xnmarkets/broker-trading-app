@@ -674,7 +674,7 @@ Each milestone ends with its acceptance criteria met, tests green and a commit.
 
 ## 15. Progress so far (handoff for the next session)
 
-Work is on branch **`admin-site`** (2 commits on top of `master`). Read this section first, then
+Work is on branch **`admin-site`** (several commits on top of `master`). Read this section first, then
 continue from "What's left". Don't redo finished work.
 
 ### Done
@@ -724,9 +724,32 @@ continue from "What's left". Don't redo finished work.
   `/payments`, `/payments/[id]` (refund dialog with Pro-expiry preview, re-sync, live Razorpay
   record, resolve alert), `/payments/reconciliation`, `/payments/webhooks`.
 
+**Admin site, remaining pages (session 2) — every page in section 6 now exists; `next build`,
+`tsc` and lint (0 errors) pass.**
+- `/plans` (`components/plans/*`: plan editor with the app's plan card rendered live, coupon
+  dialog, redemptions sheet), `/revenue` (period totals, monthly net stacked by plan, renewal
+  rate, plan/method/coupon breakdowns, daily/monthly table, `components/revenue/export-jobs.tsx`
+  for server CSV exports), `/markets` tabs (`components/markets/*`: symbols with live quote/feed
+  state + edit dialog, exposure, risk events, feed tools with purge and outage close-all preview),
+  `/markets/positions` (global positions/orders, force-close/cancel), `/messages`
+  (`components/messages/*`: compose with inbox preview, one user / segment / CSV, schedule;
+  history with live progress; announcements with Home-banner preview), `/support` +
+  `/support/[id]` (`components/support/*`: SLA timers 4 h / 24 h, thread, saved replies,
+  status/priority/assignee, account side panel), `/content/legal` (resizable markdown editor +
+  preview, versions sheet, acceptance report), `/content/settings` (react-hook-form + zod, change
+  preview before save), `/content/integrations`, `/admins` (invite, role change with gained/lost
+  permissions, deactivate, 2FA refresh, role matrix), `/audit` (filters, diff sheet).
+- Shared additions: `components/charts/chart-card.tsx`, `components/common/markdown.tsx`,
+  `hooks/use-local-storage.ts` (useSyncExternalStore; replaces effect-based storage reads),
+  `DayBars` takes `xFormat`. React Compiler lint rules fixed across the earlier pages
+  (`useNow` instead of render-time `Date.now()`, no setState in effects).
+- The mobile previews (plan card, inbox row, Home banner) define what section 7 should build:
+  keep `apps/mobile` in sync with `components/plans/plan-preview.tsx` and
+  `components/messages/previews.tsx`.
+
 ### What's left (in order)
 
-1. **Admin pages** (nav already links to them, see `components/shell/nav.ts`):
+1. ~~**Admin pages**~~ — done (see above). Original notes kept for reference:
    `/plans` (plan editor with live app-card preview, coupons + redemptions), `/revenue` (totals by
    plan/method/coupon, fees/GST, MRR trend, Pro renewal cohort from `dailyStats.renewals`, export
    jobs via `api.admin.exports.start/mine` with Progress), `/markets` (tabs: symbols with live
@@ -747,9 +770,9 @@ continue from "What's left". Don't redo finished work.
    terms acceptance (`legal.pending/accept`) + legal docs in Settings, Pro screen from
    `billing.plans` with coupon entry (`previewCoupon`, `createOrder({couponCode})`), send
    `appVersion` in the heartbeat (`lib/live.tsx`). Test on the USB phone with `pnpm phone`.
-3. **Ops / docs**: root `package.json` script `"admin": "pnpm --filter @protrade/admin dev"`
-   (not added yet — the root file also has an uncommitted change to the `phone` script that
-   looks like a typo: `cd app/mobile` should be `apps/mobile`); `apps/admin/.env.example`;
+3. **Ops / docs**: root `package.json` script `"admin"` is added in the working tree but not
+   committed, because the same file has the user's uncommitted `phone` script change (which looks
+   like a typo: `cd app/mobile` should be `apps/mobile`); `apps/admin/.env.example`;
    Playwright e2e (`apps/admin/e2e`, Clerk test emails `+clerk_test`, code 424242); README "Admin"
    section (setup, `pnpm admin`, first admin, env vars, Vercel, role matrix); lint pass
    (`pnpm --filter @protrade/admin lint`).

@@ -75,14 +75,13 @@ export default function UserDetailPage() {
   const [tab, setTab] = useState(params.get("tab") ?? "positions");
   const exportData = useExportUserData(accountId, user?.row.number ?? "user");
 
-  // ⌘K quick actions land here with ?action=block etc.
-  useEffect(() => {
-    const a = params.get("action");
-    if (a && (ACTIONS as string[]).includes(a) && user) {
-      setAction(a as UserAction);
-      router.replace(`/users/${id}`);
-    }
-  }, [params, user, id, router]);
+  // ⌘K quick actions land here with ?action=block etc.; closing the dialog clears the URL.
+  const urlAction = params.get("action");
+  const openAction = action ?? ((ACTIONS as string[]).includes(urlAction ?? "") ? (urlAction as UserAction) : null);
+  const closeAction = () => {
+    setAction(null);
+    if (urlAction) router.replace(`/users/${id}`);
+  };
 
   if (user === undefined) return <DetailSkeleton />;
   if (user === null) return <ErrorState title="User not found" body="This account id doesn't exist. It may have been mistyped; search for the user by phone or account number instead." />;
@@ -206,7 +205,7 @@ export default function UserDetailPage() {
         </TabsContent>
       </Tabs>
 
-      <UserActionDialogs user={user} action={action} onClose={() => setAction(null)} metrics={m} />
+      <UserActionDialogs user={user} action={openAction} onClose={closeAction} metrics={m} />
     </>
   );
 }

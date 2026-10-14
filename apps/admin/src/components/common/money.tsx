@@ -19,7 +19,7 @@ export function VirtualTag({ className }: { className?: string }) {
           virtual
         </span>
       </TooltipTrigger>
-      <TooltipContent>Simulated USD. No monetary value; can't be deposited, withdrawn or exchanged.</TooltipContent>
+      <TooltipContent>Simulated USD. No monetary value; can’t be deposited, withdrawn or exchanged.</TooltipContent>
     </Tooltip>
   );
 }

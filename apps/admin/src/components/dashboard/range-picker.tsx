@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { DateRangeFilter } from "@/components/data-table/filters";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { rangeFor, type RangeKey } from "@/lib/ranges";
+import { useNow } from "@/hooks/use-now";
 
 const KEYS = ["today", "7d", "30d", "month", "custom"] as const;
 
@@ -12,10 +13,9 @@ const KEYS = ["today", "7d", "30d", "month", "custom"] as const;
 export function useRange() {
   const [q, setQ] = useQueryStates({ range: parseAsStringLiteral(KEYS).withDefault("30d"), from: parseAsInteger, to: parseAsInteger });
   // Recompute at most once a minute so queries stay cached between renders.
-  const minute = Math.floor(Date.now() / 60_000);
+  const minute = Math.floor(useNow(60_000) / 60_000);
   const range = useMemo(
     () => rangeFor(q.range as RangeKey, minute * 60_000 + 59_999, q.from && q.to ? { from: q.from, to: q.to } : undefined),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [q.range, q.from, q.to, minute],
   );
   return { range, set: setQ, key: q.range };

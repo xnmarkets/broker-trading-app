@@ -8,6 +8,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { date, istDay, istDayStart, DAY_MS } from "@/lib/format";
+import { useNow } from "@/hooks/use-now";
 import { rangeFor, type RangeKey } from "@/lib/ranges";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +67,7 @@ export function DateRangeFilter({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const now = useNow(3_600_000);
   const selected: DateRange | undefined = from ? { from: new Date(from), to: to ? new Date(to - 1) : undefined } : undefined;
   const text = from ? `${date(from)} – ${to ? date(to - 1) : "now"}` : label;
   return (
@@ -110,7 +112,7 @@ export function DateRangeFilter({
           mode="range"
           numberOfMonths={2}
           selected={selected}
-          defaultMonth={selected?.from ?? new Date(Date.now() - 30 * DAY_MS)}
+          defaultMonth={selected?.from ?? new Date(now - 30 * DAY_MS)}
           onSelect={(r) => {
             if (!r?.from) return onChange(null, null);
             const start = istDayStart(istDay(r.from.getTime() + 12 * 3600_000));

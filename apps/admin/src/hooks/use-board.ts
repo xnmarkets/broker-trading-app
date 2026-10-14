@@ -17,6 +17,9 @@ export function useBoard() {
   const board = useQuery(api.market.board, {});
   return useMemo(() => {
     if (!board) return undefined;
+    // Browser-vs-server clock offset, measured when this board snapshot arrives. Deliberately
+    // impure: it pins "now" for stale detection to the moment the data was received.
+    // eslint-disable-next-line react-hooks/purity
     const skew = Date.now() - board.serverNow;
     const rates = (s: string) => {
       const q = board.quotes[s];

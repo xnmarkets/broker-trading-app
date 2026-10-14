@@ -25,12 +25,15 @@ export function DayBars({
   series,
   stacked,
   format = (n: number) => n.toLocaleString("en-IN"),
+  xFormat = shortDay,
   className,
 }: {
   data: Array<Record<string, number | string>>;
   series: Series[];
   stacked?: boolean;
   format?: (n: number) => string;
+  /** Label for the `day` key (defaults to "14 Oct"). */
+  xFormat?: (d: string) => string;
   className?: string;
 }) {
   const config = configFor(series);
@@ -38,9 +41,9 @@ export function DayBars({
     <ChartContainer config={config} className={cn("aspect-auto h-56 w-full", className)}>
       <BarChart data={data} margin={{ left: 4, right: 4, top: 8 }} barCategoryGap="18%">
         <CartesianGrid vertical={false} strokeDasharray="3 3" strokeOpacity={0.5} />
-        <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} tickFormatter={shortDay} />
+        <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} tickFormatter={xFormat} />
         <YAxis tickLine={false} axisLine={false} width={44} tickFormatter={(v: number) => format(v)} />
-        <ChartTooltip cursor={{ fillOpacity: 0.06 }} content={<ChartTooltipContent labelFormatter={(d) => shortDay(String(d))} formatter={(v, name) => <TooltipRow label={String(config[name as string]?.label ?? name)} value={format(Number(v))} color={`var(--color-${String(name)})`} />} />} />
+        <ChartTooltip cursor={{ fillOpacity: 0.06 }} content={<ChartTooltipContent labelFormatter={(d) => xFormat(String(d))} formatter={(v, name) => <TooltipRow label={String(config[name as string]?.label ?? name)} value={format(Number(v))} color={`var(--color-${String(name)})`} />} />} />
         {series.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
         {series.map((s, i) => (
           <Bar

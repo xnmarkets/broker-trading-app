@@ -3,7 +3,7 @@
 import { useAction, useMutation, useQuery } from "convex/react";
 import { Check, CircleDot, Loader2, RefreshCw, Undo2 } from "lucide-react";
 import { useParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { PaymentStatus, StatusBadge } from "@/components/common/badges";
@@ -29,6 +29,7 @@ import { newKey } from "@/lib/csv";
 import { errorMessage } from "@/lib/errors";
 import { date, DAY_MS, inr, methodLabel, planLabel, rzp } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { useNow } from "@/hooks/use-now";
 
 type Detail = NonNullable<FunctionReturnType<typeof api.admin.payments.get>>;
 
@@ -37,6 +38,7 @@ export default function PaymentDetailPage() {
   const paymentId = id as Id<"payments">;
   const me = useMe();
   const d = useQuery(api.admin.payments.get, { paymentId });
+  const now = useNow(60_000);
   const resync = useAction(api.admin.payments.resync);
   const resolve = useMutation(api.admin.payments.resolveAlert);
   const [refunding, setRefunding] = useState(false);
@@ -166,7 +168,7 @@ export default function PaymentDetailPage() {
                 <StatusBadge status={d.account.status} />
               </div>
               <div className="num text-muted-foreground">{d.account.phone}</div>
-              <div className="text-muted-foreground">Pro {d.account.proUntil && d.account.proUntil > Date.now() ? `active until ${date(d.account.proUntil)}` : "not active"}</div>
+              <div className="text-muted-foreground">Pro {d.account.proUntil && d.account.proUntil > now ? `active until ${date(d.account.proUntil)}` : "not active"}</div>
             </CardContent>
           </Card>
           <Card className="gap-3">
@@ -234,21 +236,22 @@ export default function PaymentDetailPage() {
 function RazorpayRecord({ paymentId }: { paymentId: Id<"payments"> }) {
   const load = useAction(api.admin.payments.razorpayRecord);
   const [rec, setRec] = useState<Awaited<ReturnType<typeof load>> | null>(null);
-  const [busy, setBusy] = useState(false);
-  const fetchIt = async () => {
+  const [busy, setBusy] = useState(true);
+  const settle = useCallback(
+    (p: Promise<Awaited<ReturnType<typeof load>>>) =>
+      p
+        .then(setRec)
+        .catch((e) => setRec({ ok: false, message: errorMessage(e), fields: [], raw: null }))
+        .finally(() => setBusy(false)),
+    [],
+  );
+  const fetchIt = () => {
     setBusy(true);
-    try {
-      setRec(await load({ paymentId }));
-    } catch (e) {
-      setRec({ ok: false, message: errorMessage(e), fields: [], raw: null });
-    } finally {
-      setBusy(false);
-    }
+    void settle(load({ paymentId }));
   };
   useEffect(() => {
-    void fetchIt();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paymentId]);
+    void settle(load({ paymentId }));
+  }, [load, paymentId, settle]);
   return (
     <Card className="gap-3">
       <CardHeader className="flex flex-row items-center justify-between">
@@ -301,7 +304,7 @@ function RefundDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
   const max = d.refundable;
   const amount = kind === "full" ? max : Math.round(Number(rupees) * 100);
   const valid = Number.isFinite(amount) && amount >= 100 && amount <= max;
-  const now = Date.now();
+  const now = useNow(60_000);
   const proUntil = d.account.proUntil;
   const daysLeft = Math.max(0, (d.row.days ?? 0) - d.daysRevoked);
   const after = proUntil && pro === "revoke" ? Math.max(now, proUntil - daysLeft * DAY_MS) : proUntil;
@@ -357,7 +360,7 @@ function RefundDialog({ d, onClose }: { d: Detail; onClose: () => void }) {
         <Label>Pro access</Label>
         <RadioGroup value={pro} onValueChange={(v) => setPro(v as "revoke" | "keep")} className="space-y-1">
           <label className="flex items-center gap-2 text-sm">
-            <RadioGroupItem value="revoke" /> Revoke this payment's {daysLeft} days
+            <RadioGroupItem value="revoke" /> Revoke this payment’s {daysLeft} days
           </label>
           <label className="flex items-center gap-2 text-sm">
             <RadioGroupItem value="keep" /> Keep Pro as it is

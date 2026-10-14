@@ -2,7 +2,7 @@
 
 import { Bookmark, Plus, Trash2 } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { useLocalStorage } from "@/hooks/use-local-storage";
 
 type View = { name: string; query: string };
 
@@ -22,26 +23,9 @@ export function SavedViews({ tableId }: { tableId: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const [views, setViews] = useState<View[]>([]);
+  const [views, save] = useLocalStorage<View[]>(key, []);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
-
-  useEffect(() => {
-    try {
-      setViews(JSON.parse(localStorage.getItem(key) ?? "[]") as View[]);
-    } catch {
-      setViews([]);
-    }
-  }, [key]);
-
-  const save = (next: View[]) => {
-    setViews(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      // Storage unavailable: the view lasts until reload.
-    }
-  };
   const current = params.toString();
 
   return (

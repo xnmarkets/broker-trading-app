@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { Activity, AlertTriangle, BarChart3, Crown, IndianRupee, Percent, ShieldAlert, ShoppingCart, TrendingUp, UserPlus, Users, UsersRound, Wallet } from "lucide-react";
+import { Activity, BarChart3, Crown, IndianRupee, Percent, ShieldAlert, ShoppingCart, TrendingUp, UserPlus, Users, UsersRound, Wallet } from "lucide-react";
 import { useMemo, type ReactNode } from "react";
 import { DayArea, DayBars, Donut, RankBars } from "@/components/charts/charts";
+import { ChartCard, ChartSkeleton, NoData } from "@/components/charts/chart-card";
 import { KpiCard } from "@/components/charts/kpi-card";
 import { PageHeader } from "@/components/common/page-header";
 import { RelativeTime } from "@/components/common/time";
@@ -13,8 +14,7 @@ import { AlertsPanel } from "@/components/dashboard/alerts-panel";
 import { RangePicker, useRange } from "@/components/dashboard/range-picker";
 import { SystemStrip } from "@/components/dashboard/system-strip";
 import { useMe } from "@/components/shell/me";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui/card";
 import { api } from "@/lib/convex";
 import { delta, inr, istDay, methodLabel, num, pct, planLabel, usd } from "@/lib/format";
 import { daysIn } from "@/lib/ranges";
@@ -207,25 +207,3 @@ function RevenueTile({ label, r }: { label: string; r: { gross: number; refunds:
   );
 }
 
-function ChartCard({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
-  return (
-    <Card className="gap-3">
-      <CardHeader className="pb-0">
-        <CardTitle className="text-sm">{title}</CardTitle>
-        {description && <CardDescription className="text-xs">{description}</CardDescription>}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
-  );
-}
-
-const ChartSkeleton = () => <Skeleton className="h-56 w-full" />;
-
-function NoData({ text }: { text: string }) {
-  return (
-    <div className="flex h-56 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-      <AlertTriangle className="size-4" />
-      {text}
-    </div>
-  );
-}

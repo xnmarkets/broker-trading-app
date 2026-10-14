@@ -97,7 +97,7 @@ function EventSheet({ row, onClose }: { row: Row | null; onClose: () => void }) 
                   {busy ? <Loader2 className="animate-spin" /> : <RotateCw />} Replay event
                 </Button>
               )}
-              <p className="text-xs text-muted-foreground">Processing is idempotent: replaying a payment that's already active changes nothing.</p>
+              <p className="text-xs text-muted-foreground">Processing is idempotent: replaying a payment that’s already active changes nothing.</p>
               {payload === undefined ? (
                 <Skeleton className="h-64" />
               ) : (

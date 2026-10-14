@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, type FunctionReturnType, type Id } from "@/lib/convex";
 import { downloadBlob } from "@/lib/csv";
 import { date, DAY_MS, usd } from "@/lib/format";
+import { useNow } from "@/hooks/use-now";
 
 export type UserDetail = NonNullable<FunctionReturnType<typeof api.admin.users.get>>;
 export type UserAction = "block" | "unblock" | "signout" | "leverage" | "adjust" | "reset" | "grant" | "revoke" | "message" | "erase";
@@ -64,8 +65,8 @@ function BlockDialog({ id, number, block, onClose }: { id: Id<"accounts">; numbe
         block ? (
           <ul className="list-disc space-y-0.5 pl-4">
             <li>New orders are rejected at once; open positions stay until closed.</li>
-            <li>The user can't buy Pro and sees "Your account is blocked, contact support".</li>
-            <li>They're banned in Clerk, which signs them out on every device.</li>
+            <li>The user can’t buy Pro and sees “Your account is blocked, contact support”.</li>
+            <li>They’re banned in Clerk, which signs them out on every device.</li>
           </ul>
         ) : (
           <>Trading and Pro purchases work again, and the Clerk ban is lifted so they can sign in.</>
@@ -176,7 +177,7 @@ function AdjustDialog({ id, balance, cap, onClose }: { id: Id<"accounts">; balan
           <span className="absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground">$</span>
           <Input id="adj-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} className="num pl-6" autoFocus />
         </div>
-        {limit !== null && <p className="text-xs text-muted-foreground">Your role's limit: {usd(limit)} per action.</p>}
+        {limit !== null && <p className="text-xs text-muted-foreground">Your role’s limit: {usd(limit)} per action.</p>}
       </div>
     </ActionDialog>
   );
@@ -224,7 +225,7 @@ function GrantProDialog({ id, proUntil, onClose }: { id: Id<"accounts">; proUnti
   const [days, setDays] = useState("7");
   const n = Number(days);
   const valid = Number.isInteger(n) && n >= 1 && n <= 3650 && (cap === null || n <= cap);
-  const now = Date.now();
+  const now = useNow(60_000);
   const base = proUntil && proUntil > now ? proUntil : now;
   return (
     <ActionDialog
@@ -265,7 +266,7 @@ function GrantProDialog({ id, proUntil, onClose }: { id: Id<"accounts">; proUnti
 
 function RevokeProDialog({ id, proUntil, onClose }: { id: Id<"accounts">; proUntil: number | null; onClose: Close }) {
   const run = useMutation(api.admin.users.revokePro);
-  const now = Date.now();
+  const now = useNow(60_000);
   const remaining = proUntil ? Math.max(0, Math.ceil((proUntil - now) / DAY_MS)) : 0;
   const [mode, setMode] = useState<"all" | "days">("all");
   const [days, setDays] = useState("7");
@@ -366,9 +367,9 @@ function EraseDialog({ id, number, onClose }: { id: Id<"accounts">; number: stri
       preview={
         <ul className="list-disc space-y-0.5 pl-4">
           <li>The phone number is removed and the Clerk user is deleted.</li>
-          <li>Notifications, notes and the user's support messages are deleted.</li>
+          <li>Notifications, notes and the user’s support messages are deleted.</li>
           <li>Trades, ledger and payments stay, linked to account #{number} only.</li>
-          <li>The account is blocked. This can't be undone.</li>
+          <li>The account is blocked. This can’t be undone.</li>
         </ul>
       }
       onConfirm={(reason) => run({ accountId: id, confirmNumber: typed, reason })}
