@@ -2,8 +2,8 @@ import { useClerk, useUser } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { useQuery } from 'convex/react';
-import { useState, type ReactNode } from 'react';
-import { router } from 'expo-router';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { goBack } from '@/lib/nav';
@@ -58,6 +58,15 @@ export default function Settings() {
   const phone = user?.primaryPhoneNumber?.phoneNumber ?? null;
   const [signingOut, setSigningOut] = useState(false);
   const pro = usePro();
+  // Home's Leverage shortcut opens Settings with focus=leverage: scroll there once it has laid out.
+  const { focus } = useLocalSearchParams<{ focus?: string }>();
+  const scroller = useRef<ScrollView>(null);
+  const [leverageY, setLeverageY] = useState<number | null>(null);
+  useEffect(() => {
+    if (focus !== 'leverage' || leverageY === null) return;
+    const t = setTimeout(() => scroller.current?.scrollTo({ y: Math.max(0, leverageY - space.md), animated: true }), 250);
+    return () => clearTimeout(t);
+  }, [focus, leverageY]);
   const cfg = useQuery(api.config.public);
   const isAllTick = status?.provider === 'alltick';
   const version = Constants.expoConfig?.version ?? '1.0.0';
@@ -70,7 +79,7 @@ export default function Settings() {
           Settings
         </Txt>
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxxl }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroller} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxxl }} keyboardShouldPersistTaps="handled">
         <Section title="Signed in">
           <Item label="Phone number" value={phone ?? '—'} />
           <Item
@@ -114,7 +123,7 @@ export default function Settings() {
           <Item label="Opened" value={account ? dateTime(account.createdAt) : '—'} last />
         </Section>
 
-        <View style={{ marginTop: space.xl }}>
+        <View style={{ marginTop: space.xl }} onLayout={(e) => setLeverageY(e.nativeEvent.layout.y)}>
           <Txt v="caption" style={{ marginBottom: space.sm, marginLeft: 4 }}>
             Leverage
           </Txt>
