@@ -9,6 +9,7 @@ import {
   LifeBuoy,
   Megaphone,
   Plug,
+  Radio,
   ScrollText,
   Settings2,
   ShieldCheck,
@@ -34,7 +35,13 @@ export interface NavGroup {
 
 export const NAV: NavGroup[] = [
   { label: "Overview", items: [{ title: "Dashboard", href: "/", icon: Gauge, permission: "dashboard.view", keywords: "home kpi overview" }] },
-  { label: "Users", items: [{ title: "Users", href: "/users", icon: Users, permission: "dashboard.view", keywords: "accounts customers" }] },
+  {
+    label: "Users",
+    items: [
+      { title: "Users", href: "/users", icon: Users, permission: "dashboard.view", keywords: "accounts customers" },
+      { title: "Live now", href: "/live", icon: Radio, permission: "dashboard.view", keywords: "online active presence realtime who" },
+    ],
+  },
   {
     label: "Payments",
     items: [

@@ -3,6 +3,7 @@ import { getSpec } from "@protrade/shared";
 import { internalMutation, mutation } from "./_generated/server";
 import { ensureFeed } from "./feed";
 import { ownedAccount } from "./lib/auth";
+import { PRESENCE_TTL_MS } from "./lib/config";
 import { istDay } from "./lib/ids";
 
 /** lastSeenAt is written at most this often, to keep heartbeats cheap. */
@@ -30,7 +31,9 @@ export const heartbeat = mutation({
       .query("presence")
       .withIndex("by_client", (q) => q.eq("clientId", clientId))
       .unique();
-    const fields = { accountId: account, focus: clean, seenAt: now, ...(version ? { appVersion: version } : {}) };
+    // A heartbeat after the client dropped out (or left) starts a new session.
+    const fresh = !row || now - row.seenAt > PRESENCE_TTL_MS || row.onlineSince === undefined;
+    const fields = { accountId: account, focus: clean, seenAt: now, ...(version ? { appVersion: version } : {}), ...(fresh ? { onlineSince: now } : {}) };
     if (row) await ctx.db.patch(row._id, fields);
     else await ctx.db.insert("presence", { clientId, ...fields });
     // Last seen and daily activity are recorded only for the signed-in owner of the account.

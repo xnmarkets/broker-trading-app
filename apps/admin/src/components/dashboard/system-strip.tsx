@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "convex/react";
 import { Cloud, CreditCard, Radio, Smartphone, Wifi } from "lucide-react";
 import type { ReactNode } from "react";
@@ -45,7 +46,9 @@ export function SystemStrip() {
         <Badge variant={s.razorpayMode === "live" ? "success" : s.razorpayMode === "test" ? "warning" : "muted"}>{s.razorpayMode.toUpperCase()}</Badge>
       </Cell>
       <Cell icon={Smartphone} label="Apps open / min version">
-        <span className="num">{s.clientsOnline}</span>
+        <Link href="/live" className="num underline-offset-4 hover:text-primary hover:underline" title="See who's online">
+          {s.clientsOnline}
+        </Link>
         <span className="num text-muted-foreground">≥ {s.minAppVersion}</span>
         {s.maintenance && <Badge variant="warning">maintenance</Badge>}
       </Cell>

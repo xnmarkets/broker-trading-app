@@ -346,6 +346,8 @@ export default defineSchema({
     focus: v.array(v.string()),
     seenAt: v.number(),
     appVersion: v.optional(v.string()),
+    /** Start of the current session: set when a heartbeat arrives after the client was offline. */
+    onlineSince: v.optional(v.number()),
   })
     .index("by_client", ["clientId"])
     .index("by_seenAt", ["seenAt"])

@@ -1,7 +1,6 @@
 import { useClerk, useUser } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
-import * as Haptics from 'expo-haptics';
 import { useQuery } from 'convex/react';
 import { useState, type ReactNode } from 'react';
 import { router } from 'expo-router';
@@ -9,7 +8,8 @@ import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { goBack } from '@/lib/nav';
 import { LWC_VERSION } from '@/chart/lwc.generated';
-import { Chip, IconButton, Txt } from '@/components/ui';
+import { LeveragePicker } from '@/components/LeveragePicker';
+import { IconButton, Txt } from '@/components/ui';
 import { CONVEX_URL, api, convex } from '@/lib/convex';
 import { dateTime, dayLabel } from '@/lib/format';
 import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
@@ -19,7 +19,6 @@ import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
 
 /** Shown until the account loads; the admin sets the real options in App settings. */
-const LEVERAGES = [10, 30, 50, 100, 200, 500];
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -52,7 +51,6 @@ function Item({ label, value, right, onPress, last }: { label: string; value?: s
 export default function Settings() {
   const insets = useSafeAreaInsets();
   const account = useApp((s) => s.account);
-  const accountId = useApp((s) => s.accountId);
   const status = useApp((s) => s.status);
   const conn = useApp((s) => s.conn);
   const { signOut } = useClerk();
@@ -61,25 +59,6 @@ export default function Settings() {
   const [signingOut, setSigningOut] = useState(false);
   const pro = usePro();
   const cfg = useQuery(api.config.public);
-  const acct = useQuery(api.accounts.get, accountId ? { accountId } : 'skip');
-  const leverages = acct?.leverageOptions ?? LEVERAGES;
-  const [lev, setLev] = useState<number | null>(null);
-
-  const changeLeverage = async (l: number) => {
-    if (!accountId || l === account?.leverage) return;
-    setLev(l);
-    try {
-      const res = await convex.mutation(api.accounts.setLeverage, { accountId, leverage: l });
-      if (!res.ok) throw new Error(res.message);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast({ tone: 'success', title: `Leverage set to 1:${l}`, body: 'Applies to new positions.' });
-    } catch (e) {
-      toast({ tone: 'error', title: 'Couldn’t change leverage', body: (e as Error).message });
-    } finally {
-      setLev(null);
-    }
-  };
-
   const isAllTick = status?.provider === 'alltick';
   const version = Constants.expoConfig?.version ?? '1.0.0';
 
@@ -139,15 +118,7 @@ export default function Settings() {
           <Txt v="caption" style={{ marginBottom: space.sm, marginLeft: 4 }}>
             Leverage
           </Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {leverages.map((l) => (
-              <Chip key={l} label={lev === l ? '…' : `1:${l}`} active={account?.leverage === l} onPress={() => void changeLeverage(l)} />
-            ))}
-          </View>
-          <Txt v="small" style={{ marginTop: space.sm, marginLeft: 4, fontSize: 11.5, lineHeight: 16 }}>
-            Symbols cap leverage (metals 1:200, silver 1:100, crypto 1:20). Higher leverage means less margin — and faster
-            stop-outs.
-          </Txt>
+          <LeveragePicker />
         </View>
 
         <Section title="Market data">

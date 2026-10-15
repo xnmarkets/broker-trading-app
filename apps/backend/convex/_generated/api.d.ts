@@ -17,6 +17,7 @@ import type * as admin_content from "../admin/content.js";
 import type * as admin_dashboard from "../admin/dashboard.js";
 import type * as admin_exports from "../admin/exports.js";
 import type * as admin_lib from "../admin/lib.js";
+import type * as admin_live from "../admin/live.js";
 import type * as admin_markets from "../admin/markets.js";
 import type * as admin_me from "../admin/me.js";
 import type * as admin_messages from "../admin/messages.js";
@@ -75,6 +76,7 @@ declare const fullApi: ApiFromModules<{
   "admin/dashboard": typeof admin_dashboard;
   "admin/exports": typeof admin_exports;
   "admin/lib": typeof admin_lib;
+  "admin/live": typeof admin_live;
   "admin/markets": typeof admin_markets;
   "admin/me": typeof admin_me;
   "admin/messages": typeof admin_messages;

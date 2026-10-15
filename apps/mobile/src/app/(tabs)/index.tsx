@@ -158,7 +158,7 @@ export default function Home() {
           <QuickAction icon="swap-vertical" label="Trade" onPress={() => router.push('/markets')} />
           <QuickAction icon="add-circle-outline" label="Add funds" onPress={() => router.push({ pathname: '/wallet', params: { add: '1' } })} />
           <QuickAction icon="time-outline" label="History" onPress={() => router.push({ pathname: '/positions', params: { tab: 'history' } })} />
-          <QuickAction icon="options-outline" label="Leverage" onPress={() => router.push('/settings')} />
+          <QuickAction icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
         </View>
 
         <ProCard />
