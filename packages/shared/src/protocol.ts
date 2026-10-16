@@ -109,7 +109,7 @@ export interface Trade {
 }
 
 /** ADMIN_ADJUSTMENT is a virtual credit or debit made by support; it is never linked to a payment. */
-export type LedgerType = 'DEPOSIT' | 'TRADE_PNL' | 'COMMISSION' | 'RESET' | 'ADMIN_ADJUSTMENT';
+export type LedgerType = 'DEPOSIT' | 'WITHDRAWAL' | 'TRADE_PNL' | 'COMMISSION' | 'RESET' | 'ADMIN_ADJUSTMENT';
 
 export interface LedgerEntry {
   id: string;
@@ -151,6 +151,7 @@ export type NotificationKind =
   | 'order_rejected'
   | 'order_expired'
   | 'funds_added'
+  | 'funds_withdrawn'
   | 'account_reset'
   | 'pro_activated'
   | 'pro_granted'

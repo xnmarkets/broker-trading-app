@@ -325,7 +325,7 @@ function TradeSheet({ trade, onClose }: { trade: TradeRow | null; onClose: () =>
 // ---------------- ledger ----------------
 
 type LedgerRow = FunctionReturnType<typeof api.admin.users.ledgerPage>["page"][number];
-const LEDGER: Record<string, string> = { DEPOSIT: "Demo funds", TRADE_PNL: "Trade P/L", COMMISSION: "Commission", RESET: "Reset", ADMIN_ADJUSTMENT: "Support adjustment" };
+const LEDGER: Record<string, string> = { DEPOSIT: "Deposit", WITHDRAWAL: "Withdrawal", TRADE_PNL: "Trade P/L", COMMISSION: "Commission", RESET: "Reset", ADMIN_ADJUSTMENT: "Support adjustment" };
 
 export function LedgerTab({ accountId }: { accountId: Id<"accounts"> }) {
   const { results, status, loadMore } = usePaginatedQuery(api.admin.users.ledgerPage, { accountId }, { initialNumItems: 50 });

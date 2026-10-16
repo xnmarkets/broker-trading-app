@@ -370,8 +370,7 @@ export function OrderTicket({
           </View>
           {mode === 'market' ? (
             <Txt v="small" style={{ marginTop: space.md, lineHeight: 17 }}>
-              Market orders fill at the server’s live {side === 'buy' ? 'ask' : 'bid'} when received. Demo account — virtual
-              funds only.
+              Market orders fill at the server’s live {side === 'buy' ? 'ask' : 'bid'} when received.
             </Txt>
           ) : null}
           {error ? (

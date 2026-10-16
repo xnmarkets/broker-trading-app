@@ -105,7 +105,7 @@ function ProCard() {
       <View style={{ flex: 1 }}>
         <Txt style={{ fontFamily: font.semibold, fontSize: 14.5, color: colors.text }}>{pro.active ? 'Your performance' : 'Go Pro'}</Txt>
         <Txt v="small" style={{ marginTop: 2, fontSize: 12 }}>
-          {pro.active ? 'Win rate, profit factor and equity curve' : 'Performance analytics for your practice trades'}
+          {pro.active ? 'Win rate, profit factor and equity curve' : 'Performance analytics for your trades'}
         </Txt>
       </View>
       <Ionicons name="chevron-forward" size={17} color={colors.textMute} />
@@ -141,9 +141,6 @@ export default function Home() {
       <View style={styles.header}>
         <LogoMark size={30} />
         <Txt style={{ fontFamily: font.bold, fontSize: 19, color: colors.text, letterSpacing: -0.4, marginLeft: 10 }}>XN Markets</Txt>
-        <View style={styles.demo}>
-          <Txt style={{ fontFamily: font.bold, fontSize: 9.5, letterSpacing: 1, color: colors.accent }}>DEMO</Txt>
-        </View>
         <View style={{ flex: 1 }} />
         <IconButton name="notifications-outline" badge={unread} onPress={() => router.push('/notifications')} />
         <IconButton name="settings-outline" onPress={() => router.push('/settings')} style={{ marginLeft: space.sm }} />
@@ -155,8 +152,8 @@ export default function Home() {
         <AnnouncementBanner />
 
         <View style={styles.qaRow}>
-          <QuickAction icon="swap-vertical" label="Trade" onPress={() => router.push('/markets')} />
-          <QuickAction icon="add-circle-outline" label="Add funds" onPress={() => router.push({ pathname: '/wallet', params: { add: '1' } })} />
+          <QuickAction icon="arrow-down-circle-outline" label="Deposit" onPress={() => router.push({ pathname: '/wallet', params: { sheet: 'deposit' } })} />
+          <QuickAction icon="arrow-up-circle-outline" label="Withdraw" onPress={() => router.push({ pathname: '/wallet', params: { sheet: 'withdraw' } })} />
           <QuickAction icon="time-outline" label="History" onPress={() => router.push({ pathname: '/positions', params: { tab: 'history' } })} />
           <QuickAction icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
         </View>
@@ -190,7 +187,6 @@ export default function Home() {
           {status?.provider === 'alltick'
             ? `Market data by AllTick · ${status.plan} plan · ${status.liveSymbols.length} symbols streaming`
             : 'Simulated market data · set ALLTICK_TOKEN on Convex for real prices'}
-          {'\n'}Demo account · virtual funds only
         </Txt>
       </ScrollView>
 
@@ -201,7 +197,6 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md },
-  demo: { marginLeft: 8, paddingHorizontal: 7, height: 19, borderRadius: 6, justifyContent: 'center', backgroundColor: colors.accentDim },
   hero: {
     borderRadius: radius.xl,
     padding: space.xl,

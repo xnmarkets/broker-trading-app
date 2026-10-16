@@ -91,7 +91,7 @@ describe("accounts", () => {
   });
 
   it("adds funds and resets", async () => {
-    await t.mutation(api.accounts.addFunds, { accountId: acct, amount: "2500.50" });
+    await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "2500.50" });
     expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("12500.50");
     await order(t, acct, {});
     await t.mutation(api.accounts.reset, { accountId: acct });
@@ -99,6 +99,18 @@ describe("accounts", () => {
     expect(a?.balance).toBe("10000.00");
     expect(a?.positions).toHaveLength(0);
     expect(await ledgerSum(t, acct)).toBe("10000.00");
+  });
+
+  it("withdraws up to free margin", async () => {
+    await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "2500.25" });
+    expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("7499.75");
+    expect(await ledgerSum(t, acct)).toBe("7499.75");
+    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "0" })).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "7500" })).toMatchObject({ ok: false, code: "NOT_ENOUGH_MONEY" });
+    await order(t, acct, { lots: "1" });
+    // Margin held by the open position can't be withdrawn.
+    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "7000" })).toMatchObject({ ok: false, code: "NOT_ENOUGH_MONEY" });
+    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "1000" })).ok).toBe(true);
   });
 });
 
@@ -206,7 +218,7 @@ describe("SL / TP and pending orders", () => {
 
 describe("margin call and stop-out", () => {
   it("warns at the margin call level, then stops out the most-losing position", async () => {
-    await t.mutation(api.accounts.addFunds, { accountId: acct, amount: "5000" });
+    await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "5000" });
     expect((await order(t, acct, { symbol: "XAUUSD", lots: "3" })).ok).toBe(true);
     expect((await order(t, acct, { type: "sell", lots: "1" })).ok).toBe(true);
 

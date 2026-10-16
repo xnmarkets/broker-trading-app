@@ -52,7 +52,7 @@ describe("accounts and sign-in", () => {
     expect(await bob.query(api.accounts.ledger, { accountId: a })).toEqual([]);
     expect(await bob.query(api.accounts.trades, { accountId: a })).toEqual([]);
     expect((await bob.query(api.accounts.notifications, { accountId: a })).items).toEqual([]);
-    expect(await bob.mutation(api.accounts.addFunds, { accountId: a, amount: "100" })).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(await bob.mutation(api.accounts.withdraw, { accountId: a, amount: "100" })).toMatchObject({ ok: false, code: "NOT_FOUND" });
     expect(await bob.mutation(api.accounts.reset, { accountId: a })).toMatchObject({ ok: false, code: "NOT_FOUND" });
     expect(await bob.mutation(api.accounts.setLeverage, { accountId: a, leverage: 50 })).toMatchObject({ ok: false, code: "NOT_FOUND" });
     const placed = await bob.mutation(api.trading.placeOrder, { accountId: a, symbol: "EURUSD", type: "buy", lots: "1", idempotencyKey: "bob-key-1" });

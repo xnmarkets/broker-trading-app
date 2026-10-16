@@ -131,7 +131,7 @@ function AcceptTerms({ accountId, terms }: { accountId: string; terms: { version
       </ScrollView>
       <View style={{ padding: space.lg, paddingBottom: insets.bottom + space.lg, gap: space.sm }}>
         <Txt v="small" style={{ textAlign: 'center', lineHeight: 17 }}>
-          By continuing you accept these terms. XN Markets is a practice simulator: balances are virtual and have no monetary value.
+          By continuing you accept these terms.
         </Txt>
         <Button title="I accept" size="lg" loading={busy} onPress={() => void accept()} />
       </View>

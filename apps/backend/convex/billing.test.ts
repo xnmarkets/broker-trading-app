@@ -118,6 +118,36 @@ describe("billing", () => {
     expect((await t.query(api.accounts.get, { accountId }))!.balance).toBe("10000.00");
   });
 
+  it("credits demo funds after a verified deposit payment, once", async () => {
+    const t = setupTest(modules).withIdentity(ALICE);
+    const accountId = await newAccount(t);
+    expect(await t.action(api.billing.createDepositOrder, { accountId, amount: "50" })).toMatchObject({ ok: false });
+    expect(await t.action(api.billing.createDepositOrder, { accountId, amount: "10.5" })).toMatchObject({ ok: false });
+    const order = await t.action(api.billing.createDepositOrder, { accountId, amount: "5000" });
+    if (!order.ok) throw new Error(order.message);
+    expect(order).toMatchObject({ amount: 5_000, currency: "INR", keyId: "rzp_test_abc" });
+    rzp.pay(order.orderId, "pay_d1", { amount: 5_000 });
+
+    const sig = await sign(order.orderId, "pay_d1");
+    expect((await t.action(api.billing.confirm, { accountId, orderId: order.orderId, paymentId: "pay_d1", signature: sig })).ok).toBe(true);
+    expect((await t.action(api.billing.confirm, { accountId, orderId: order.orderId, paymentId: "pay_d1", signature: sig })).ok).toBe(true);
+
+    expect((await t.query(api.accounts.get, { accountId }))!.balance).toBe("15000.00");
+    const ledger = await t.query(api.accounts.ledger, { accountId });
+    expect(ledger[0]).toMatchObject({ type: "DEPOSIT", amount: "5000.00", refId: "pay_d1" });
+    expect(ledger.filter((e) => e.type === "DEPOSIT")).toHaveLength(2);
+    // A deposit never grants Pro, and isn't listed as a Pro receipt.
+    const status = await t.query(api.billing.status, { accountId });
+    expect(status).toMatchObject({ proUntil: null, receipts: [] });
+  });
+
+  it("won't take a deposit for someone else's account", async () => {
+    const t = setupTest(modules).withIdentity(ALICE);
+    const a = await newAccount(t);
+    await newAccount(t.withIdentity(BOB));
+    expect(await t.withIdentity(BOB).action(api.billing.createDepositOrder, { accountId: a, amount: "1000" })).toEqual({ ok: false, message: "Account not found." });
+  });
+
   it("rejects a forged signature", async () => {
     const t = setupTest(modules).withIdentity(ALICE);
     const accountId = await newAccount(t);

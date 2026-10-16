@@ -100,7 +100,7 @@ export default function Pro() {
           </View>
           <Txt style={styles.heroTitle}>Train like a pro.</Txt>
           <Txt v="body" color="rgba(237,240,245,0.72)" style={{ marginTop: space.sm, lineHeight: 21 }}>
-            See what works in your practice trading with analytics built from every trade you close.
+            See what works in your trading with analytics built from every trade you close.
           </Txt>
           {pro.active && pro.proUntil ? (
             <View style={styles.activePill}>
@@ -241,8 +241,7 @@ export default function Pro() {
         )}
 
         <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
-          Pro unlocks app features only. It doesn’t add virtual funds, and virtual balances can’t be cashed out. Payments are
-          processed by Razorpay.
+          Pro unlocks app features only and doesn’t add funds to your balance. Payments are processed by Razorpay.
         </Txt>
 
         {pro.receipts.length ? (

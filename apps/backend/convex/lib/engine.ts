@@ -1,5 +1,6 @@
 import {
   ConversionUnavailableError,
+  D,
   REJECT_MESSAGES,
   accountMetrics,
   closePriceFor,
@@ -146,7 +147,7 @@ export async function createAccount(ctx: MutationCtx): Promise<Id<"accounts">> {
     createdAt: Date.now(),
   });
   await addAccount(ctx, id);
-  await ledger(ctx, id, "DEPOSIT", money(cfg.demoStartingBalance), null, "Demo starting balance");
+  await ledger(ctx, id, "DEPOSIT", money(cfg.demoStartingBalance), null, "Starting balance");
   return id;
 }
 
@@ -156,10 +157,35 @@ export async function addFunds(ctx: MutationCtx, accountId: string, amount: stri
   if (!/^\d+(\.\d{1,2})?$/.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
   const cap = (await getAppConfig(ctx)).maxVirtualBalance;
   if (dec(acc.balance).plus(amount).gt(cap)) {
-    return reject("INVALID_REQUEST", `demo balance is capped at $${Number(cap).toLocaleString("en-US")}`);
+    return reject("INVALID_REQUEST", `balance is capped at $${Number(cap).toLocaleString("en-US")}`);
   }
-  await ledger(ctx, acc._id, "DEPOSIT", money(amount), null, "Demo funds added");
-  await notify(ctx, acc._id, "funds_added", "Funds added", `$${money(amount)} demo funds credited to your account.`);
+  await ledger(ctx, acc._id, "DEPOSIT", money(amount), null, "Funds added");
+  await notify(ctx, acc._id, "funds_added", "Funds added", `$${money(amount)} credited to your account.`);
+  return { ok: true };
+}
+
+/**
+ * Takes virtual funds out of the balance. Open positions keep their margin: only free margin
+ * (equity minus used margin, at the last valid quotes) can be withdrawn.
+ */
+export async function withdrawFunds(
+  ctx: MutationCtx,
+  market: Market,
+  accountId: string,
+  amount: string,
+): Promise<Result<{}>> {
+  const acc = await accountById(ctx, accountId);
+  if (!acc) return reject("NOT_FOUND");
+  if (acc.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
+  if (!/^\d+(\.\d{1,2})?$/.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
+  const { m } = metrics(market, acc, await positionsOf(ctx, acc._id));
+  const cap = m.freeMargin.lt(acc.balance) ? m.freeMargin : dec(acc.balance);
+  const available = cap.gt(0) ? cap.toDecimalPlaces(2, D.ROUND_DOWN) : dec(0);
+  if (dec(amount).gt(available)) {
+    return reject("NOT_ENOUGH_MONEY", `available to withdraw $${money(available)}`);
+  }
+  await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), null, "Withdrawal");
+  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal complete", `$${money(amount)} withdrawn from your balance.`);
   return { ok: true };
 }
 
@@ -188,7 +214,7 @@ export async function resetAccount(
   for (const o of await ordersOf(ctx, acc._id)) await ctx.db.delete(o._id);
   const now = (await ctx.db.get(acc._id))!;
   const delta = dec(money(balance)).minus(now.balance);
-  await ledger(ctx, acc._id, "RESET", money(delta), null, "Demo account reset");
+  await ledger(ctx, acc._id, "RESET", money(delta), null, "Account reset");
   await ctx.db.patch(acc._id, { marginCallActive: false });
   await notify(ctx, acc._id, "account_reset", "Account reset", `Balance reset to $${money(balance)}.`);
   return { ok: true };

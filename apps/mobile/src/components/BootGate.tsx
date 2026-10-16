@@ -1,12 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from 'convex/react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBoot } from '@/lib/bootstrap';
-import { api } from '@/lib/convex';
-import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
 import { useApp, useQuote, useSpec } from '@/lib/store';
 import { colors, font, radius, space } from '@/theme';
 import { LogoMark } from './chrome';
@@ -81,8 +78,6 @@ function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => v
   const order = useApp((s) => s.symbolOrder);
   const tickers = [...new Set(['EURUSD', 'XAUUSD', 'BTCUSD', ...order])].filter((s) => order.includes(s)).slice(0, 3);
   const insets = useSafeAreaInsets();
-  // The admin can reword the notice (it's versioned); the built-in text shows until it loads.
-  const cfg = useQuery(api.config.public);
 
   const source = status?.provider === 'alltick' ? 'AllTick' : 'a simulated feed';
   return (
@@ -96,18 +91,15 @@ function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => v
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <LogoMark size={34} />
           <Txt style={{ fontFamily: font.bold, fontSize: 20, color: colors.text, letterSpacing: -0.4 }}>XN Markets</Txt>
-          <View style={styles.demo}>
-            <Txt style={{ fontFamily: font.bold, fontSize: 10, letterSpacing: 1, color: colors.accent }}>DEMO</Txt>
-          </View>
         </View>
         <Txt v="caption" style={{ marginTop: space.sm }}>
           All in one trading app
         </Txt>
 
-        <Txt style={styles.headline}>Trade real markets.{'\n'}Risk nothing.</Txt>
+        <Txt style={styles.headline}>Trade real markets.{'\n'}All in one app.</Txt>
         <Txt v="body" color={colors.textDim} style={{ marginTop: space.md, lineHeight: 22 }}>
-          Practice forex, gold and crypto with <Txt style={{ fontFamily: font.semibold, color: colors.text }}>$10,000</Txt> in
-          virtual funds on live market prices.
+          Forex, gold and crypto on live market prices. Start with{' '}
+          <Txt style={{ fontFamily: font.semibold, color: colors.text }}>$10,000</Txt> in your account.
         </Txt>
 
         <View style={styles.ticker}>
@@ -133,10 +125,6 @@ function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => v
         {DEV_LOGIN_AVAILABLE ? (
           <Button title="Continue as dev" tone="ghost" size="sm" icon="code-slash" style={{ marginTop: space.sm }} onPress={onDev} />
         ) : null}
-        <Txt v="small" style={{ textAlign: 'center', marginTop: space.md, fontSize: 11, lineHeight: 15.5 }}>
-          <Txt style={{ fontFamily: font.semibold, fontSize: 11, color: colors.textDim }}>{cfg?.simulatorNotice.title ?? SIMULATOR_NOTICE_TITLE}. </Txt>
-          {cfg?.simulatorNotice.body ?? SIMULATOR_NOTICE}
-        </Txt>
       </ScrollView>
     </View>
   );
@@ -158,13 +146,6 @@ function Feature({ icon, text }: { icon: keyof typeof Ionicons.glyphMap; text: s
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   pad: { paddingHorizontal: space.xl },
-  demo: {
-    paddingHorizontal: 8,
-    height: 20,
-    borderRadius: 6,
-    justifyContent: 'center',
-    backgroundColor: colors.accentDim,
-  },
   headline: {
     fontFamily: font.bold,
     fontSize: 38,

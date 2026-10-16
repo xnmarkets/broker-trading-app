@@ -24,6 +24,7 @@ const KIND: Record<AppNotification['kind'], { icon: keyof typeof Ionicons.glyphM
   order_rejected: { icon: 'close-circle', color: colors.down },
   order_expired: { icon: 'time-outline', color: colors.textDim },
   funds_added: { icon: 'wallet-outline', color: colors.up },
+  funds_withdrawn: { icon: 'arrow-up-circle-outline', color: colors.accent },
   account_reset: { icon: 'refresh', color: colors.warn },
   pro_activated: { icon: 'sparkles', color: colors.accent },
   pro_granted: { icon: 'gift-outline', color: colors.accent },

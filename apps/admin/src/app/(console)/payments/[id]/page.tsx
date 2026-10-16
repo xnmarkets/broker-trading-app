@@ -56,7 +56,7 @@ export default function PaymentDetailPage() {
           <span className="flex flex-wrap items-center gap-3">
             <Inr paise={p.amount} />
             <PaymentStatus status={p.status} />
-            <span className="text-base font-normal text-muted-foreground">Pro · {planLabel(p.plan)}</span>
+            <span className="text-base font-normal text-muted-foreground">{p.plan === "funds" ? planLabel(p.plan) : `Pro · ${planLabel(p.plan)}`}</span>
           </span>
         }
         description={

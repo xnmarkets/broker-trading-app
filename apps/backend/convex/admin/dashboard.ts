@@ -162,7 +162,7 @@ export const activity = query({
     const money = can(me.role, "payments.view");
     const rows = await ctx.db.query("activity").order("desc").take(40);
     return rows
-      .filter((a) => money || (a.kind !== "pro_purchase" && a.kind !== "refund"))
+      .filter((a) => money || (a.kind !== "pro_purchase" && a.kind !== "deposit" && a.kind !== "refund"))
       .map((a) => ({ id: a._id, kind: a.kind, text: a.text, accountId: a.accountId, refId: a.refId, at: a.at ?? Math.floor(a._creationTime) }));
   },
 });

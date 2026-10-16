@@ -21,6 +21,7 @@ export const closeReason = v.union(
 );
 export const ledgerType = v.union(
   v.literal("DEPOSIT"),
+  v.literal("WITHDRAWAL"),
   v.literal("TRADE_PNL"),
   v.literal("COMMISSION"),
   v.literal("RESET"),
@@ -39,6 +40,7 @@ export const notificationKind = v.union(
   v.literal("order_rejected"),
   v.literal("order_expired"),
   v.literal("funds_added"),
+  v.literal("funds_withdrawn"),
   v.literal("account_reset"),
   v.literal("pro_activated"),
   v.literal("pro_granted"),
@@ -57,7 +59,7 @@ export const paymentStatus = v.union(
 /** One row per Razorpay order. Amounts are in paise. */
 export const paymentFields = {
   accountId: v.id("accounts"),
-  /** Plan code from the `plans` table ("month" and "year" are the original two). */
+  /** Plan code from the `plans` table ("month" and "year" are the original two), or "funds" for a demo-funds deposit. */
   plan: v.string(),
   amount: v.number(),
   currency: v.literal("INR"),
@@ -79,6 +81,8 @@ export const paymentFields = {
   /** Razorpay fee and GST on the fee (paise), when Razorpay reports them. */
   fee: v.optional(v.number()),
   tax: v.optional(v.number()),
+  /** Virtual USD a "funds" payment credits to the demo balance, fixed when the order is created. */
+  credit: v.optional(v.string()),
 };
 export const role = v.union(
   v.literal("owner"),
@@ -124,6 +128,7 @@ export const alertKind = v.union(
 export const activityKind = v.union(
   v.literal("signup"),
   v.literal("pro_purchase"),
+  v.literal("deposit"),
   v.literal("refund"),
   v.literal("block"),
   v.literal("unblock"),

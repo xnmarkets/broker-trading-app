@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { action, env, internalMutation, internalQuery, query, type ActionCtx } from "./_generated/server";
+import { action, env, internalMutation, internalQuery, query, type ActionCtx, type MutationCtx } from "./_generated/server";
 import {
   billingConfig,
   checkoutSignatureValid,
@@ -15,14 +15,16 @@ import {
 import { patchAccount, recordPaidPayment } from "./lib/aggregates";
 import { getAppConfig } from "./lib/appConfig";
 import { ownedAccount, viewerId } from "./lib/auth";
-import { accountById } from "./lib/engine";
+import { accountById, ledger, notify } from "./lib/engine";
 import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
+import { dec, money } from "@protrade/shared";
 import { paymentFields, paymentStatus } from "./schema";
 
-// Flow: the app asks for an order (createOrder), pays in Razorpay Checkout, then sends the signed
-// result here (confirm). The server checks the signature and asks Razorpay for the payment before
-// activating Pro. `sync` and the webhook catch payments whose app closed before confirming.
+// Flow: the app asks for an order (createOrder for Pro, createDepositOrder for demo funds), pays in
+// Razorpay Checkout, then sends the signed result here (confirm). The server checks the signature and
+// asks Razorpay for the payment before activating Pro or crediting the funds. `sync` and the webhook
+// catch payments whose app closed before confirming.
 
 const failV = v.object({ ok: v.literal(false), message: v.string() });
 const paymentDocV = v.object({ _id: v.id("payments"), _creationTime: v.number(), ...paymentFields });
@@ -33,6 +35,17 @@ type Fail = ReturnType<typeof fail>;
 const MAX_ORDERS_PER_HOUR = 10;
 /** How far back `sync` looks for unconfirmed payments. */
 const SYNC_WINDOW_MS = 48 * 3600_000;
+
+/** `plan` of a payment that buys virtual demo funds instead of Pro. */
+export const FUNDS_PLAN = "funds";
+/**
+ * Price of virtual demo funds: paise per virtual $1 ($10,000 = ₹100). Demo funds have no cash value
+ * and are never paid out; this is a purchase of practice money, like an in-app top-up.
+ */
+export const DEPOSIT_PAISE_PER_USD = 1;
+/** Smallest and largest single deposit, in virtual USD (Razorpay's minimum charge is ₹1). */
+export const DEPOSIT_MIN_USD = 100;
+export const DEPOSIT_MAX_USD = 100_000;
 
 /** Active plans from the `plans` table (the admin edits them), in display order. */
 export const plans = query({
@@ -126,7 +139,7 @@ export const status = query({
     return {
       proUntil: acc.proUntil ?? null,
       receipts: rows
-        .filter((r) => r.paidAt !== null && r.status !== "created" && r.status !== "failed")
+        .filter((r) => r.plan !== FUNDS_PLAN && r.paidAt !== null && r.status !== "created" && r.status !== "failed")
         .map((r) => ({
           id: r._id,
           plan: r.plan,
@@ -139,6 +152,22 @@ export const status = query({
           amountRefunded: r.amountRefunded ?? 0,
         })),
     };
+  },
+});
+
+/** Whether deposits can be paid right now, and their price, for the wallet's deposit sheet. */
+export const depositInfo = query({
+  args: {},
+  returns: v.object({
+    enabled: v.boolean(),
+    testMode: v.boolean(),
+    paisePerUsd: v.number(),
+    minUsd: v.number(),
+    maxUsd: v.number(),
+  }),
+  handler: async () => {
+    const cfg = billingConfig();
+    return { enabled: cfg.enabled, testMode: cfg.testMode, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
   },
 });
 
@@ -217,7 +246,64 @@ export const createOrder = action({
   },
 });
 
-/** Called with Checkout's success response. Pro activates only after Razorpay confirms the payment. */
+/** Starts a Razorpay order for virtual demo funds. The funds are credited only after Razorpay confirms the payment. */
+export const createDepositOrder = action({
+  args: { accountId: v.string(), amount: v.string() },
+  returns: v.union(
+    v.object({
+      ok: v.literal(true),
+      orderId: v.string(),
+      amount: v.number(),
+      currency: v.literal("INR"),
+      keyId: v.string(),
+      description: v.string(),
+      callbackUrl: v.string(),
+    }),
+    failV,
+  ),
+  handler: async (ctx, { accountId, amount }): Promise<CreateOrderResult> => {
+    const cfg = billingConfig();
+    if (!cfg.enabled) return fail("Payments aren’t set up on this server yet.");
+    const owner = await viewerId(ctx);
+    if (!owner) return fail("Sign in to deposit.");
+    const guard: DepositGuard = await ctx.runQuery(internal.billing.depositGuard, { accountId, owner, amount });
+    if (!guard) return fail("Account not found.");
+    if (!guard.ok) return fail(guard.message);
+    if (guard.recentOrders >= MAX_ORDERS_PER_HOUR) return fail("Too many payment attempts. Try again in an hour.");
+    let order: RzpOrder;
+    try {
+      order = await razorpay<RzpOrder>(cfg, "POST", "/orders", {
+        amount: guard.paise,
+        currency: "INR",
+        receipt: `funds-${Date.now().toString(36)}`,
+        notes: { accountId: guard.id, plan: FUNDS_PLAN, credit: guard.credit },
+      });
+    } catch (e) {
+      console.warn(`createDepositOrder: ${(e as Error).message}`);
+      return fail("Couldn’t reach Razorpay. Check your connection and try again.");
+    }
+    await ctx.runMutation(internal.billing.recordOrder, {
+      accountId: guard.id,
+      plan: FUNDS_PLAN,
+      amount: guard.paise,
+      listAmount: guard.paise,
+      days: 0,
+      orderId: order.id,
+      credit: guard.credit,
+    });
+    return {
+      ok: true as const,
+      orderId: order.id,
+      amount: guard.paise,
+      currency: "INR" as const,
+      keyId: cfg.keyId,
+      description: `Deposit $${Number(guard.credit).toLocaleString("en-US")}`,
+      callbackUrl: `${env.CONVEX_SITE_URL}/razorpay/callback`,
+    };
+  },
+});
+
+/** Called with Checkout's success response. Pro activates (or funds are credited) only after Razorpay confirms the payment. */
 export const confirm = action({
   args: { accountId: v.string(), orderId: v.string(), paymentId: v.string(), signature: v.string() },
   returns: v.union(v.object({ ok: v.literal(true), proUntil: v.number() }), failV),
@@ -241,16 +327,17 @@ export async function confirmPayment(
   if (!cfg.enabled) return fail("Payments aren’t set up on this server yet.");
   const row = await ctx.runQuery(internal.billing.paymentByOrder, { orderId: args.orderId });
   if (!row || (args.accountId !== undefined && row.accountId !== args.accountId)) return fail("Unknown order.");
+  const what = row.plan === FUNDS_PLAN ? "your deposit is credited" : "Pro activates";
   if (!(await checkoutSignatureValid(cfg.keySecret, args.orderId, args.paymentId, args.signature))) {
-    return fail("The payment signature didn’t match, so Pro wasn’t activated. Contact support if money left your account.");
+    return fail(`The payment signature didn’t match, so nothing was applied. Contact support if money left your account.`);
   }
   try {
     const payment = await razorpay<RzpPayment>(cfg, "GET", `/payments/${encodeURIComponent(args.paymentId)}`);
     const res = await settle(ctx, cfg, row, payment);
-    return res ? { ok: true as const, proUntil: res.proUntil } : fail("Razorpay hasn’t confirmed this payment yet. Pro activates automatically once it does.");
+    return res ? { ok: true as const, proUntil: res.proUntil } : fail(`Razorpay hasn’t confirmed this payment yet. ${what[0]!.toUpperCase()}${what.slice(1)} automatically once it does.`);
   } catch (e) {
     console.warn(`confirm ${args.orderId}: ${(e as Error).message}`);
-    return fail("Couldn’t verify the payment with Razorpay. Pro activates automatically once it’s confirmed.");
+    return fail(`Couldn’t verify the payment with Razorpay. ${what[0]!.toUpperCase()}${what.slice(1)} automatically once it’s confirmed.`);
   }
 }
 
@@ -365,6 +452,47 @@ export const orderGuard = internalQuery({
   },
 });
 
+type DepositGuard =
+  | null
+  | { ok: false; message: string }
+  | { ok: true; id: Id<"accounts">; recentOrders: number; paise: number; credit: string };
+
+/** Checks an account may deposit this amount now, and prices it. Null = not the owner's account. */
+export const depositGuard = internalQuery({
+  args: { accountId: v.string(), owner: v.string(), amount: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ ok: v.literal(false), message: v.string() }),
+    v.object({ ok: v.literal(true), id: v.id("accounts"), recentOrders: v.number(), paise: v.number(), credit: v.string() }),
+  ),
+  handler: async (ctx, { accountId, owner, amount }) => {
+    const acc = await accountById(ctx, accountId);
+    if (!acc || acc.owner !== owner) return null;
+    const no = (message: string) => ({ ok: false as const, message });
+    if (acc.status !== "ACTIVE") return no("Your account is blocked. Contact support.");
+    if (!/^\d{1,9}$/.test(amount)) return no("Enter a whole-dollar amount.");
+    const usd = Number(amount);
+    if (usd < DEPOSIT_MIN_USD || usd > DEPOSIT_MAX_USD) {
+      return no(`Deposit between $${DEPOSIT_MIN_USD.toLocaleString("en-US")} and $${DEPOSIT_MAX_USD.toLocaleString("en-US")}.`);
+    }
+    const cap = (await getAppConfig(ctx)).maxVirtualBalance;
+    if (dec(acc.balance).plus(usd).gt(cap)) return no(`Balance is capped at $${Number(cap).toLocaleString("en-US")}.`);
+    const since = Date.now() - 3600_000;
+    const recent = await ctx.db
+      .query("payments")
+      .withIndex("by_account", (q) => q.eq("accountId", acc._id))
+      .order("desc")
+      .take(MAX_ORDERS_PER_HOUR + 1);
+    return {
+      ok: true as const,
+      id: acc._id,
+      recentOrders: recent.filter((r) => r._creationTime > since).length,
+      paise: usd * DEPOSIT_PAISE_PER_USD,
+      credit: money(usd),
+    };
+  },
+});
+
 export const recordOrder = internalMutation({
   args: {
     accountId: v.id("accounts"),
@@ -374,6 +502,7 @@ export const recordOrder = internalMutation({
     days: v.number(),
     orderId: v.string(),
     couponId: v.optional(v.id("coupons")),
+    credit: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -436,6 +565,7 @@ export const markPaid = internalMutation({
       return { proUntil: acc.proUntil ?? 0, fresh: false };
     }
     const now = Date.now();
+    if (row.plan === FUNDS_PLAN) return await creditDeposit(ctx, row, acc, { paymentId, method, now, fee, tax });
     const days = row.days ?? (await planByCode(ctx, row.plan))?.durationDays ?? 30;
     const proUntil = extendPro(acc.proUntil, now, days);
     await ctx.db.patch(row._id, {
@@ -488,6 +618,41 @@ export const markPaid = internalMutation({
     return { proUntil, fresh: true };
   },
 });
+
+/** Marks a demo-funds payment paid and credits its virtual funds to the balance. */
+async function creditDeposit(
+  ctx: MutationCtx,
+  row: Doc<"payments">,
+  acc: Doc<"accounts">,
+  { paymentId, method, now, fee, tax }: { paymentId: string; method: string | null; now: number; fee?: number; tax?: number },
+): Promise<{ proUntil: number; fresh: boolean }> {
+  const credit = money(row.credit ?? dec(row.amount).div(DEPOSIT_PAISE_PER_USD));
+  await ctx.db.patch(row._id, {
+    status: "paid",
+    paymentId,
+    method,
+    paidAt: now,
+    ...(fee !== undefined ? { fee } : {}),
+    ...(tax !== undefined ? { tax } : {}),
+  });
+  if (acc.firstPaidAt === undefined) await patchAccount(ctx, acc._id, { firstPaidAt: now });
+  await recordPaidPayment(ctx, (await ctx.db.get(row._id))!);
+  await ledger(ctx, acc._id, "DEPOSIT", credit, paymentId, "Deposit via Razorpay");
+  for (const alert of await ctx.db
+    .query("alerts")
+    .withIndex("by_ref", (q) => q.eq("refType", "payment").eq("refId", row._id))
+    .take(10)) {
+    if (alert.resolvedAt === null && alert.kind === "payment_not_activated") await ctx.db.patch(alert._id, { resolvedAt: now });
+  }
+  await ctx.db.insert("activity", {
+    kind: "deposit",
+    accountId: acc._id,
+    text: `${maskPhone(acc.phone)} deposited $${Number(credit).toLocaleString("en-US")} · ₹${(row.amount / 100).toLocaleString("en-IN")}`,
+    refId: row._id,
+  });
+  await notify(ctx, acc._id, "funds_added", "Deposit received", `Payment received. $${credit} credited to your account.`, null, paymentId);
+  return { proUntil: acc.proUntil ?? 0, fresh: true };
+}
 
 /** Razorpay reported the payment failed: mark the order failed unless it already went through. */
 export const markFailed = internalMutation({

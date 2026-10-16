@@ -33,6 +33,7 @@ const USER_INITIATED = new Set<AppNotification['kind']>([
   'position_closed',
   'order_cancelled',
   'funds_added',
+  'funds_withdrawn',
   'account_reset',
   'pro_activated',
 ]);
@@ -48,6 +49,7 @@ const TONE: Record<AppNotification['kind'], 'success' | 'error' | 'info' | 'warn
   order_rejected: 'error',
   order_expired: 'info',
   funds_added: 'success',
+  funds_withdrawn: 'success',
   account_reset: 'info',
   pro_activated: 'success',
   pro_granted: 'success',

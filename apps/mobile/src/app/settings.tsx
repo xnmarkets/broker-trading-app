@@ -116,7 +116,7 @@ export default function Settings() {
           <Item label="Help & feedback" onPress={() => router.push('/support')} last />
         </Section>
 
-        <Section title="Demo account">
+        <Section title="Account">
           <Item label="Account number" value={account ? `#${account.number}` : '—'} />
           <Item label="Currency" value="USD" />
           <Item label="Margin call / stop out" value={account ? `${account.marginCallLevel}% / ${account.stopOutLevel}%` : '—'} />

@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { Ban, Crown, Gift, LifeBuoy, RotateCcw, Undo2, UserPlus, type LucideIcon } from "lucide-react";
+import { Ban, Crown, Gift, LifeBuoy, RotateCcw, Undo2, UserPlus, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { LiveDot, EmptyState } from "@/components/common/states";
 import { RelativeTime } from "@/components/common/time";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 const ICON: Record<string, [LucideIcon, string]> = {
   signup: [UserPlus, "text-chart-3"],
   pro_purchase: [Crown, "text-primary"],
+  deposit: [Wallet, "text-success"],
   refund: [Undo2, "text-warning"],
   block: [Ban, "text-destructive"],
   unblock: [RotateCcw, "text-success"],
@@ -44,7 +45,7 @@ export function ActivityFeed() {
             <ul className="divide-y">
               {rows.map((a) => {
                 const [Icon, tone] = ICON[a.kind] ?? [UserPlus, "text-muted-foreground"];
-                const href = a.kind === "pro_purchase" || a.kind === "refund" ? (a.refId ? `/payments/${a.refId}` : null) : a.kind === "ticket" && a.refId ? `/support/${a.refId}` : a.accountId ? `/users/${a.accountId}` : null;
+                const href = a.kind === "pro_purchase" || a.kind === "deposit" || a.kind === "refund" ? (a.refId ? `/payments/${a.refId}` : null) : a.kind === "ticket" && a.refId ? `/support/${a.refId}` : a.accountId ? `/users/${a.accountId}` : null;
                 const body = (
                   <div className="flex items-start gap-3 px-4 py-2.5">
                     <span className={cn("mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted", tone)}>

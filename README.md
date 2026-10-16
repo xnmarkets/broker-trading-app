@@ -50,9 +50,12 @@ limits and the Convex free-tier budget.
 ### XN Markets Pro (Razorpay)
 
 Pro is a paid pass (₹199 for 1 month, ₹1,499 for 12 months) that unlocks the Performance screen:
-win rate, profit factor, equity curve and results by market. It never adds virtual funds, and nothing
-is ever paid out: virtual balances have no monetary value. Real-money deposits and withdrawals are
-out of scope by design.
+win rate, profit factor, equity curve and results by market. It never adds virtual funds.
+
+Deposits (Wallet → Deposit) also go through Razorpay: the user pays in rupees and gets virtual demo
+funds (`DEPOSIT_PAISE_PER_USD` in `convex/billing.ts`, default ₹1 per $100, $100–$100,000 per deposit).
+Nothing is ever paid out: virtual balances have no monetary value, and Withdraw only removes virtual
+funds from the balance.
 
 ```bash
 cd apps/backend
@@ -192,8 +195,8 @@ pnpm typecheck
   practice-trading notice is shown on the welcome screen and in Settings (`src/lib/legal.ts`).
 
 Not built yet (per the full spec in `BUILD_PROMPT.md`): auth, admin panel, KYC, push notifications, and
-Hindi. Real-money deposits and withdrawals will not be built: the app is a simulator, and Razorpay is
-used only for the Pro pass.
+Hindi. Real-money withdrawals (payouts) will not be built: the app is a simulator, and Razorpay is used
+for the Pro pass and for buying virtual demo funds.
 
 ## How the backend works
 

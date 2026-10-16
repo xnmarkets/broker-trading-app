@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { ConvexError } from "convex/values";
 import {
   accountById,
@@ -10,6 +10,7 @@ import {
   positionsOf,
   resetAccount,
   setLeverage as setLeverageTx,
+  withdrawFunds as withdrawFundsTx,
 } from "./lib/engine";
 import { isAdminToken, ownedAccount } from "./lib/auth";
 import { getAppConfig } from "./lib/appConfig";
@@ -105,11 +106,18 @@ export const setLeverage = mutation({
     (await ownedAccount(ctx, accountId)) ? await setLeverageTx(ctx, accountId, leverage) : notMine(),
 });
 
-export const addFunds = mutation({
+/** Free top-up, for tests and tooling only: users deposit through Razorpay (billing.createDepositOrder). */
+export const addFunds = internalMutation({
+  args: { accountId: v.string(), amount: v.string() },
+  returns: okV,
+  handler: async (ctx, { accountId, amount }) => await addFundsTx(ctx, accountId, amount),
+});
+
+export const withdraw = mutation({
   args: { accountId: v.string(), amount: v.string() },
   returns: okV,
   handler: async (ctx, { accountId, amount }) =>
-    (await ownedAccount(ctx, accountId)) ? await addFundsTx(ctx, accountId, amount) : notMine(),
+    (await ownedAccount(ctx, accountId)) ? await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount) : notMine(),
 });
 
 export const reset = mutation({
