@@ -1,5 +1,5 @@
 import { D, dec, type Dec, type DecLike } from './decimal';
-import { pointOf, type SymbolSpec } from './symbols';
+import { inRollover, pointOf, type AccountType, type SymbolSpec } from './symbols';
 
 export type Side = 'buy' | 'sell';
 export type PendingType = 'buy_limit' | 'sell_limit' | 'buy_stop' | 'sell_stop';
@@ -21,18 +21,96 @@ export const closePriceFor = (side: Side, q: BidAsk): string => (side === 'buy' 
 
 export const mid = (q: BidAsk): Dec => dec(q.bid).plus(q.ask).div(2);
 
-/** Adds the broker's spread markup to a raw provider quote, half on each side. */
-export function applyMarkup(raw: BidAsk, spec: Pick<SymbolSpec, 'digits' | 'spreadMarkupPoints'>): BidAsk {
+export type PricingSpec = Pick<
+  SymbolSpec,
+  'digits' | 'spreadType' | 'pricing' | 'minSpreadPoints' | 'maxSpreadPoints' | 'newsSpreadPoints' | 'rolloverSpreadPoints' | 'newsUntil'
+>;
+
+/** Whether the dynamic spread rules apply right now. */
+export const spreadConditions = (spec: Pick<SymbolSpec, 'newsUntil'>, at: number) => ({
+  news: spec.newsUntil !== null && spec.newsUntil > at,
+  rollover: inRollover(at),
+});
+
+/**
+ * The client quote for one account type, built around the market mid from a raw provider quote:
+ * floating = market spread + the type's points, fixed = the type's points; then at least the min
+ * spread (and the news / rollover spread while those apply), at most the max spread.
+ * Bid rounds down and Ask rounds up to the symbol's digits.
+ */
+export function clientQuote(raw: BidAsk, spec: PricingSpec, type: AccountType, at: number): BidAsk {
   const point = dec(pointOf(spec));
-  const half = point.mul(spec.spreadMarkupPoints).div(2);
-  const bid = dec(raw.bid).minus(half).toDecimalPlaces(spec.digits, D.ROUND_DOWN);
-  let ask = dec(raw.ask).plus(half).toDecimalPlaces(spec.digits, D.ROUND_UP);
+  const tier = spec.pricing[type];
+  const marketPoints = dec(raw.ask).minus(raw.bid).div(point);
+  let s = spec.spreadType === 'fixed' ? dec(tier.spreadPoints) : marketPoints.plus(tier.spreadPoints);
+  const { news, rollover } = spreadConditions(spec, at);
+  let floor = spec.minSpreadPoints;
+  if (news) floor = Math.max(floor, spec.newsSpreadPoints);
+  if (rollover) floor = Math.max(floor, spec.rolloverSpreadPoints);
+  if (s.lt(floor)) s = dec(floor);
+  if (spec.maxSpreadPoints !== null && s.gt(spec.maxSpreadPoints)) s = dec(spec.maxSpreadPoints);
+  if (s.lt(0)) s = dec(0);
+  const m = mid(raw);
+  const half = s.mul(point).div(2);
+  const bid = m.minus(half).toDecimalPlaces(spec.digits, D.ROUND_DOWN);
+  let ask = m.plus(half).toDecimalPlaces(spec.digits, D.ROUND_UP);
   if (ask.lt(bid)) ask = bid;
   return { bid: bid.toFixed(spec.digits), ask: ask.toFixed(spec.digits) };
 }
 
+/** Client quotes for every account type. */
+export const clientQuotes = (raw: BidAsk, spec: PricingSpec, at: number): Record<AccountType, BidAsk> => ({
+  standard: clientQuote(raw, spec, 'standard', at),
+  zero: clientQuote(raw, spec, 'zero', at),
+  raw: clientQuote(raw, spec, 'raw', at),
+});
+
 export const spreadPoints = (q: BidAsk, spec: Pick<SymbolSpec, 'digits'>): number =>
   dec(q.ask).minus(q.bid).div(pointOf(spec)).round().toNumber();
+
+/** The Bid/Ask gap as a price difference in the quote currency per unit, e.g. "1.00" = $1.00 per ounce of gold. */
+export const spreadPrice = (q: BidAsk, spec: Pick<SymbolSpec, 'digits'>): string =>
+  dec(q.ask).minus(q.bid).toFixed(spec.digits);
+
+/** Points as a price difference in the quote currency, e.g. 30 points on gold = "0.30". */
+export const pointsToPrice = (points: number, spec: Pick<SymbolSpec, 'digits'>): string =>
+  dec(pointOf(spec)).mul(points).toFixed(spec.digits);
+
+/** A price difference in pips, one decimal, e.g. "1.2". */
+export const priceToPips = (diff: DecLike, spec: Pick<SymbolSpec, 'pipSize'>): string => dec(diff).div(spec.pipSize).toFixed(1);
+
+/**
+ * How a spread reads to a trader: pips for forex ("1.2 pips"), the price difference with its unit
+ * for everything else ("$0.30").
+ */
+export function spreadLabel(diff: DecLike, spec: Pick<SymbolSpec, 'type' | 'pipSize' | 'digits' | 'quote'>): string {
+  if (spec.type === 'forex') return `${priceToPips(diff, spec)} pips`;
+  const v = dec(diff).toFixed(spec.digits);
+  return spec.quote === 'USD' ? `$${v}` : `${v} ${spec.quote}`;
+}
+
+/** USD value of one pip on `lots` (pip size × contract size × lots, converted). */
+export const pipValueUsd = (spec: Pick<SymbolSpec, 'pipSize' | 'contractSize' | 'quote'>, lots: DecLike, rates: RateLookup): Dec =>
+  toUsd(dec(spec.pipSize).mul(spec.contractSize).mul(lots), spec.quote, rates);
+
+/** A price difference to whole points (rounded); the admin enters markup as a price. */
+export const pointsFromPrice = (price: DecLike, spec: Pick<SymbolSpec, 'digits'>): number =>
+  dec(price).div(pointOf(spec)).round().toNumber();
+
+/**
+ * What the spread costs on `lots`, in USD: spread × contract size × lots, converted from the quote
+ * currency. Separate from price-movement P/L, commission, swap and slippage.
+ * e.g. XAUUSD, $1.00 spread, 100 oz per lot: 0.01 lot = $1, 1.00 lot = $100.
+ */
+export function spreadCostUsd(a: {
+  spec: Pick<SymbolSpec, 'contractSize' | 'quote'>;
+  lots: DecLike;
+  quote: BidAsk;
+  rates: RateLookup;
+}): Dec {
+  const inQuote = dec(a.quote.ask).minus(a.quote.bid).mul(a.spec.contractSize).mul(a.lots);
+  return toUsd(inQuote, a.spec.quote, a.rates).toDecimalPlaces(2, D.ROUND_HALF_UP);
+}
 
 export class ConversionUnavailableError extends Error {
   constructor(public readonly currency: string) {
@@ -87,8 +165,17 @@ export function pnlUsd(args: {
   return toUsd(diff.mul(lots).mul(spec.contractSize), spec.quote, rates);
 }
 
-export const commissionFor = (spec: Pick<SymbolSpec, 'commissionPerLot'>, lots: DecLike): Dec =>
-  dec(spec.commissionPerLot).mul(lots).toDecimalPlaces(2, D.ROUND_HALF_UP);
+/**
+ * Commission is charged per lot on each side. The open side is rounded to cents; the close side is
+ * the rest of the rounded round-trip total, so open + close always equals rate × lots × 2 rounded
+ * (0.01 lot at $3.50: $0.04 + $0.03 = $0.07).
+ */
+export function commissionSides(perSide: DecLike, lots: DecLike): { open: Dec; close: Dec; total: Dec } {
+  const exact = dec(perSide).mul(lots);
+  const total = exact.mul(2).toDecimalPlaces(2, D.ROUND_HALF_UP);
+  const open = exact.toDecimalPlaces(2, D.ROUND_HALF_UP);
+  return { open, close: total.minus(open), total };
+}
 
 export interface AccountMetrics {
   balance: Dec;

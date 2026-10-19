@@ -1,11 +1,11 @@
 import { v } from "convex/values";
-import { applyMarkup, getSpec } from "@protrade/shared";
+import { clientQuotes, getSpec } from "@protrade/shared";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { RateLimitedError, fetchDepth, fetchKlines } from "./lib/alltick";
 import { getMeta } from "./lib/candles";
 import { marketConfig } from "./lib/config";
-import { ensureBoard, readBoard } from "./lib/market";
+import { ensureBoard, loadOverrides, mergeSpec, readBoard } from "./lib/market";
 import { timeframe } from "./schema";
 
 const GATE_KEY = "alltick-rest";
@@ -135,12 +135,25 @@ export const storeSnapshots = internalMutation({
     const board = await ensureBoard(ctx);
     const quotes = { ...board.quotes };
     const now = Date.now();
+    const overrides = await loadOverrides(ctx);
     for (const t of ticks) {
-      const spec = getSpec(t.symbol);
+      const base = getSpec(t.symbol);
       const prev = quotes[t.symbol];
-      if (!spec || (prev && prev.ts >= t.ts)) continue;
-      const marked = applyMarkup(t, spec);
-      quotes[t.symbol] = { ...(prev ?? {}), bid: marked.bid, ask: marked.ask, ts: t.ts, at: now, streamed: false };
+      if (!base || (prev && prev.ts >= t.ts)) continue;
+      // The admin's pricing applies to snapshots too, so a snapshot price matches what the stream shows.
+      const spec = mergeSpec(base, overrides[t.symbol]);
+      const priced = clientQuotes(t, spec, now);
+      quotes[t.symbol] = {
+        ...(prev ?? {}),
+        bid: priced.standard.bid,
+        ask: priced.standard.ask,
+        tiers: { zero: priced.zero, raw: priced.raw },
+        rawBid: t.bid,
+        rawAsk: t.ask,
+        ts: t.ts,
+        at: now,
+        streamed: false,
+      };
     }
     await ctx.db.patch(board._id, { quotes });
     return null;

@@ -287,7 +287,7 @@ export const demo = internalAction({
         const contract = Number(spec.contractSize);
         let profit = (close - open) * Number(lots) * contract * dir;
         if (spec.quote !== "USD") profit /= close;
-        const commission = Number(spec.commissionPerLot) * Number(lots);
+        const commission = Number(spec.pricing.standard.commissionPerSide) * Number(lots) * 2;
         const reasonRoll = r();
         const reason = reasonRoll < 0.72 ? "manual" : reasonRoll < 0.85 ? "tp" : reasonRoll < 0.97 ? "sl" : "stop_out";
         const fmt = (x: number) => x.toFixed(spec.digits);
@@ -347,7 +347,7 @@ export const demo = internalAction({
             sl: null,
             tp: null,
             margin: marginUsd.toFixed(2),
-            commission: (Number(spec.commissionPerLot) * Number(lots)).toFixed(2),
+            commission: (Number(spec.pricing.standard.commissionPerSide) * Number(lots)).toFixed(2),
             swap: "0.00",
             openedAt: Math.floor(now - r() * 6 * 3600_000),
           });

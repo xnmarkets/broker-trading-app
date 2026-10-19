@@ -96,6 +96,7 @@ export default function RootLayout() {
                   <Stack.Screen name="symbol/[symbol]" />
                   <Stack.Screen name="notifications" />
                   <Stack.Screen name="settings" />
+                  <Stack.Screen name="account-type" />
                   <Stack.Screen name="pro" />
                   <Stack.Screen name="performance" />
                   <Stack.Screen name="support/index" />

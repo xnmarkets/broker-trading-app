@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import {
   RUNNER_TTL_MS,
   SYMBOLS,
-  applyMarkup,
+  clientQuotes,
   bucketStart,
   dec,
   getSpec,
@@ -25,7 +25,7 @@ const minS = (a: string, b: string) => (dec(a).lte(b) ? a : b);
 const newRunnerId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 /**
- * One feed cycle: store fresh quotes (with markup, day range and the forming 1-minute candle),
+ * One feed cycle: store fresh quotes (priced per account type, day range and the forming 1-minute candle),
  * reassign live slots, then run pending triggers / SL / TP / stop-out on the ticked symbols —
  * all in one transaction. Returns whether anyone is still watching and which symbols to stream.
  */
@@ -51,7 +51,7 @@ async function ingestCore(
     if (!base) continue;
     const spec = mergeSpec(base, overrides[t.symbol]);
     const prev = quotes[t.symbol];
-    const marked = applyMarkup(t, spec);
+    const priced = clientQuotes(t, spec, now);
     const dayKey = new Date(t.ts).toISOString().slice(0, 10);
     let { prevClose, dayHigh, dayLow } = prev ?? {};
     if (prev?.dayKey !== dayKey) {
@@ -82,8 +82,11 @@ async function ingestCore(
     }
 
     quotes[t.symbol] = {
-      bid: marked.bid,
-      ask: marked.ask,
+      bid: priced.standard.bid,
+      ask: priced.standard.ask,
+      tiers: { zero: priced.zero, raw: priced.raw },
+      rawBid: t.bid,
+      rawAsk: t.ask,
       ts: t.ts,
       at: now,
       streamed: true,

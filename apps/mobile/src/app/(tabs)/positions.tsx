@@ -5,7 +5,7 @@ import { ScrollView, SectionList, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { dec, type LivePosition, type PendingOrder, type Trade } from '@protrade/shared';
 import { ConnectionBanner } from '@/components/chrome';
-import { ManageOrderSheet, ManagePositionSheet, OrderCard, PositionCard, TradeRow } from '@/components/positions';
+import { ManageOrderSheet, ManagePositionSheet, OrderCard, PositionCard, TradeDetailSheet, TradeRow, tradeNet } from '@/components/positions';
 import { Button, Chip, EmptyState, Segmented, Txt } from '@/components/ui';
 import { api } from '@/lib/convex';
 import { dayLabel, usd } from '@/lib/format';
@@ -58,6 +58,7 @@ function History() {
   const accountId = useApp((s) => s.accountId);
   const [range, setRange] = useState<Range>('7d');
   const [symbol, setSymbol] = useState<string | null>(null);
+  const [detail, setDetail] = useState<Trade | null>(null);
   const from = useMemo(() => rangeStart(range), [range]);
   const data = useQuery(api.accounts.trades, accountId ? { accountId, ...(from ? { from } : {}) } : 'skip');
   const trades = useMemo(() => (data ?? []).filter((t) => !symbol || t.symbol === symbol), [data, symbol]);
@@ -67,7 +68,7 @@ function History() {
     let net = dec(0);
     let wins = 0;
     for (const t of trades) {
-      const n = dec(t.profit).minus(t.commission);
+      const n = tradeNet(t);
       net = net.plus(n);
       if (n.gt(0)) wins += 1;
     }
@@ -84,67 +85,70 @@ function History() {
   }, [trades]);
 
   return (
-    <SectionList
-      sections={sections}
-      keyExtractor={(t) => t.id}
-      stickySectionHeadersEnabled={false}
-      ListHeaderComponent={
-        <View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
-            {(
-              [
-                ['today', 'Today'],
-                ['7d', '7 days'],
-                ['30d', '30 days'],
-                ['all', 'All time'],
-              ] as const
-            ).map(([v, l]) => (
-              <Chip key={v} label={l} active={range === v} onPress={() => setRange(v)} />
-            ))}
-          </ScrollView>
-          {symbols.length > 1 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, marginTop: space.sm }}>
-              <Chip label="All symbols" active={!symbol} onPress={() => setSymbol(null)} />
-              {symbols.map((s) => (
-                <Chip key={s} label={s} active={symbol === s} onPress={() => setSymbol(s)} />
+    <>
+      <SectionList
+        sections={sections}
+        keyExtractor={(t) => t.id}
+        stickySectionHeadersEnabled={false}
+        ListHeaderComponent={
+          <View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
+              {(
+                [
+                  ['today', 'Today'],
+                  ['7d', '7 days'],
+                  ['30d', '30 days'],
+                  ['all', 'All time'],
+                ] as const
+              ).map(([v, l]) => (
+                <Chip key={v} label={l} active={range === v} onPress={() => setRange(v)} />
               ))}
             </ScrollView>
-          ) : null}
-          <View style={[styles.summary, { marginTop: space.md, marginHorizontal: space.lg }]}>
-            <View style={{ flex: 1.3 }}>
-              <Txt v="caption">Net P/L</Txt>
-              <Txt style={{ fontFamily: font.monoBold, fontSize: 20, letterSpacing: -0.6, color: pnlColor(stats.net), marginTop: 4 }}>
-                {usd(stats.net, { sign: true })}
-              </Txt>
-            </View>
-            <View style={styles.vr} />
-            <View style={{ flex: 1 }}>
-              <Txt v="caption">Trades</Txt>
-              <Txt style={{ fontFamily: font.mono, fontSize: 14, color: colors.text, marginTop: 6 }}>{trades.length}</Txt>
-            </View>
-            <View style={{ flex: 1, alignItems: 'flex-end' }}>
-              <Txt v="caption">Win rate</Txt>
-              <Txt style={{ fontFamily: font.mono, fontSize: 14, color: colors.text, marginTop: 6 }}>
-                {stats.rate === null ? '—' : `${stats.rate}%`}
-              </Txt>
+            {symbols.length > 1 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg, marginTop: space.sm }}>
+                <Chip label="All symbols" active={!symbol} onPress={() => setSymbol(null)} />
+                {symbols.map((s) => (
+                  <Chip key={s} label={s} active={symbol === s} onPress={() => setSymbol(s)} />
+                ))}
+              </ScrollView>
+            ) : null}
+            <View style={[styles.summary, { marginTop: space.md, marginHorizontal: space.lg }]}>
+              <View style={{ flex: 1.3 }}>
+                <Txt v="caption">Net P/L</Txt>
+                <Txt style={{ fontFamily: font.monoBold, fontSize: 20, letterSpacing: -0.6, color: pnlColor(stats.net), marginTop: 4 }}>
+                  {usd(stats.net, { sign: true })}
+                </Txt>
+              </View>
+              <View style={styles.vr} />
+              <View style={{ flex: 1 }}>
+                <Txt v="caption">Trades</Txt>
+                <Txt style={{ fontFamily: font.mono, fontSize: 14, color: colors.text, marginTop: 6 }}>{trades.length}</Txt>
+              </View>
+              <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                <Txt v="caption">Win rate</Txt>
+                <Txt style={{ fontFamily: font.mono, fontSize: 14, color: colors.text, marginTop: 6 }}>
+                  {stats.rate === null ? '—' : `${stats.rate}%`}
+                </Txt>
+              </View>
             </View>
           </View>
-        </View>
-      }
-      renderSectionHeader={({ section }) => (
-        <Txt v="caption" style={{ paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: 4 }}>
-          {section.title}
-        </Txt>
-      )}
-      renderItem={({ item }) => <TradeRow t={item} />}
-      ItemSeparatorComponent={() => <View style={styles.sep} />}
-      contentContainerStyle={{ paddingBottom: space.xxxl }}
-      ListEmptyComponent={
-        data === undefined ? null : (
-          <EmptyState icon="receipt-outline" title="No closed trades" body="Trades you close show up here with their realized P/L." />
-        )
-      }
-    />
+        }
+        renderSectionHeader={({ section }) => (
+          <Txt v="caption" style={{ paddingHorizontal: space.lg, marginTop: space.lg, marginBottom: 4 }}>
+            {section.title}
+          </Txt>
+        )}
+        renderItem={({ item }) => <TradeRow t={item} onPress={() => setDetail(item)} />}
+        ItemSeparatorComponent={() => <View style={styles.sep} />}
+        contentContainerStyle={{ paddingBottom: space.xxxl }}
+        ListEmptyComponent={
+          data === undefined ? null : (
+            <EmptyState icon="receipt-outline" title="No closed trades" body="Trades you close show up here with their realized P/L." />
+          )
+        }
+      />
+      <TradeDetailSheet trade={detail} onClose={() => setDetail(null)} />
+    </>
   );
 }
 

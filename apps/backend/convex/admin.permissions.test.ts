@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { ROLES, can, type Permission, type Role } from "./admin/permissions";
-import { ALICE, BOB, adminIdentity, asAdmin, claim, errorCode, stubAdminEnv, type As, type T } from "../test/admin";
+import { ALICE, BOB, adminIdentity, asAdmin, claim, errorCode, stubAdminEnv, symbolSettings, type As, type T } from "../test/admin";
 import { setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -73,7 +73,7 @@ const CASES: Array<[string, Permission, (as: As, f: Fixture) => Promise<unknown>
   ["plans.list", "payments.view", (as) => as.query(api.admin.plans.list, {})],
   ["plans.savePlan", "plans.edit", (as) => as.mutation(api.admin.plans.savePlan, { plan: { code: "month", name: "Pro · 1 month", durationDays: 30, priceInr: 19_900, active: true, sortOrder: 1, badge: null, featureBullets: [] } })],
   ["markets.symbols", "dashboard.view", (as) => as.query(api.admin.markets.symbols, {})],
-  ["markets.updateSymbol", "markets.manage", (as) => as.mutation(api.admin.markets.updateSymbol, { symbol: "XAUUSD", tradingPaused: false, spreadMarkupPoints: null, commissionPerLot: null, maxLeverage: null, note: null, reason: "testing" })],
+  ["markets.updateSymbol", "markets.manage", (as) => as.mutation(api.admin.markets.updateSymbol, { symbol: "XAUUSD", tradingPaused: false, settings: symbolSettings("XAUUSD"), note: null, reason: "testing" })],
   ["markets.outagePreview", "markets.manage", (as) => as.query(api.admin.markets.outagePreview, {})],
   ["markets.closeAllAtLastPrice", "markets.manage", (as) => as.mutation(api.admin.markets.closeAllAtLastPrice, { symbol: "XAUUSD", reason: "testing" })],
   ["messages.broadcasts", "messages.send", (as) => as.query(api.admin.messages.broadcasts, page)],

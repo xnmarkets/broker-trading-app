@@ -31,6 +31,8 @@ export const placeOrder = mutation({
     sl: nullablePrice,
     tp: nullablePrice,
     expiresAt: v.optional(v.union(v.number(), v.null())),
+    /** Market orders: the price the user saw, for the slippage record. */
+    expectedPrice: v.optional(v.string()),
     idempotencyKey: v.string(),
   },
   returns: v.union(

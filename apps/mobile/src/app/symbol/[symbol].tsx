@@ -8,7 +8,8 @@ import { goBack } from '@/lib/nav';
 import {
   TIMEFRAMES,
   TF_LABEL,
-  spreadPoints,
+  spreadLabel,
+  spreadPrice,
   type LivePosition,
   type PendingOrder,
   type Side,
@@ -21,10 +22,11 @@ import { ChangePill, FeedBadge, FlashPrice, PriceText, SymbolIcon, useTickDirect
 import { OrderTicket } from '@/components/OrderTicket';
 import { ManageOrderSheet, ManagePositionSheet } from '@/components/positions';
 import { Sheet } from '@/components/Sheet';
+import { NewsBanner, SymbolInfoSheet } from '@/components/SymbolInfo';
 import { EmptyState, IconButton, Txt } from '@/components/ui';
 import { clock, lotsLabel, timeAgo, usd } from '@/lib/format';
 import { load, save } from '@/lib/storage';
-import { useApp, useQuote, useSpec } from '@/lib/store';
+import { useAccountType, useApp, useQuote, useSpec } from '@/lib/store';
 import { colors, font, pnlColor, radius, space } from '@/theme';
 
 const NO_POSITIONS: LivePosition[] = [];
@@ -146,6 +148,8 @@ export default function SymbolScreen() {
   const [ticket, setTicket] = useState<Side | null>(null);
   const [lastSide, setLastSide] = useState<Side>('buy');
   const [indSheet, setIndSheet] = useState(false);
+  const [infoSheet, setInfoSheet] = useState(false);
+  const accountType = useAccountType();
   const [managePos, setManagePos] = useState<string | null>(null);
   const [manageOrder, setManageOrder] = useState<string | null>(null);
   const [, setNow] = useState(Date.now());
@@ -206,6 +210,7 @@ export default function SymbolScreen() {
             {spec.name}
           </Txt>
         </View>
+        <IconButton name="information-circle-outline" onPress={() => setInfoSheet(true)} />
         <IconButton
           name={fav ? 'star' : 'star-outline'}
           color={fav ? colors.warn : colors.textDim}
@@ -234,6 +239,8 @@ export default function SymbolScreen() {
           </Txt>
         </View>
       </View>
+
+      <NewsBanner spec={spec} />
 
       {banner ? (
         <View style={[styles.banner, { backgroundColor: banner.bg }]}>
@@ -313,8 +320,10 @@ export default function SymbolScreen() {
             setTicket('sell');
           }}
         />
-        <View style={styles.spread}>
-          <Txt style={{ fontFamily: font.mono, fontSize: 11, color: colors.textDim }}>{q ? spreadPoints(q, spec) : '—'}</Txt>
+        <View style={styles.spreadWrap} pointerEvents="none">
+          <View style={styles.spread}>
+            <Txt style={{ fontFamily: font.mono, fontSize: 11, color: colors.textDim }}>{q ? spreadLabel(spreadPrice(q, spec), spec) : '—'}</Txt>
+          </View>
         </View>
         <TradeButton
           spec={spec}
@@ -331,6 +340,7 @@ export default function SymbolScreen() {
       <OrderTicket spec={spec} visible={ticket !== null} initialSide={ticket ?? lastSide} onClose={() => setTicket(null)} />
       <ManagePositionSheet positionId={managePos} onClose={() => setManagePos(null)} />
       <ManageOrderSheet orderId={manageOrder} onClose={() => setManageOrder(null)} />
+      <SymbolInfoSheet spec={spec} quote={q} accountType={accountType} visible={infoSheet} onClose={() => setInfoSheet(false)} />
 
       <Sheet visible={indSheet} onClose={() => setIndSheet(false)} title="Indicators" subtitle="Calculated on the chart from candle closes">
         <IndicatorRow
@@ -451,12 +461,10 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   tradeBtn: { flex: 1, height: 64, borderRadius: radius.md, paddingHorizontal: space.lg, justifyContent: 'center' },
+  spreadWrap: { position: 'absolute', left: 0, right: 0, top: space.md + 20, alignItems: 'center', zIndex: 2 },
   spread: {
-    position: 'absolute',
-    left: '50%',
-    top: space.md + 20,
-    marginLeft: -20,
-    width: 40,
+    minWidth: 40,
+    paddingHorizontal: 8,
     height: 24,
     borderRadius: 12,
     backgroundColor: colors.surface,
@@ -464,6 +472,5 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 2,
   },
 });

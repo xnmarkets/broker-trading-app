@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   accountMetrics,
-  applyMarkup,
-  commissionFor,
+  clientQuote,
+  clientQuotes,
+  pipValueUsd,
+  pointsToPrice,
+  priceToPips,
+  spreadLabel,
+  pointsFromPrice,
+  spreadCostUsd,
+  spreadPrice,
+  commissionSides,
   normalizeVolume,
   pendingTriggered,
   pnlUsd,
@@ -16,7 +24,7 @@ import {
   type BidAsk,
   type RateLookup,
 } from './math';
-import { SYMBOL_MAP, isMarketOpen } from './symbols';
+import { SYMBOL_MAP, inRollover, isMarketOpen, serverMinutes } from './symbols';
 
 const quotes: Record<string, BidAsk> = {
   EURUSD: { bid: '1.10000', ask: '1.10010' },
@@ -27,6 +35,45 @@ const quotes: Record<string, BidAsk> = {
 };
 const rates: RateLookup = (s) => quotes[s];
 const spec = (s: string) => SYMBOL_MAP[s]!;
+
+describe('spread', () => {
+  const gold = { bid: '2400.00', ask: '2401.00' };
+  it('is a price difference in the quote currency', () => {
+    expect(spreadPrice(gold, spec('XAUUSD'))).toBe('1.00');
+    expect(spreadPrice(quotes.EURUSD!, spec('EURUSD'))).toBe('0.00010');
+  });
+  it('costs spread × 100 oz × lots on gold', () => {
+    const cost = (lots: string) => spreadCostUsd({ spec: spec('XAUUSD'), lots, quote: gold, rates }).toFixed(2);
+    expect(cost('0.01')).toBe('1.00');
+    expect(cost('0.10')).toBe('10.00');
+    expect(cost('0.50')).toBe('50.00');
+    expect(cost('1.00')).toBe('100.00');
+  });
+  it('converts a non-USD quote currency', () => {
+    // 0.020 JPY × 100,000 × 1 lot = 2,000 JPY ≈ $13.33 at the USDJPY mid.
+    expect(spreadCostUsd({ spec: spec('USDJPY'), lots: '1', quote: quotes.USDJPY!, rates }).toFixed(2)).toBe('13.33');
+  });
+  it('round-trips markup between points and price', () => {
+    expect(pointsToPrice(100, spec('XAUUSD'))).toBe('1.00');
+    expect(pointsFromPrice('0.35', spec('XAUUSD'))).toBe(35);
+  });
+});
+
+describe('server time', () => {
+  it('is New York + 7 h: GMT+2 in winter, GMT+3 in summer', () => {
+    expect(serverMinutes(Date.UTC(2026, 0, 14, 22, 0))).toBe(0);
+    expect(serverMinutes(Date.UTC(2026, 6, 14, 21, 0))).toBe(0);
+  });
+  it('widens around the rollover only', () => {
+    expect(inRollover(Date.UTC(2026, 0, 14, 21, 58))).toBe(true);
+    expect(inRollover(Date.UTC(2026, 0, 14, 22, 4))).toBe(true);
+    expect(inRollover(Date.UTC(2026, 0, 14, 22, 6))).toBe(false);
+  });
+  it('closes gold outside 00:05–23:59 server time', () => {
+    expect(isMarketOpen(spec('XAUUSD'), Date.UTC(2026, 0, 14, 22, 2))).toBe(false);
+    expect(isMarketOpen(spec('XAUUSD'), Date.UTC(2026, 0, 14, 22, 10))).toBe(true);
+  });
+});
 
 describe('conversion', () => {
   it('USD is 1:1', () => expect(toUsd('100', 'USD', rates).toFixed(2)).toBe('100.00'));
@@ -133,16 +180,51 @@ describe('volume', () => {
   });
 });
 
-describe('markup and commission', () => {
-  it('splits markup across bid and ask', () => {
-    const q = applyMarkup({ bid: '1.10000', ask: '1.10002' }, { digits: 5, spreadMarkupPoints: 4 });
-    expect(q).toEqual({ bid: '1.09998', ask: '1.10004' });
+describe('account-type pricing', () => {
+  const NOON = Date.UTC(2026, 0, 14, 12); // Wednesday, outside rollover
+  const ROLL = Date.UTC(2026, 0, 14, 22, 0); // 00:00 server time in winter (GMT+2)
+  const eu = { ...spec('EURUSD'), pricing: { standard: { spreadPoints: 4, commissionPerSide: '0' }, zero: { spreadPoints: 0, commissionPerSide: '3.50' }, raw: { spreadPoints: 0, commissionPerSide: '2.50' } } };
+  it('floating: market spread plus the type\'s points, split across bid and ask', () => {
+    expect(clientQuote({ bid: '1.10000', ask: '1.10002' }, eu, 'standard', NOON)).toEqual({ bid: '1.09998', ask: '1.10004' });
+    expect(clientQuote({ bid: '1.10000', ask: '1.10002' }, eu, 'zero', NOON)).toEqual({ bid: '1.10000', ask: '1.10002' });
   });
-  it('odd markup rounds in the broker direction', () => {
-    const q = applyMarkup({ bid: '1.10000', ask: '1.10000' }, { digits: 5, spreadMarkupPoints: 3 });
-    expect(q).toEqual({ bid: '1.09998', ask: '1.10002' });
+  it('odd spreads round in the broker direction', () => {
+    const odd = { ...eu, pricing: { ...eu.pricing, standard: { spreadPoints: 3, commissionPerSide: '0' } } };
+    expect(clientQuote({ bid: '1.10000', ask: '1.10000' }, odd, 'standard', NOON)).toEqual({ bid: '1.09998', ask: '1.10002' });
   });
-  it('commission per lot', () => expect(commissionFor(spec('EURUSD'), '0.37').toFixed(2)).toBe('1.11'));
+  it('fixed spread ignores the market spread', () => {
+    const fixed = { ...eu, spreadType: 'fixed' as const, pricing: { ...eu.pricing, standard: { spreadPoints: 10, commissionPerSide: '0' } } };
+    expect(clientQuote({ bid: '1.10000', ask: '1.10030' }, fixed, 'standard', NOON)).toEqual({ bid: '1.10010', ask: '1.10020' });
+  });
+  it('holds the spread between min and max', () => {
+    const capped = { ...eu, minSpreadPoints: 5, maxSpreadPoints: 20 };
+    expect(clientQuote({ bid: '1.10000', ask: '1.10000' }, capped, 'zero', NOON)).toEqual({ bid: '1.09997', ask: '1.10003' });
+    expect(clientQuote({ bid: '1.10000', ask: '1.10100' }, capped, 'zero', NOON)).toEqual({ bid: '1.10040', ask: '1.10060' });
+  });
+  it('widens during news and rollover', () => {
+    const g = spec('XAUUSD');
+    const raw = { bid: '2400.00', ask: '2400.10' };
+    expect(clientQuote(raw, g, 'zero', NOON)).toEqual({ bid: '2400.00', ask: '2400.10' });
+    expect(clientQuote(raw, { ...g, newsUntil: NOON + 60_000 }, 'zero', NOON)).toEqual({ bid: '2399.80', ask: '2400.30' });
+    expect(clientQuote(raw, g, 'zero', ROLL)).toEqual({ bid: '2399.80', ask: '2400.30' });
+    expect(clientQuotes(raw, g, NOON).standard).toEqual({ bid: '2399.85', ask: '2400.25' });
+  });
+  it('charges commission per lot on each side, total matching the rounded round trip', () => {
+    const c = (lots: string) => {
+      const s = commissionSides('3.50', lots);
+      return [s.open.toFixed(2), s.close.toFixed(2), s.total.toFixed(2)];
+    };
+    expect(c('0.01')).toEqual(['0.04', '0.03', '0.07']);
+    expect(c('0.10')).toEqual(['0.35', '0.35', '0.70']);
+    expect(c('1.00')).toEqual(['3.50', '3.50', '7.00']);
+    expect(c('5.00')).toEqual(['17.50', '17.50', '35.00']);
+  });
+  it('reads spreads in pips for forex and in price for the rest', () => {
+    expect(priceToPips('0.00012', spec('EURUSD'))).toBe('1.2');
+    expect(spreadLabel('0.00010', spec('EURUSD'))).toBe('1.0 pips');
+    expect(spreadLabel('0.3', spec('XAUUSD'))).toBe('$0.30');
+    expect(pipValueUsd(spec('EURUSD'), '0.10', rates).toFixed(2)).toBe('1.00');
+  });
 });
 
 describe('stops and pending', () => {

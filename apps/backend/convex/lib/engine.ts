@@ -4,7 +4,7 @@ import {
   REJECT_MESSAGES,
   accountMetrics,
   closePriceFor,
-  commissionFor,
+  commissionSides,
   dec,
   money,
   openPriceFor,
@@ -12,11 +12,13 @@ import {
   pendingTriggered,
   pnlUsd,
   requiredMargin,
+  spreadCostUsd,
   stopHit,
   stopOutPlan,
   validatePendingPrice,
   validateStops,
   validateVolume,
+  type AccountType,
   type BidAsk,
   type CloseReason,
   type LedgerType,
@@ -68,6 +70,9 @@ const REASON_LABEL: Record<CloseReason, string> = {
 };
 
 const ticket = () => String(Math.floor(100_000_000 + Math.random() * 900_000_000));
+
+/** The account type something trades under; unset (pre-account-types rows) = Standard. */
+export const typeOf = (x: { accountType?: AccountType }): AccountType => x.accountType ?? "standard";
 
 /** Normalizes an optional price string to the symbol's digits; undefined when malformed. */
 function normPrice(spec: SymbolSpec, value: string | null | undefined): string | null | undefined {
@@ -208,7 +213,7 @@ export async function resetAccount(
   if (!acc) return reject("NOT_FOUND");
   const balance = balanceArg ?? (await getAppConfig(ctx)).demoStartingBalance;
   for (const p of await positionsOf(ctx, acc._id)) {
-    const q = market.lastQuote(p.symbol);
+    const q = market.lastQuote(p.symbol, typeOf(p));
     await closeInTx(ctx, market, p, q ? closePriceFor(p.side, q) : p.openPrice, "reset");
   }
   for (const o of await ordersOf(ctx, acc._id)) await ctx.db.delete(o._id);
@@ -225,7 +230,7 @@ export async function resetAccount(
 /** Floating P/L at the last valid quote (frozen while a symbol is stale). Unrounded. */
 function value(market: Market, p: Doc<"positions">): string {
   const spec = market.spec(p.symbol);
-  const q = market.lastQuote(p.symbol);
+  const q = market.lastQuote(p.symbol, typeOf(p));
   if (!spec || !q) return "0";
   try {
     return pnlUsd({
@@ -269,6 +274,15 @@ export async function placeOrder(
   if (prior) return JSON.parse(prior.response) as PlaceOrderResult;
   const result = await placeOrderInner(ctx, market, acc, req);
   await ctx.db.insert("idempotency", { accountId: acc._id, key, response: JSON.stringify(result) });
+  if (!result.ok) {
+    const market_ = req.type === "buy" || req.type === "sell";
+    await logExecution(
+      ctx,
+      market,
+      { accountId: acc._id, ticket: null, symbol: req.symbol.slice(0, 20), side: market_ ? (req.type as Side) : pendingSide(req.type as PendingType), lots: req.lots.slice(0, 12), accountType: typeOf(acc) },
+      { action: "reject", reason: market_ ? "market" : "pending", price: null, requested: (market_ ? req.expectedPrice : req.price)?.slice(0, 24) ?? null, rejectCode: result.code, message: result.message },
+    );
+  }
   return result;
 }
 
@@ -291,11 +305,13 @@ async function placeOrderInner(
   const tp = normPrice(spec, req.tp);
   if (sl === undefined || tp === undefined) return reject("INVALID_STOPS");
 
-  const t = market.tradable(spec.symbol);
+  const type = typeOf(acc);
+  const t = market.tradable(spec.symbol, type);
   if (!t.ok) return reject(t.code);
 
   if (req.type === "buy" || req.type === "sell") {
-    return await openMarket(ctx, market, acc, spec, req.type, lots, sl, tp, t.quote);
+    const expected = normPrice(spec, req.expectedPrice) ?? null;
+    return await openMarket(ctx, market, acc, spec, req.type, lots, sl, tp, t.quote, expected);
   }
 
   const price = normPrice(spec, req.price);
@@ -319,6 +335,7 @@ async function placeOrderInner(
     sl,
     tp,
     expiresAt,
+    accountType: type,
     createdAt: market.now,
   };
   const id = await ctx.db.insert("orders", doc);
@@ -336,8 +353,11 @@ async function openMarket(
   sl: string | null,
   tp: string | null,
   quote: BidAsk,
+  /** The price the user saw (market) or the order price (pending), for the slippage record. */
+  requested: string | null,
   fromOrder?: Doc<"orders">,
 ): Promise<PlaceOrderResult> {
+  const type = fromOrder ? typeOf(fromOrder) : typeOf(acc);
   const openPrice = openPriceFor(side, quote);
   // A triggered pending order keeps the stops validated at placement, even if the market gapped.
   if (!fromOrder && validateStops({ spec, side, ref: closePriceFor(side, quote), sl, tp })) {
@@ -349,7 +369,14 @@ async function openMarket(
   } catch {
     return reject("PRICES_UNAVAILABLE", "no conversion rate");
   }
-  const commission = commissionFor(spec, lots);
+  const perSide = spec.pricing[type].commissionPerSide;
+  const commission = commissionSides(perSide, lots).open;
+  let spreadCost = dec(0);
+  try {
+    spreadCost = spreadCostUsd({ spec, lots, quote, rates: market.rates });
+  } catch {
+    // No conversion rate: the record shows zero rather than blocking the fill.
+  }
   const { m } = metrics(market, acc, await positionsOf(ctx, acc._id));
   if (margin.plus(commission).gt(m.freeMargin)) {
     return reject("NOT_ENOUGH_MONEY", `requires $${margin.toFixed(2)}, free $${money(m.freeMargin)}`);
@@ -367,12 +394,22 @@ async function openMarket(
     tp,
     margin: margin.toFixed(2),
     commission: commission.toFixed(2),
+    commissionPerSide: money(perSide),
+    spreadCost: spreadCost.toFixed(2),
     swap: "0.00",
+    accountType: type,
     openedAt: market.now,
   };
   const id = await ctx.db.insert("positions", doc);
+  await logExecution(ctx, market, doc, {
+    action: "open",
+    reason: fromOrder ? "pending" : "market",
+    price: openPrice,
+    requested,
+    commission: commission.toFixed(2),
+  });
   if (commission.gt(0)) {
-    await ledger(ctx, acc._id, "COMMISSION", money(commission.neg()), doc.ticket, `Commission ${lots} ${spec.symbol}`);
+    await ledger(ctx, acc._id, "COMMISSION", money(commission.neg()), doc.ticket, `Commission ${lots} ${spec.symbol} (open)`);
   }
   if (fromOrder) {
     await notify(ctx, acc._id, "pending_triggered", "Pending order triggered", `${TYPE_LABEL[fromOrder.type]} ${lots} ${spec.symbol} filled @ ${openPrice}`, spec.symbol, doc.ticket);
@@ -410,7 +447,7 @@ export async function modifyPosition(
   const nsl = normPrice(spec, sl);
   const ntp = normPrice(spec, tp);
   if (nsl === undefined || ntp === undefined) return reject("INVALID_STOPS");
-  const t = market.tradable(p.symbol);
+  const t = market.tradable(p.symbol, typeOf(p));
   if (!t.ok) return reject(t.code);
   const which = validateStops({ spec, side: p.side, ref: closePriceFor(p.side, t.quote), sl: nsl, tp: ntp });
   if (which) return reject("INVALID_STOPS", `${which} too close to market or on the wrong side`);
@@ -433,7 +470,7 @@ export async function modifyOrder(
   const tp = normPrice(spec, patch.tp);
   if (!price) return reject("INVALID_PRICE");
   if (sl === undefined || tp === undefined) return reject("INVALID_STOPS");
-  const t = market.tradable(o.symbol);
+  const t = market.tradable(o.symbol, typeOf(o));
   if (!t.ok) return reject(t.code);
   if (!validatePendingPrice({ spec, type: o.type, price, quote: t.quote })) return reject("INVALID_PRICE");
   if (validateStops({ spec, side: pendingSide(o.type), ref: price, sl, tp })) return reject("INVALID_STOPS");
@@ -449,7 +486,7 @@ export async function closePosition(
 ): Promise<Result<{ trade: Trade }>> {
   const p = await ownPosition(ctx, accountId, positionId);
   if (!p) return reject("NOT_FOUND");
-  const t = market.tradable(p.symbol);
+  const t = market.tradable(p.symbol, typeOf(p));
   if (!t.ok) return reject(t.code);
   const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, t.quote), "manual");
   return { ok: true, trade };
@@ -465,6 +502,57 @@ export async function cancelOrder(
   await ctx.db.delete(o._id);
   await notify(ctx, o.accountId, "order_cancelled", "Order cancelled", `${TYPE_LABEL[o.type]} ${o.lots} ${o.symbol} @ ${o.price}`, o.symbol, o.ticket);
   return { ok: true, order: toOrder(o) };
+}
+
+/**
+ * Records a fill (or a rejected request) with the market quote, the account type's client quote,
+ * the markup, the requested and executed prices and the slippage (the `executions` table).
+ */
+async function logExecution(
+  ctx: MutationCtx,
+  market: Market,
+  p: { accountId: Id<"accounts">; ticket: string | null; symbol: string; side: Side; lots: string; accountType?: AccountType },
+  e: {
+    action: Doc<"executions">["action"];
+    reason: Doc<"executions">["reason"];
+    price: string | null;
+    requested?: string | null;
+    commission?: string;
+    rejectCode?: string;
+    message?: string;
+  },
+): Promise<void> {
+  const type = typeOf(p);
+  const q = market.quoteDetail(p.symbol, type);
+  const requested = e.requested ?? null;
+  let slippage: string | null = null;
+  if (requested !== null && e.price !== null && /^\d+(\.\d+)?$/.test(requested)) {
+    // Positive = worse for the user: paid more when buying (opening a buy, closing a sell), got less when selling.
+    const buying = (e.action === "open") === (p.side === "buy");
+    const diff = dec(e.price).minus(requested);
+    slippage = (buying ? diff : diff.neg()).toFixed(market.spec(p.symbol)?.digits ?? 5);
+  }
+  await ctx.db.insert("executions", {
+    accountId: p.accountId,
+    ticket: p.ticket,
+    symbol: p.symbol,
+    side: p.side,
+    lots: p.lots,
+    action: e.action,
+    accountType: type,
+    reason: e.reason,
+    rawBid: q?.rawBid ?? null,
+    rawAsk: q?.rawAsk ?? null,
+    bid: q?.bid ?? null,
+    ask: q?.ask ?? null,
+    markupPoints: q?.markupPoints ?? null,
+    price: e.price,
+    requestedPrice: requested,
+    slippage,
+    ...(e.commission !== undefined ? { commission: e.commission } : {}),
+    ...(e.rejectCode !== undefined ? { rejectCode: e.rejectCode, message: (e.message ?? "").slice(0, 200) } : {}),
+    at: market.now,
+  });
 }
 
 /** Realizes P/L through the ledger, moves the position to history, and notifies. */
@@ -483,7 +571,11 @@ export async function closeInTx(
     // No conversion rate at all: book zero rather than block the close.
   }
   const profitStr = money(profit);
+  // The closing side of the commission, at the rate the position opened with.
+  const closeCommission = p.commissionPerSide !== undefined ? commissionSides(p.commissionPerSide, p.lots).close : dec(0);
   await ctx.db.delete(p._id);
+  const requested = reason === "sl" ? p.sl : reason === "tp" ? p.tp : null;
+  await logExecution(ctx, market, p, { action: "close", reason, price: closePrice, requested, commission: closeCommission.toFixed(2) });
   const doc = {
     accountId: p.accountId,
     positionTicket: p.ticket,
@@ -494,9 +586,11 @@ export async function closeInTx(
     closePrice,
     sl: p.sl,
     tp: p.tp,
-    commission: p.commission,
+    commission: money(dec(p.commission).plus(closeCommission)),
+    ...(p.spreadCost !== undefined ? { spreadCost: p.spreadCost } : {}),
     swap: p.swap,
     profit: profitStr,
+    ...(p.accountType !== undefined ? { accountType: p.accountType } : {}),
     openedAt: p.openedAt,
     closedAt: market.now,
     reason,
@@ -504,6 +598,9 @@ export async function closeInTx(
   const id = await ctx.db.insert("trades", doc);
   const why = reason === "manual" ? "" : ` · ${REASON_LABEL[reason]}`;
   await ledger(ctx, p.accountId, "TRADE_PNL", profitStr, p.ticket, `${SIDE_LABEL[p.side]} ${p.lots} ${p.symbol}${why}`);
+  if (closeCommission.gt(0)) {
+    await ledger(ctx, p.accountId, "COMMISSION", money(closeCommission.neg()), p.ticket, `Commission ${p.lots} ${p.symbol} (close)`);
+  }
   const acc = (await ctx.db.get(p.accountId))!;
   await ctx.db.patch(p.accountId, {
     tradeCount: (acc.tradeCount ?? 0) + 1,
@@ -541,10 +638,17 @@ export async function processTicks(ctx: MutationCtx, market: Market, symbols: st
 
     const orders = await ctx.db.query("orders").withIndex("by_symbol", (x) => x.eq("symbol", symbol)).take(500);
     for (const o of orders) {
-      if (!pendingTriggered(o.type, o.price, q)) continue;
+      const oq = market.lastQuote(symbol, typeOf(o)) ?? q;
+      if (!pendingTriggered(o.type, o.price, oq)) continue;
       const acc = (await ctx.db.get(o.accountId))!;
-      const res = await openMarket(ctx, market, acc, spec, pendingSide(o.type), o.lots, o.sl, o.tp, q, o);
+      const res = await openMarket(ctx, market, acc, spec, pendingSide(o.type), o.lots, o.sl, o.tp, oq, o.price, o);
       if (!res.ok) {
+        await logExecution(
+          ctx,
+          market,
+          { accountId: o.accountId, ticket: o.ticket, symbol, side: pendingSide(o.type), lots: o.lots, accountType: typeOf(o) },
+          { action: "reject", reason: "pending", price: null, requested: o.price, rejectCode: res.code, message: res.message },
+        );
         await ctx.db.delete(o._id);
         await notify(ctx, o.accountId, "order_rejected", "Pending order cancelled", `${TYPE_LABEL[o.type]} ${o.lots} ${symbol} could not fill: ${res.message}`, symbol, o.ticket);
       }
@@ -552,8 +656,9 @@ export async function processTicks(ctx: MutationCtx, market: Market, symbols: st
 
     const positions = await ctx.db.query("positions").withIndex("by_symbol", (x) => x.eq("symbol", symbol)).take(500);
     for (const p of positions) {
-      const hit = stopHit(p, q);
-      if (hit) await closeInTx(ctx, market, p, closePriceFor(p.side, q), hit);
+      const pq = market.lastQuote(symbol, typeOf(p)) ?? q;
+      const hit = stopHit(p, pq);
+      if (hit) await closeInTx(ctx, market, p, closePriceFor(p.side, pq), hit);
       else exposedAccounts.add(p.accountId);
     }
   }
@@ -582,7 +687,7 @@ async function checkMargin(ctx: MutationCtx, market: Market, accountId: Id<"acco
     );
     for (const id of plan) {
       const row = rows.find((r) => r._id === id)!;
-      const q = market.lastQuote(row.symbol)!;
+      const q = market.lastQuote(row.symbol, typeOf(row))!;
       await closeInTx(ctx, market, row, closePriceFor(row.side, q), "stop_out");
     }
     return;

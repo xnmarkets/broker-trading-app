@@ -115,13 +115,19 @@ describe("accounts", () => {
 });
 
 describe("market orders", () => {
-  it("buy fills at ask, charges commission, reserves margin", async () => {
+  it("buy fills at ask, charges the opening commission, reserves margin", async () => {
+    await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "zero" });
     const r = await order(t, acct, { lots: "1" });
-    expect(r.ok && r.kind === "position" && r.position.openPrice).toBe("1.10010");
-    expect(r.ok && r.kind === "position" && r.position.margin).toBe("1100.10");
+    expect(r.ok && r.kind === "position" && r.position).toMatchObject({ openPrice: "1.10010", margin: "1100.10", commission: "3.50", accountType: "zero" });
     const a = await t.query(api.accounts.get, { accountId: acct });
-    expect(a?.balance).toBe("9997.00");
-    expect(await ledgerSum(t, acct)).toBe("9997.00");
+    expect(a?.balance).toBe("9996.50");
+    expect(await ledgerSum(t, acct)).toBe("9996.50");
+  });
+
+  it("Standard has no commission", async () => {
+    const r = await order(t, acct, { lots: "1" });
+    expect(r.ok && r.kind === "position" && r.position).toMatchObject({ commission: "0.00", accountType: "standard" });
+    expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("10000.00");
   });
 
   it("sell fills at bid", async () => {
@@ -147,13 +153,15 @@ describe("market orders", () => {
     expect((await t.query(api.accounts.get, { accountId: acct }))?.positions).toHaveLength(1);
   });
 
-  it("closes at bid and books P/L through the ledger; double close fails", async () => {
+  it("closes at bid, charges the closing commission and books P/L through the ledger; double close fails", async () => {
+    await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "zero" });
     const r = await order(t, acct, { lots: "1" });
     if (!r.ok || r.kind !== "position") throw new Error("no fill");
-    await tick(t, "EURUSD", "1.10112", "1.10120"); // client bid 1.10110 after markup
+    await tick(t, "EURUSD", "1.10112", "1.10120"); // Zero Spread: client bid = market bid 1.10112
     const c = await t.mutation(api.trading.closePosition, { accountId: acct, positionId: r.position.id });
-    expect(c.ok && c.trade.profit).toBe("100.00");
-    expect(await ledgerSum(t, acct)).toBe("10097.00");
+    // Gross (1.10112 − 1.10010) × 100,000 = $102; commission $3.50 open + $3.50 close.
+    expect(c.ok && c.trade).toMatchObject({ closePrice: "1.10112", profit: "102.00", commission: "7.00", accountType: "zero" });
+    expect(await ledgerSum(t, acct)).toBe("10095.00");
     const again = await t.mutation(api.trading.closePosition, { accountId: acct, positionId: r.position.id });
     expect(again.ok).toBe(false);
   });
@@ -182,16 +190,58 @@ describe("stale prices", () => {
   });
 });
 
+describe("execution log", () => {
+  it("records market quote, client quote, markup, fill price and slippage for each open and close", async () => {
+    // Standard gold adds 30 points ($0.30) to the $0.40 market spread: $0.35 either side of the mid.
+    await tick(t, "XAUUSD", "2400.00", "2400.40");
+    const r = await order(t, acct, { symbol: "XAUUSD", lots: "0.01", expectedPrice: "2400.50" });
+    if (!r.ok || r.kind !== "position") throw new Error("no fill");
+    // Spread cost: $0.70 × 100 oz × 0.01 lot.
+    expect(r.position.spreadCost).toBe("0.70");
+    await tick(t, "XAUUSD", "2401.00", "2401.40");
+    await t.mutation(api.trading.closePosition, { accountId: acct, positionId: r.position.id });
+
+    const rows = await t.run((ctx) => ctx.db.query("executions").withIndex("by_ticket", (q) => q.eq("ticket", r.position.ticket)).take(10));
+    expect(rows.map((x) => [x.action, x.reason, x.rawBid, x.rawAsk, x.bid, x.ask, x.markupPoints, x.price, x.requestedPrice, x.slippage])).toEqual([
+      ["open", "market", "2400.00", "2400.40", "2399.85", "2400.55", 30, "2400.55", "2400.50", "0.05"],
+      ["close", "manual", "2401.00", "2401.40", "2400.85", "2401.55", 30, "2400.85", null, null],
+    ]);
+  });
+
+  it("logs a triggered pending order as a pending fill, with price improvement as negative slippage", async () => {
+    await order(t, acct, { type: "buy_limit", price: "1.09500", lots: "0.1" });
+    await tick(t, "EURUSD", "1.09478", "1.09488"); // Standard: 20-point spread, client ask 1.09493
+    const [row] = await t.run((ctx) => ctx.db.query("executions").take(10));
+    expect(row).toMatchObject({ action: "open", reason: "pending", rawAsk: "1.09488", ask: "1.09493", markupPoints: 10, price: "1.09493", requestedPrice: "1.09500", slippage: "-0.00007" });
+  });
+
+  it("logs rejected orders with the reason", async () => {
+    await order(t, acct, { symbol: "XAUUSD", lots: "5", expectedPrice: "2400.40" });
+    const [row] = await t.run((ctx) => ctx.db.query("executions").take(10));
+    expect(row).toMatchObject({ action: "reject", ticket: null, symbol: "XAUUSD", side: "buy", price: null, requestedPrice: "2400.40", rejectCode: "NOT_ENOUGH_MONEY" });
+  });
+
+  it("keeps each account type on its own quotes", async () => {
+    await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "raw" });
+    await tick(t, "EURUSD", "1.10000", "1.10002");
+    const r = await order(t, acct, { lots: "0.1" });
+    // Raw Spread: market ask, $2.50 per lot per side.
+    expect(r.ok && r.kind === "position" && r.position).toMatchObject({ openPrice: "1.10002", commission: "0.25", accountType: "raw" });
+    // Can't switch type with a position open.
+    expect(await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "standard" })).toMatchObject({ ok: false });
+  });
+});
+
 describe("SL / TP and pending orders", () => {
   it("buy SL closes at the bid when price falls through it", async () => {
     await order(t, acct, { lots: "1", sl: "1.09900", tp: "1.10500" });
-    await tick(t, "EURUSD", "1.09897", "1.09903"); // client bid 1.09895
+    await tick(t, "EURUSD", "1.09897", "1.09903"); // Standard: 16-point spread, client bid 1.09892
     const a = await t.query(api.accounts.get, { accountId: acct });
     expect(a?.positions).toHaveLength(0);
     const [trade] = await t.query(api.accounts.trades, { accountId: acct });
     expect(trade?.reason).toBe("sl");
-    expect(trade?.closePrice).toBe("1.09895");
-    expect(trade?.profit).toBe("-115.00");
+    expect(trade?.closePrice).toBe("1.09892");
+    expect(trade?.profit).toBe("-118.00");
     const notes = await t.query(api.accounts.notifications, { accountId: acct });
     expect(notes.items.some((n) => n.kind === "sl_hit")).toBe(true);
     expect(await ledgerSum(t, acct)).toBe(a?.balance);
@@ -202,10 +252,10 @@ describe("SL / TP and pending orders", () => {
     expect(r.ok && r.kind).toBe("order");
     await tick(t, "EURUSD", "1.09600", "1.09610");
     expect((await t.query(api.accounts.get, { accountId: acct }))?.positions).toHaveLength(0);
-    await tick(t, "EURUSD", "1.09488", "1.09498"); // client ask 1.09500
+    await tick(t, "EURUSD", "1.09478", "1.09488"); // client ask 1.09493
     const a = await t.query(api.accounts.get, { accountId: acct });
     expect(a?.orders).toHaveLength(0);
-    expect(a?.positions[0]?.openPrice).toBe("1.09500");
+    expect(a?.positions[0]?.openPrice).toBe("1.09493");
   });
 
   it("expires pending orders", async () => {

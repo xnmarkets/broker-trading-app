@@ -19,6 +19,9 @@ export const closeReason = v.union(
   v.literal("admin"),
   v.literal("outage"),
 );
+export const accountType = v.union(v.literal("standard"), v.literal("zero"), v.literal("raw"));
+const bidAsk = v.object({ bid: v.string(), ask: v.string() });
+const tierPricingV = v.object({ spreadPoints: v.optional(v.number()), commissionPerSide: v.optional(v.string()) });
 export const ledgerType = v.union(
   v.literal("DEPOSIT"),
   v.literal("WITHDRAWAL"),
@@ -168,6 +171,13 @@ export const boardQuote = v.object({
   /** Client prices (with broker markup). */
   bid: v.string(),
   ask: v.string(),
+  /** Zero Spread and Raw Spread account quotes (bid/ask above are Standard). */
+  tiers: v.optional(v.object({ zero: bidAsk, raw: bidAsk })),
+  /** Provider (market) prices before markup. Unset on quotes stored before this was recorded. */
+  rawBid: v.optional(v.string()),
+  rawAsk: v.optional(v.string()),
+  /** Legacy: Standard markup in points, from before account types. */
+  markupPoints: v.optional(v.number()),
   /** Provider tick time (ms). */
   ts: v.number(),
   /** Server time the quote was stored (ms); drives stale detection. */
@@ -206,6 +216,8 @@ export default defineSchema({
     tags: v.optional(v.array(v.string())),
     /** Closed trades and their summed virtual P/L, kept by the engine for the admin lists. */
     tradeCount: v.optional(v.number()),
+    /** Chosen by the user; unset = not chosen yet, priced as Standard. */
+    accountType: v.optional(accountType),
     realizedPnl: v.optional(v.string()),
     /** First real Pro payment (ms); drives conversion and ARPPU. */
     firstPaidAt: v.optional(v.number()),
@@ -235,8 +247,15 @@ export default defineSchema({
     sl: v.union(v.string(), v.null()),
     tp: v.union(v.string(), v.null()),
     margin: v.string(),
+    /** Commission charged on opening. */
     commission: v.string(),
+    /** Rate it opened with, USD per lot per side; the closing side uses it too. Unset on old rows (no closing side). */
+    commissionPerSide: v.optional(v.string()),
+    /** (Ask − Bid) × contract size × lots at opening, USD. */
+    spreadCost: v.optional(v.string()),
     swap: v.string(),
+    /** The account type it was opened under; it's valued on that type's quotes. Unset = Standard. */
+    accountType: v.optional(accountType),
     openedAt: v.number(),
   })
     .index("by_account", ["accountId"])
@@ -253,6 +272,7 @@ export default defineSchema({
     sl: v.union(v.string(), v.null()),
     tp: v.union(v.string(), v.null()),
     expiresAt: v.union(v.number(), v.null()),
+    accountType: v.optional(accountType),
     createdAt: v.number(),
   })
     .index("by_account", ["accountId"])
@@ -270,9 +290,13 @@ export default defineSchema({
     closePrice: v.string(),
     sl: v.union(v.string(), v.null()),
     tp: v.union(v.string(), v.null()),
+    /** Opening plus closing commission. */
     commission: v.string(),
+    spreadCost: v.optional(v.string()),
     swap: v.string(),
+    /** Gross P/L from the price move; net = profit − commission + swap. */
     profit: v.string(),
+    accountType: v.optional(accountType),
     openedAt: v.number(),
     closedAt: v.number(),
     reason: closeReason,
@@ -517,12 +541,31 @@ export default defineSchema({
     .index("by_resolved", ["resolvedAt"])
     .index("by_ref", ["refType", "refId"]),
 
+  /**
+   * Admin overrides per symbol. A field that's unset (or null for the nullable legacy ones) uses the
+   * default from @protrade/shared.
+   */
   symbolSettings: defineTable({
     symbol: v.string(),
     tradingPaused: v.boolean(),
+    /** Legacy: Standard markup in points, from before account types. `pricing.standard` wins. */
     spreadMarkupPoints: v.union(v.number(), v.null()),
+    /** Legacy: one-off commission per lot, unused since account types. */
     commissionPerLot: v.union(v.string(), v.null()),
     maxLeverage: v.union(v.number(), v.null()),
+    spreadType: v.optional(v.union(v.literal("floating"), v.literal("fixed"))),
+    pricing: v.optional(v.object({ standard: v.optional(tierPricingV), zero: v.optional(tierPricingV), raw: v.optional(tierPricingV) })),
+    minSpreadPoints: v.optional(v.number()),
+    /** Null = no cap. */
+    maxSpreadPoints: v.optional(v.union(v.number(), v.null())),
+    newsSpreadPoints: v.optional(v.number()),
+    rolloverSpreadPoints: v.optional(v.number()),
+    /** News mode is on until this time (ms). */
+    newsUntil: v.optional(v.union(v.number(), v.null())),
+    minLot: v.optional(v.string()),
+    maxLot: v.optional(v.string()),
+    /** Null = session hours only. */
+    tradingHours: v.optional(v.union(v.object({ from: v.string(), to: v.string() }), v.null())),
     note: v.union(v.string(), v.null()),
     updatedAt: v.number(),
   }).index("by_symbol", ["symbol"]),
@@ -668,6 +711,44 @@ export default defineSchema({
     .index("by_account_day", ["accountId", "day"]),
 
   /** Margin calls and stop-outs, written by the engine. */
+  /**
+   * One row per fill (a position opening or closing): the market quote, the client quote with
+   * markup, the markup and the executed price, so any fill can be explained later.
+   */
+  executions: defineTable({
+    accountId: v.id("accounts"),
+    /** Null on a rejected request. */
+    ticket: v.union(v.string(), v.null()),
+    symbol: v.string(),
+    side,
+    lots: v.string(),
+    action: v.union(v.literal("open"), v.literal("close"), v.literal("reject")),
+    accountType: v.optional(accountType),
+    /** Opens: "market" or "pending". Closes: the close reason. */
+    reason: v.union(v.literal("market"), v.literal("pending"), closeReason),
+    /** Market quote before markup; null when the quote predates this log or there was no quote. */
+    rawBid: v.union(v.string(), v.null()),
+    rawAsk: v.union(v.string(), v.null()),
+    /** Client quote after markup; null when the position closed without a quote (reset at open price). */
+    bid: v.union(v.string(), v.null()),
+    ask: v.union(v.string(), v.null()),
+    markupPoints: v.union(v.number(), v.null()),
+    /** Executed price; null on a rejected request. */
+    price: v.union(v.string(), v.null()),
+    /** The price the fill was asked at: what the user saw (market), the order price (pending), the SL / TP level. */
+    requestedPrice: v.optional(v.union(v.string(), v.null())),
+    /** Executed vs requested, in price; positive = worse for the user. */
+    slippage: v.optional(v.union(v.string(), v.null())),
+    /** Commission charged on this side (USD). */
+    commission: v.optional(v.string()),
+    rejectCode: v.optional(v.string()),
+    message: v.optional(v.string()),
+    at: v.number(),
+  })
+    .index("by_at", ["at"])
+    .index("by_symbol_at", ["symbol", "at"])
+    .index("by_ticket", ["ticket"]),
+
   riskEvents: defineTable({
     accountId: v.id("accounts"),
     kind: v.union(v.literal("margin_call"), v.literal("stop_out")),

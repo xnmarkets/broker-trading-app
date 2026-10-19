@@ -1,5 +1,6 @@
 "use client";
 
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_INFO } from "@protrade/shared";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Ban,
@@ -152,6 +153,7 @@ export default function UserDetailPage() {
             </span>,
             m?.marginLevel ?? 0,
           ],
+          ["Account type", <span key="at">{r.accountType ? ACCOUNT_TYPE_INFO[r.accountType].name : "Not chosen (Standard)"}</span>, r.accountType ? ACCOUNT_TYPES.indexOf(r.accountType) : -1],
           ["Leverage", <span key="l" className="num">1:{r.leverage}</span>, r.leverage],
           ["P/L all time", <VirtualUsd key="p" value={r.realizedPnl} pnl tag={false} />, Number(r.realizedPnl)],
         ]}

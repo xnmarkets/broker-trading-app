@@ -6,7 +6,7 @@ import { Pin, PinOff, Plus } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { SYMBOLS } from "@protrade/shared";
+import { ACCOUNT_TYPE_INFO, SYMBOLS, dec } from "@protrade/shared";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { PaymentStatus } from "@/components/common/badges";
 import { CopyId } from "@/components/common/copy-id";
@@ -302,9 +302,12 @@ function TradeSheet({ trade, onClose }: { trade: TradeRow | null; onClose: () =>
                 ["Close price", <span key="c" className="num">{trade.closePrice}</span>],
                 ["Stop loss", <span key="sl" className="num">{trade.sl ?? "—"}</span>],
                 ["Take profit", <span key="tp" className="num">{trade.tp ?? "—"}</span>],
-                ["Commission", <VirtualUsd key="cm" value={trade.commission} />],
+                ["Account type", ACCOUNT_TYPE_INFO[trade.accountType].name],
+                ["Spread cost at open", <VirtualUsd key="sc" value={trade.spreadCost} />],
+                ["Commission (open + close)", <VirtualUsd key="cm" value={trade.commission} />],
                 ["Swap", <VirtualUsd key="sw" value={trade.swap} />],
-                ["Profit", <VirtualUsd key="p" value={trade.profit} pnl />],
+                ["Gross profit", <VirtualUsd key="p" value={trade.profit} pnl />],
+                ["Net profit", <VirtualUsd key="n" value={dec(trade.profit).minus(trade.commission).plus(trade.swap).toFixed(2)} pnl />],
                 ["Reason", REASON[trade.reason]],
                 ["Opened", dateTime(trade.openedAt)],
                 ["Closed", dateTime(trade.closedAt)],

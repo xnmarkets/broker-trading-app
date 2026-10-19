@@ -24,6 +24,8 @@ interface AppState {
   focus: string[];
 
   setIds: (accountId: string | null, clientId: string | null) => void;
+  /** Specs with the admin's settings (pricing, lots, trading hours, news mode) from the server. */
+  setSpecs: (specs: SymbolSpec[]) => void;
   setConn: (c: ConnState) => void;
   setQuotes: (q: Record<string, Quote>) => void;
   setM1: (m: Record<string, Candle>) => void;
@@ -50,6 +52,7 @@ export const useApp = create<AppState>((set, get) => ({
   focus: [],
 
   setIds: (accountId, clientId) => set({ accountId, clientId }),
+  setSpecs: (list) => set({ specs: Object.fromEntries(list.map((s) => [s.symbol, s])) }),
   setConn: (conn) => set({ conn }),
   setQuotes: (quotes) => set({ quotes }),
   setM1: (m1) => set({ m1 }),
@@ -73,3 +76,5 @@ export const useApp = create<AppState>((set, get) => ({
 
 export const useQuote = (symbol: string | undefined) => useApp((s) => (symbol ? s.quotes[symbol] : undefined));
 export const useSpec = (symbol: string | undefined) => useApp((s) => (symbol ? s.specs[symbol] : undefined));
+/** The account type prices are shown for; Standard until the user picks one. */
+export const useAccountType = () => useApp((s) => s.account?.accountType ?? 'standard');

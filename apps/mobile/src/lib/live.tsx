@@ -4,14 +4,15 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import {
-  SYMBOLS,
   accountMetrics,
   closePriceFor,
   getSpec,
   money,
   pnlUsd,
   quoteFromBoard,
+  tierQuote,
   type AccountSnapshot,
+  type AccountType,
   type AppNotification,
   type BoardView,
   type Candle,
@@ -61,6 +62,7 @@ const TONE: Record<AppNotification['kind'], 'success' | 'error' | 'info' | 'warn
 interface AccountRow {
   id: string;
   number: string;
+  accountType: AccountType | null;
   leverage: number;
   balance: string;
   marginCallLevel: string;
@@ -74,10 +76,11 @@ interface AccountRow {
 function snapshot(acct: AccountRow, board: BoardView | undefined): AccountSnapshot {
   const rates = (s: string) => board?.quotes[s];
   const valued = acct.positions.map((p) => {
-    const q = board?.quotes[p.symbol];
+    const bq = board?.quotes[p.symbol];
     const spec = getSpec(p.symbol);
-    if (!q || !spec) return { p, price: null, pnl: '0' };
-    const price = closePriceFor(p.side, q);
+    if (!bq || !spec) return { p, price: null, pnl: '0' };
+    // Each position is valued on the quotes of the account type it opened under.
+    const price = closePriceFor(p.side, tierQuote(bq, p.accountType));
     try {
       return { p, price, pnl: pnlUsd({ spec, side: p.side, lots: p.lots, openPrice: p.openPrice, closePrice: price, rates }).toFixed(8) };
     } catch {
@@ -89,6 +92,7 @@ function snapshot(acct: AccountRow, board: BoardView | undefined): AccountSnapsh
   return {
     id: acct.id,
     number: acct.number,
+    accountType: acct.accountType,
     currency: 'USD',
     leverage: acct.leverage,
     balance: money(m.balance),
@@ -119,6 +123,7 @@ export function LiveSync() {
   const focus = useApp((s) => s.focus);
   const board = useQuery(api.market.board) as BoardView | undefined;
   const status = useQuery(api.market.status);
+  const specs = useQuery(api.market.symbols);
   const { isAuthenticated } = useConvexAuth();
   const mine = isAuthenticated && accountId ? { accountId } : 'skip';
   const acct = useQuery(api.accounts.get, mine);
@@ -139,8 +144,9 @@ export function LiveSync() {
         const now = Date.now() + offsetRef.current;
         const next: Record<string, Quote> = {};
         let changed = false;
-        for (const spec of SYMBOLS) {
-          const q = quoteFromBoard(spec, b, now);
+        const type = acctRef.current?.accountType ?? 'standard';
+        for (const spec of Object.values(st.specs)) {
+          const q = quoteFromBoard(spec, b, now, type);
           if (!q) continue;
           const prev = st.quotes[spec.symbol];
           next[spec.symbol] = sameQuote(prev, q) ? prev! : q;
@@ -181,6 +187,12 @@ export function LiveSync() {
   useEffect(() => {
     if (status) useApp.getState().setStatus(status);
   }, [status]);
+
+  useEffect(() => {
+    if (!specs) return;
+    useApp.getState().setSpecs(specs);
+    applyRef.current();
+  }, [specs]);
 
   // Notifications: unread badge, and a toast for anything new the market did.
   useEffect(() => {

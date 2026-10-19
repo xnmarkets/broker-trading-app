@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
+import type { FunctionArgs } from "convex/server";
 import { ConvexError } from "convex/values";
 import { expect, vi } from "vitest";
+import { getSpec } from "@protrade/shared";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { Role } from "../convex/admin/permissions";
@@ -88,4 +90,23 @@ export async function claim(t: T, who: typeof ALICE = ALICE) {
 }
 
 let k = 0;
+/** A symbol's default admin settings (for updateSymbol), with changes applied. */
+export function symbolSettings(symbol: string, patch: Partial<SymbolSettings> = {}): SymbolSettings {
+  const s = getSpec(symbol)!;
+  return {
+    spreadType: s.spreadType,
+    pricing: s.pricing,
+    minSpreadPoints: s.minSpreadPoints,
+    maxSpreadPoints: s.maxSpreadPoints,
+    newsSpreadPoints: s.newsSpreadPoints,
+    rolloverSpreadPoints: s.rolloverSpreadPoints,
+    minLot: s.minLot,
+    maxLot: s.maxLot,
+    tradingHours: s.tradingHours,
+    maxLeverage: s.maxLeverage,
+    ...patch,
+  };
+}
+type SymbolSettings = FunctionArgs<typeof api.admin.markets.updateSymbol>["settings"];
+
 export const key = () => `test-key-${Date.now()}-${++k}`;

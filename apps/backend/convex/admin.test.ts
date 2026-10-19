@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dec } from "@protrade/shared";
+import { dec, serverMinutes } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { hmacSha256Hex } from "./lib/billing";
 import { createAccount } from "./lib/engine";
 import { istDay } from "./lib/ids";
-import { ALICE, BOB, asAdmin, claim, expectCode, key, seedBoard, stubAdminEnv, type T } from "../test/admin";
+import { ALICE, BOB, asAdmin, claim, expectCode, key, seedBoard, stubAdminEnv, symbolSettings, type T } from "../test/admin";
 import { setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -187,7 +187,7 @@ describe("symbol settings in the engine", () => {
     const open = await alice.mutation(api.trading.placeOrder, { accountId: acc, symbol: "XAUUSD", type: "buy", lots: "0.1", idempotencyKey: key() });
     expect(open.ok).toBe(true);
     const { as } = await asAdmin(t, "admin");
-    await as.mutation(api.admin.markets.updateSymbol, { symbol: "XAUUSD", tradingPaused: true, spreadMarkupPoints: null, commissionPerLot: null, maxLeverage: null, note: "News", reason: "NFP release" });
+    await as.mutation(api.admin.markets.updateSymbol, { symbol: "XAUUSD", tradingPaused: true, settings: symbolSettings("XAUUSD"), note: "News", reason: "NFP release" });
     const blocked = await alice.mutation(api.trading.placeOrder, { accountId: acc, symbol: "XAUUSD", type: "sell", lots: "0.1", idempotencyKey: key() });
     expect(blocked).toMatchObject({ ok: false, code: "TRADING_PAUSED" });
     const close = await alice.mutation(api.trading.closePosition, { accountId: acc, positionId: positionIdOf(open) });
@@ -201,15 +201,51 @@ describe("symbol settings in the engine", () => {
     await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
     const acc = await claim(t);
     const { as } = await asAdmin(t, "admin");
-    await as.mutation(api.admin.markets.updateSymbol, { symbol: "EURUSD", tradingPaused: false, spreadMarkupPoints: 20, commissionPerLot: "7.50", maxLeverage: 10, note: null, reason: "Risk review" });
+    const base = symbolSettings("EURUSD");
+    await as.mutation(api.admin.markets.updateSymbol, {
+      symbol: "EURUSD",
+      tradingPaused: false,
+      settings: { ...base, pricing: { ...base.pricing, standard: { spreadPoints: 20, commissionPerSide: "7.50" } }, maxLeverage: 10 },
+      note: null,
+      reason: "Risk review",
+    });
     const alice = t.withIdentity(ALICE);
-    // Max leverage 10: 0.5 lot × 100,000 × 1.10010 / 10 = $5,500.50 margin; commission 0.5 × $7.50.
+    // Max leverage 10: 0.5 lot × 100,000 × 1.10010 / 10 = $5,500.50 margin; opening commission 0.5 × $7.50.
     const res = await alice.mutation(api.trading.placeOrder, { accountId: acc, symbol: "EURUSD", type: "buy", lots: "0.5", idempotencyKey: key() });
     expect(res).toMatchObject({ ok: true, position: { commission: "3.75", margin: "5500.50" } });
-    // A raw tick through ingest gets the overridden markup: 20 points split across bid and ask.
+    // A raw tick through ingest gets the overridden Standard spread: 20 points split across bid and
+    // ask. Zero Spread keeps the market spread.
     await t.mutation(internal.feed.ingest, { runnerId: "test-runner", ticks: [{ symbol: "EURUSD", bid: "1.20000", ask: "1.20000", ts: Date.now() }], connected: true });
     const q = await t.run(async (ctx) => (await ctx.db.query("board").first())!.quotes.EURUSD!);
     expect([q.bid, q.ask]).toEqual(["1.19990", "1.20010"]);
+    expect(q.tiers?.zero).toEqual({ bid: "1.20000", ask: "1.20000" });
+  });
+
+  it("news mode widens every account type to the news spread; trading hours close the symbol", async () => {
+    const t = setupTest(modules);
+    await seedBoard(t, { XAUUSD: ["2400.00", "2400.10"] });
+    const acc = await claim(t);
+    const { as } = await asAdmin(t, "admin");
+    await as.mutation(api.admin.markets.setNewsMode, { symbol: "XAUUSD", minutes: 30, reason: "CPI release" });
+    await t.mutation(internal.feed.ingest, { runnerId: "test-runner", ticks: [{ symbol: "XAUUSD", bid: "2400.00", ask: "2400.10", ts: Date.now() }], connected: true });
+    const q = await t.run(async (ctx) => (await ctx.db.query("board").first())!.quotes.XAUUSD!);
+    // Gold's news spread is 50 points ($0.50), around the 2400.05 mid.
+    expect(q.tiers?.zero).toEqual({ bid: "2399.80", ask: "2400.30" });
+
+    // Trading hours (server time) that exclude now: new orders are refused as market closed.
+    const hhmm = (m: number) => `${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    const nowMin = serverMinutes(Date.now());
+    const from = nowMin + 120;
+    const to = nowMin + 180;
+    await as.mutation(api.admin.markets.updateSymbol, {
+      symbol: "XAUUSD",
+      tradingPaused: false,
+      settings: symbolSettings("XAUUSD", { tradingHours: { from: hhmm(from), to: hhmm(to) } }),
+      note: null,
+      reason: "Shorter session",
+    });
+    const res = await t.withIdentity(ALICE).mutation(api.trading.placeOrder, { accountId: acc, symbol: "XAUUSD", type: "buy", lots: "0.01", idempotencyKey: key() });
+    expect(res).toMatchObject({ ok: false, code: "MARKET_CLOSED" });
   });
 });
 

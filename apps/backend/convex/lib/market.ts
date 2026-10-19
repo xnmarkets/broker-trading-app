@@ -1,7 +1,12 @@
 import {
+  ACCOUNT_TYPES,
   SYMBOLS,
+  dec,
   feedStateOf,
+  pointOf,
   getSpec,
+  tierQuote,
+  type AccountType,
   type BidAsk,
   type RateLookup,
   type RejectCode,
@@ -45,10 +50,7 @@ export async function ensureBoard(ctx: MutationCtx): Promise<Board> {
 }
 
 /** Admin overrides per symbol (Markets & risk). Missing fields fall back to the shared spec. */
-export type SymbolOverrides = Record<
-  string,
-  Pick<Doc<"symbolSettings">, "tradingPaused" | "spreadMarkupPoints" | "commissionPerLot" | "maxLeverage">
->;
+export type SymbolOverrides = Record<string, Omit<Doc<"symbolSettings">, "_id" | "_creationTime" | "symbol" | "note" | "updatedAt">>;
 
 export async function loadOverrides(ctx: QueryCtx): Promise<SymbolOverrides> {
   const out: SymbolOverrides = {};
@@ -59,11 +61,28 @@ export async function loadOverrides(ctx: QueryCtx): Promise<SymbolOverrides> {
 /** The shared spec with the admin's overrides applied. */
 export function mergeSpec(base: SymbolSpec, o: SymbolOverrides[string] | undefined): SymbolSpec {
   if (!o) return base;
+  const pricing = { ...base.pricing };
+  // A pre-account-types markup override still prices Standard until `pricing.standard` replaces it.
+  if (o.spreadMarkupPoints !== null && o.pricing?.standard?.spreadPoints === undefined) {
+    pricing.standard = { ...pricing.standard, spreadPoints: o.spreadMarkupPoints };
+  }
+  for (const t of ACCOUNT_TYPES) {
+    const p = o.pricing?.[t];
+    if (p) pricing[t] = { spreadPoints: p.spreadPoints ?? pricing[t].spreadPoints, commissionPerSide: p.commissionPerSide ?? pricing[t].commissionPerSide };
+  }
   return {
     ...base,
-    ...(o.spreadMarkupPoints !== null ? { spreadMarkupPoints: o.spreadMarkupPoints } : {}),
-    ...(o.commissionPerLot !== null ? { commissionPerLot: o.commissionPerLot } : {}),
+    pricing,
     ...(o.maxLeverage !== null ? { maxLeverage: o.maxLeverage } : {}),
+    ...(o.spreadType !== undefined ? { spreadType: o.spreadType } : {}),
+    ...(o.minSpreadPoints !== undefined ? { minSpreadPoints: o.minSpreadPoints } : {}),
+    ...(o.maxSpreadPoints !== undefined ? { maxSpreadPoints: o.maxSpreadPoints } : {}),
+    ...(o.newsSpreadPoints !== undefined ? { newsSpreadPoints: o.newsSpreadPoints } : {}),
+    ...(o.rolloverSpreadPoints !== undefined ? { rolloverSpreadPoints: o.rolloverSpreadPoints } : {}),
+    ...(o.newsUntil !== undefined ? { newsUntil: o.newsUntil } : {}),
+    ...(o.minLot !== undefined ? { minLot: o.minLot } : {}),
+    ...(o.maxLot !== undefined ? { maxLot: o.maxLot } : {}),
+    ...(o.tradingHours !== undefined ? { tradingHours: o.tradingHours } : {}),
   };
 }
 
@@ -78,6 +97,12 @@ export async function specFor(ctx: QueryCtx, symbol: string): Promise<SymbolSpec
   return mergeSpec(base, row ?? undefined);
 }
 
+export interface QuoteDetail extends BidAsk {
+  rawBid: string | null;
+  rawAsk: string | null;
+  markupPoints: number | null;
+}
+
 /** A point-in-time view of prices used by the engine. */
 export interface Market {
   now: number;
@@ -85,10 +110,13 @@ export interface Market {
   spec(symbol: string): SymbolSpec | undefined;
   /** New orders are refused while an admin has paused the symbol; closing stays allowed. */
   paused(symbol: string): boolean;
-  lastQuote(symbol: string): BidAsk | undefined;
+  /** The last quote an account type trades on (Standard when no type is given). */
+  lastQuote(symbol: string, type?: AccountType): BidAsk | undefined;
+  /** The last quote with the market prices it was built from, for the execution log. */
+  quoteDetail(symbol: string, type?: AccountType): QuoteDetail | undefined;
   /** Conversion rates use the last valid quote; they don't need to be tick-fresh. */
   rates: RateLookup;
-  tradable(symbol: string): { ok: true; quote: BidAsk } | { ok: false; code: RejectCode };
+  tradable(symbol: string, type?: AccountType): { ok: true; quote: BidAsk } | { ok: false; code: RejectCode };
 }
 
 export function makeMarket(
@@ -96,26 +124,41 @@ export function makeMarket(
   now: number,
   overrides: SymbolOverrides = {},
 ): Market {
-  const lastQuote = (symbol: string): BidAsk | undefined => {
+  const lastQuote = (symbol: string, type: AccountType = "standard"): BidAsk | undefined => {
     const q = board.quotes[symbol];
-    return q ? { bid: q.bid, ask: q.ask } : undefined;
+    return q ? tierQuote(q, type) : undefined;
+  };
+  const spec = (symbol: string) => {
+    const base = getSpec(symbol);
+    return base ? mergeSpec(base, overrides[symbol]) : undefined;
   };
   return {
     now,
-    spec(symbol) {
-      const base = getSpec(symbol);
-      return base ? mergeSpec(base, overrides[symbol]) : undefined;
-    },
+    spec,
     paused: (symbol) => overrides[symbol]?.tradingPaused === true,
     lastQuote,
-    rates: lastQuote,
-    tradable(symbol) {
-      const spec = getSpec(symbol);
-      if (!spec) return { ok: false, code: "INVALID_SYMBOL" };
-      const state = feedStateOf(spec, board, now);
+    quoteDetail(symbol, type = "standard") {
+      const q = board.quotes[symbol];
+      const s = spec(symbol);
+      if (!q || !s) return undefined;
+      const t = tierQuote(q, type);
+      const rawBid = q.rawBid ?? null;
+      const rawAsk = q.rawAsk ?? null;
+      // What this account type's spread adds to the market spread, in points.
+      const markupPoints =
+        rawBid !== null && rawAsk !== null
+          ? dec(t.ask).minus(t.bid).minus(dec(rawAsk).minus(rawBid)).div(pointOf(s)).round().toNumber()
+          : null;
+      return { ...t, rawBid, rawAsk, markupPoints };
+    },
+    rates: (symbol) => lastQuote(symbol),
+    tradable(symbol, type = "standard") {
+      const s = spec(symbol);
+      if (!s) return { ok: false, code: "INVALID_SYMBOL" };
+      const state = feedStateOf(s, board, now);
       if (state === "closed") return { ok: false, code: "MARKET_CLOSED" };
       if (state === "idle") return { ok: false, code: "NOT_STREAMING" };
-      const q = lastQuote(symbol);
+      const q = lastQuote(symbol, type);
       if (state !== "live" || !q) return { ok: false, code: "PRICES_UNAVAILABLE" };
       return { ok: true, quote: q };
     },

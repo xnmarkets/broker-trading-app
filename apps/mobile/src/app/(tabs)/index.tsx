@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { dec, type LivePosition } from '@protrade/shared';
+import { ACCOUNT_TYPE_INFO, dec, type LivePosition } from '@protrade/shared';
 import { AnnouncementBanner } from '@/components/AnnouncementBanner';
 import { ConnectionBanner, LogoMark, SymbolRow } from '@/components/chrome';
 import { ManagePositionSheet, PositionCard } from '@/components/positions';
@@ -15,6 +15,8 @@ import { useApp } from '@/lib/store';
 import { colors, font, pnlColor, radius, space } from '@/theme';
 
 const NO_POSITIONS: LivePosition[] = [];
+/** Ask once per app session; the user can still change it later from Settings. */
+let askedForType = false;
 
 function AccountHero() {
   const a = useApp((s) => s.account);
@@ -33,11 +35,11 @@ function AccountHero() {
         <Txt v="caption" color="rgba(237,240,245,0.6)">
           Equity
         </Txt>
-        <View style={styles.acctChip}>
+        <Pressable onPress={() => router.push('/account-type')} style={styles.acctChip}>
           <Txt style={{ fontFamily: font.mono, fontSize: 11, color: 'rgba(237,240,245,0.75)' }}>
-            #{a.number} · 1:{a.leverage}
+            {ACCOUNT_TYPE_INFO[a.accountType ?? 'standard'].name} · #{a.number} · 1:{a.leverage}
           </Txt>
-        </View>
+        </Pressable>
       </View>
 
       <Txt style={styles.equity} numberOfLines={1} adjustsFontSizeToFit>
@@ -135,6 +137,15 @@ export default function Home() {
   const positions = useApp((s) => s.account?.positions ?? NO_POSITIONS);
   const status = useApp((s) => s.status);
   const [managing, setManaging] = useState<string | null>(null);
+  const account = useApp((s) => s.account);
+
+  // A new account picks its type once, before its first trade.
+  useEffect(() => {
+    if (!account || account.accountType !== null || askedForType) return;
+    if (account.positions.length || account.orders.length) return;
+    askedForType = true;
+    router.push({ pathname: '/account-type', params: { first: '1' } });
+  }, [account]);
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>

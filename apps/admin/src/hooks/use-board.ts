@@ -2,12 +2,13 @@
 
 import { useQuery } from "convex/react";
 import { useMemo } from "react";
-import { accountMetrics, closePriceFor, feedStateOf, getSpec, pnlUsd, type FeedState } from "@protrade/shared";
+import { accountMetrics, closePriceFor, feedStateOf, getSpec, pnlUsd, tierQuote, type AccountType, type FeedState } from "@protrade/shared";
 import { api } from "@/lib/convex";
 
 export type Board = NonNullable<ReturnType<typeof useBoard>>;
 
-type PositionLike = { symbol: string; side: "buy" | "sell"; lots: string; openPrice: string; margin: string; swap: string };
+/** A position is valued on the quotes of the account type it opened under. */
+type PositionLike = { symbol: string; side: "buy" | "sell"; lots: string; openPrice: string; margin: string; swap: string; accountType?: AccountType };
 
 /**
  * The live price board (one small reactive document). Valuation happens here in the browser, so
@@ -25,9 +26,13 @@ export function useBoard() {
       const q = board.quotes[s];
       return q ? { bid: q.bid, ask: q.ask } : undefined;
     };
+    const quoteOf = (p: PositionLike) => {
+      const q = board.quotes[p.symbol];
+      return q ? tierQuote(q, p.accountType ?? "standard") : undefined;
+    };
     const pnl = (p: PositionLike): number | null => {
       const spec = getSpec(p.symbol);
-      const q = rates(p.symbol);
+      const q = quoteOf(p);
       if (!spec || !q) return null;
       try {
         return pnlUsd({ spec, side: p.side, lots: p.lots, openPrice: p.openPrice, closePrice: closePriceFor(p.side, q), rates }).toNumber();
@@ -54,7 +59,7 @@ export function useBoard() {
       return spec ? feedStateOf(spec, board, Date.now() - skew) : "idle";
     };
     const price = (p: PositionLike) => {
-      const q = rates(p.symbol);
+      const q = quoteOf(p);
       return q ? closePriceFor(p.side, q) : null;
     };
     return { ...board, rates, pnl, metrics, state, price, skew };

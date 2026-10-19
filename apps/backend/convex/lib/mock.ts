@@ -31,6 +31,7 @@ const PARAMS: Record<string, MockParams> = {
   GBPJPY: { base: 199.48, vol: 0.0002, spread: 9 },
   XAUUSD: { base: 3812.4, vol: 0.00025, spread: 18 },
   XAGUSD: { base: 46.12, vol: 0.0004, spread: 25 },
+  USOIL: { base: 62.4, vol: 0.0005, spread: 3 },
   BTCUSD: { base: 113420, vol: 0.0008, spread: 1200 },
   ETHUSD: { base: 4135, vol: 0.001, spread: 150 },
 };

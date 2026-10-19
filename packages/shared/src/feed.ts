@@ -1,6 +1,6 @@
 import { dec } from './decimal';
 import type { FeedState, Quote } from './protocol';
-import { isMarketOpen, type SymbolSpec } from './symbols';
+import { isMarketOpen, type AccountType, type SymbolSpec, type TradingHours } from './symbols';
 import type { Candle } from './timeframes';
 
 /** The feed runner counts as dead when it hasn't written the board for this long. */
@@ -8,8 +8,11 @@ export const RUNNER_TTL_MS = 12_000;
 
 /** Latest quote for one symbol as stored in the backend's board document. */
 export interface BoardQuote {
+  /** Standard account quote. */
   bid: string;
   ask: string;
+  /** Zero Spread and Raw Spread account quotes. Missing on quotes stored before account types. */
+  tiers?: { zero: { bid: string; ask: string }; raw: { bid: string; ask: string } };
   /** Provider tick time (ms). */
   ts: number;
   /** Server time the quote was stored (ms). */
@@ -44,6 +47,14 @@ export interface BoardView {
 
 export const feedAlive = (feed: Pick<FeedInfo, 'heartbeatAt'>, now: number) => now - feed.heartbeatAt < RUNNER_TTL_MS;
 
+/** The quote an account type trades on. */
+export function tierQuote(q: Pick<BoardQuote, 'bid' | 'ask' | 'tiers'>, type: AccountType): { bid: string; ask: string } {
+  if (type === 'standard' || !q.tiers) return { bid: q.bid, ask: q.ask };
+  return q.tiers[type];
+}
+
+type StateSpec = Pick<SymbolSpec, 'symbol' | 'session' | 'staleAfterSeconds'> & { tradingHours?: TradingHours | null };
+
 /**
  * live       – streaming, fresh ticks: tradable
  * connecting – just subscribed, waiting for the first tick
@@ -52,7 +63,7 @@ export const feedAlive = (feed: Pick<FeedInfo, 'heartbeatAt'>, now: number) => n
  * closed     – outside market hours
  */
 export function feedStateOf(
-  spec: Pick<SymbolSpec, 'symbol' | 'session' | 'staleAfterSeconds'>,
+  spec: StateSpec,
   board: Pick<BoardView, 'quotes' | 'live' | 'feed'>,
   now: number,
 ): FeedState {
@@ -66,17 +77,19 @@ export function feedStateOf(
 }
 
 export function quoteFromBoard(
-  spec: Pick<SymbolSpec, 'symbol' | 'session' | 'staleAfterSeconds'>,
+  spec: StateSpec,
   board: Pick<BoardView, 'quotes' | 'live' | 'feed'>,
   now: number,
+  type: AccountType = 'standard',
 ): Quote | null {
   const q = board.quotes[spec.symbol];
   if (!q) return null;
   const prev = q.prevClose;
+  const t = tierQuote(q, type);
   return {
     symbol: spec.symbol,
-    bid: q.bid,
-    ask: q.ask,
+    bid: t.bid,
+    ask: t.ask,
     ts: q.ts,
     state: feedStateOf(spec, board, now),
     changePct: prev && !dec(prev).isZero() ? dec(q.bid).minus(prev).div(prev).mul(100).toFixed(2) : null,

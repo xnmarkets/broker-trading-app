@@ -14,13 +14,14 @@ import {
   notify,
   ordersOf,
   positionsOf,
+  typeOf,
   resetAccount,
   setLeverage as setLeverageTx,
 } from "../lib/engine";
 import { clerkIdOf, DAY_MS, maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { loadMarket } from "../lib/market";
-import { closeReason, ledgerType, notificationKind, paymentStatus, pendingType, side } from "../schema";
+import { accountType, closeReason, ledgerType, notificationKind, paymentStatus, pendingType, side } from "../schema";
 import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, invalid, requireAdmin, requireReason } from "./lib";
 import { can } from "./permissions";
 import { pageV } from "./shape";
@@ -42,6 +43,7 @@ const openPositionV = v.object({
   margin: v.string(),
   commission: v.string(),
   swap: v.string(),
+  accountType,
   openedAt: v.number(),
 });
 export const userRowV = v.object({
@@ -54,6 +56,8 @@ export const userRowV = v.object({
   proUntil: v.union(v.number(), v.null()),
   balance: v.string(),
   leverage: v.number(),
+  /** Null until the user picks one (priced as Standard). */
+  accountType: v.union(accountType, v.null()),
   /** Open positions; the admin site values them against the live board (equity). */
   positions: v.array(openPositionV),
   tradeCount: v.number(),
@@ -80,6 +84,7 @@ export const positionView = (p: Doc<"positions">) => ({
   margin: p.margin,
   commission: p.commission,
   swap: p.swap,
+  accountType: p.accountType ?? ("standard" as const),
   openedAt: p.openedAt,
 });
 
@@ -95,6 +100,7 @@ export async function userRow(ctx: QueryCtx, acc: Doc<"accounts">, now: number) 
     proUntil: acc.proUntil ?? null,
     balance: acc.balance,
     leverage: acc.leverage,
+    accountType: acc.accountType ?? null,
     positions: positions.map(positionView),
     tradeCount: acc.tradeCount ?? 0,
     realizedPnl: acc.realizedPnl ?? "0.00",
@@ -313,8 +319,10 @@ export const tradeRowV = v.object({
   sl: v.union(v.string(), v.null()),
   tp: v.union(v.string(), v.null()),
   commission: v.string(),
+  spreadCost: v.string(),
   swap: v.string(),
   profit: v.string(),
+  accountType,
   openedAt: v.number(),
   closedAt: v.number(),
   reason: closeReason,
@@ -331,8 +339,10 @@ export const tradeRow = (t: Doc<"trades">) => ({
   sl: t.sl,
   tp: t.tp,
   commission: t.commission,
+  spreadCost: t.spreadCost ?? "0.00",
   swap: t.swap,
   profit: t.profit,
+  accountType: t.accountType ?? ("standard" as const),
   openedAt: t.openedAt,
   closedAt: t.closedAt,
   reason: t.reason,
@@ -667,7 +677,7 @@ export const forceClose = mutation({
     const p = await ctx.db.get(positionId);
     if (!p || p.accountId !== accountId) throw invalid("That position is already closed.");
     const market = await loadMarket(ctx);
-    const t = market.tradable(p.symbol);
+    const t = market.tradable(p.symbol, typeOf(p));
     if (!t.ok) throw invalid(`${p.symbol} has no live price right now (${t.code}). Use Markets → Feed tools to close at the last valid price.`);
     const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, t.quote), "admin");
     await audit(ctx, me, {
@@ -694,7 +704,7 @@ export const forceCloseAll = mutation({
     let total = dec(0);
     const skipped: string[] = [];
     for (const p of await positionsOf(ctx, accountId)) {
-      const t = market.tradable(p.symbol);
+      const t = market.tradable(p.symbol, typeOf(p));
       if (!t.ok) {
         skipped.push(p.symbol);
         continue;

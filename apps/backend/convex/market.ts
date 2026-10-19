@@ -1,10 +1,10 @@
 import { v } from "convex/values";
-import { TF_SECONDS, bucketStart, feedAlive, getSpec, type Timeframe } from "@protrade/shared";
+import { SYMBOLS, TF_SECONDS, bucketStart, feedAlive, getSpec, type Timeframe } from "@protrade/shared";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { detectOffset, getMeta, patchMeta, upsertCandle } from "./lib/candles";
 import { marketConfig } from "./lib/config";
-import { ensureBoard, readBoard } from "./lib/market";
+import { ensureBoard, loadOverrides, mergeSpec, readBoard } from "./lib/market";
 import { mockKlines } from "./lib/mock";
 import { boardQuote, candleFields, timeframe } from "./schema";
 
@@ -19,6 +19,45 @@ const feedV = v.object({
   heartbeatAt: v.number(),
   connected: v.boolean(),
   outage: v.boolean(),
+});
+
+const tierV = v.object({ spreadPoints: v.number(), commissionPerSide: v.string() });
+
+/** Every symbol's spec with the admin's settings applied (pricing, lots, trading hours, news mode). */
+export const symbols = query({
+  args: {},
+  returns: v.array(
+    v.object({
+      symbol: v.string(),
+      name: v.string(),
+      type: v.union(v.literal("forex"), v.literal("metal"), v.literal("energy"), v.literal("crypto")),
+      base: v.string(),
+      quote: v.string(),
+      digits: v.number(),
+      pipSize: v.string(),
+      contractSize: v.string(),
+      minLot: v.string(),
+      maxLot: v.string(),
+      lotStep: v.string(),
+      spreadType: v.union(v.literal("floating"), v.literal("fixed")),
+      pricing: v.object({ standard: tierV, zero: tierV, raw: tierV }),
+      minSpreadPoints: v.number(),
+      maxSpreadPoints: v.union(v.number(), v.null()),
+      newsSpreadPoints: v.number(),
+      rolloverSpreadPoints: v.number(),
+      newsUntil: v.union(v.number(), v.null()),
+      tradingHours: v.union(v.object({ from: v.string(), to: v.string() }), v.null()),
+      maxLeverage: v.number(),
+      stopsLevelPoints: v.number(),
+      staleAfterSeconds: v.number(),
+      session: v.union(v.literal("fx"), v.literal("always")),
+      alltickCode: v.string(),
+    }),
+  ),
+  handler: async (ctx) => {
+    const overrides = await loadOverrides(ctx);
+    return SYMBOLS.map((s) => mergeSpec(s, overrides[s.symbol]));
+  },
 });
 
 /**

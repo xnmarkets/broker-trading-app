@@ -3,12 +3,16 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
+  ACCOUNT_TYPE_INFO,
   closePriceFor,
-  commissionFor,
+  commissionSides,
   dec,
   pnlUsd,
   requiredMargin,
-  spreadPoints,
+  spreadCostUsd,
+  spreadLabel,
+  spreadPrice,
+  unitOf,
   validatePendingPrice,
   validateStops,
   validateVolume,
@@ -19,7 +23,7 @@ import {
 import { api, convex, idempotencyKey } from '@/lib/convex';
 import { usd } from '@/lib/format';
 import { save } from '@/lib/storage';
-import { useApp, useQuote } from '@/lib/store';
+import { useAccountType, useApp, useQuote } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { colors, font, pnlColor, radius, space } from '@/theme';
 import { PriceField, VolumeStepper } from './fields';
@@ -54,6 +58,7 @@ export function OrderTicket({
 }) {
   const q = useQuote(spec.symbol);
   const account = useApp((s) => s.account);
+  const accountType = useAccountType();
   const accountId = useApp((s) => s.accountId);
 
   const [mode, setMode] = useState<'market' | 'pending'>('market');
@@ -98,15 +103,26 @@ export function OrderTicket({
     if (!entry || !account || !isNum(lots)) return null;
     try {
       const margin = requiredMargin({ spec, lots, price: entry, leverage: account.leverage, rates });
-      const commission = commissionFor(spec, lots);
-      const freeAfter = dec(account.freeMargin).minus(margin).minus(commission);
+      // Commission per lot on each side: the opening side now, the closing side when it closes.
+      const perSide = spec.pricing[accountType].commissionPerSide;
+      const commission = commissionSides(perSide, lots);
+      const commissionSide = dec(perSide).mul(lots);
+      const spreadCost = q ? spreadCostUsd({ spec, lots, quote: q, rates }) : null;
+      const freeAfter = dec(account.freeMargin).minus(margin).minus(commission.open);
       const at = (px: string) =>
-        isNum(px) ? pnlUsd({ spec, side, lots, openPrice: entry, closePrice: px, rates }).minus(commission) : null;
-      return { margin, commission, freeAfter, slPnl: slOn ? at(sl) : null, tpPnl: tpOn ? at(tp) : null };
+        isNum(px) ? pnlUsd({ spec, side, lots, openPrice: entry, closePrice: px, rates }).minus(commission.total) : null;
+      return { margin, commission, commissionSide, spreadCost, freeAfter, slPnl: slOn ? at(sl) : null, tpPnl: tpOn ? at(tp) : null };
     } catch {
       return null;
     }
-  }, [entry, account, lots, spec, side, sl, tp, slOn, tpOn]);
+  }, [entry, account, accountType, lots, spec, side, sl, tp, slOn, tpOn, q]);
+
+  /** "$0.07 ($0.035 + $0.035)": the round trip, then each side unrounded. */
+  const commissionText = !calc
+    ? '—'
+    : calc.commission.total.isZero()
+      ? 'None'
+      : `${usd(calc.commission.total.toFixed(2))} ($${calc.commissionSide.toFixed(Math.max(2, Math.min(3, calc.commissionSide.decimalPlaces())))} open + close)`;
 
   const problem = useMemo(() => {
     if (!q) return 'Waiting for a price…';
@@ -148,7 +164,7 @@ export function OrderTicket({
         symbol: spec.symbol,
         type: mode === 'market' ? side : pendingType,
         lots: dec(lots).toFixed(dec(spec.lotStep).decimalPlaces()),
-        ...(mode === 'pending' ? { price: dec(price).toFixed(spec.digits) } : {}),
+        ...(mode === 'pending' ? { price: dec(price).toFixed(spec.digits) } : market ? { expectedPrice: market } : {}),
         sl: slOn ? dec(sl).toFixed(spec.digits) : null,
         tp: tpOn ? dec(tp).toFixed(spec.digits) : null,
         idempotencyKey: key,
@@ -257,7 +273,8 @@ export function OrderTicket({
           </View>
           {q ? (
             <Txt v="small" style={{ textAlign: 'center', marginTop: 6, fontSize: 11 }}>
-              Spread {spreadPoints(q, spec)} pts
+              {ACCOUNT_TYPE_INFO[accountType].name} · Spread {spreadLabel(spreadPrice(q, spec), spec)}
+              {spec.type === 'forex' ? '' : ` per ${unitOf(spec)}`} · 1 lot = {Number(spec.contractSize).toLocaleString('en-US')} {unitOf(spec)}
             </Txt>
           ) : null}
 
@@ -323,7 +340,8 @@ export function OrderTicket({
 
           <View style={styles.summary}>
             <SummaryRow label="Required margin" value={calc ? usd(calc.margin.toFixed(2)) : '—'} />
-            <SummaryRow label="Commission" value={calc ? usd(calc.commission.toFixed(2)) : '—'} />
+            <SummaryRow label="Commission" value={commissionText} />
+            <SummaryRow label="Spread cost" value={calc?.spreadCost ? usd(calc.spreadCost.toFixed(2)) : '—'} />
             <SummaryRow
               label="Free margin after"
               value={calc ? usd(calc.freeAfter.toFixed(2)) : '—'}
@@ -366,7 +384,8 @@ export function OrderTicket({
             />
             <Divider style={{ marginVertical: 4 }} />
             <SummaryRow label="Required margin" value={calc ? usd(calc.margin.toFixed(2)) : '—'} />
-            <SummaryRow label="Commission" value={calc ? usd(calc.commission.toFixed(2)) : '—'} />
+            <SummaryRow label="Commission" value={commissionText} />
+            <SummaryRow label="Spread cost" value={calc?.spreadCost ? usd(calc.spreadCost.toFixed(2)) : '—'} />
           </View>
           {mode === 'market' ? (
             <Txt v="small" style={{ marginTop: space.md, lineHeight: 17 }}>

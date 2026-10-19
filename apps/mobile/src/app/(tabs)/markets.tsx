@@ -17,6 +17,7 @@ const FILTERS: Array<{ value: Filter; label: string; icon?: keyof typeof Ionicon
   { value: 'fav', label: 'Favorites', icon: 'star' },
   { value: 'forex', label: 'Forex' },
   { value: 'metal', label: 'Metals' },
+  { value: 'energy', label: 'Energy' },
   { value: 'crypto', label: 'Crypto' },
 ];
 

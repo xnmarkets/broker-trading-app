@@ -22,6 +22,7 @@ const CCY: Record<string, { glyph: string; bg: string }> = {
 const ASSET: Record<string, { glyph: string; grad: [string, string]; fg: string }> = {
   XAU: { glyph: 'Au', grad: ['#F9DB7A', '#C8961E'], fg: '#3A2A05' },
   XAG: { glyph: 'Ag', grad: ['#E9EEF4', '#98A3B2'], fg: '#1D232C' },
+  WTI: { glyph: 'Oil', grad: ['#4A4E57', '#1E2026'], fg: '#F2C14E' },
   BTC: { glyph: '₿', grad: ['#FFB14A', '#F2860B'], fg: '#fff' },
   ETH: { glyph: 'Ξ', grad: ['#8FA4FF', '#5268E0'], fg: '#fff' },
 };
@@ -31,7 +32,7 @@ function Coin({ code, size }: { code: string; size: number }) {
   if (asset) {
     return (
       <LinearGradient colors={asset.grad} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={[coinStyle(size)]}>
-        <Text style={{ fontFamily: font.bold, fontSize: size * 0.4, color: asset.fg }}>{asset.glyph}</Text>
+        <Text style={{ fontFamily: font.bold, fontSize: size * (asset.glyph.length > 2 ? 0.3 : 0.4), color: asset.fg }}>{asset.glyph}</Text>
       </LinearGradient>
     );
   }

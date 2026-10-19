@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { PendingOrder, Position, Trade } from "@protrade/shared";
 import type { Doc } from "../_generated/dataModel";
-import { closeReason, pendingType, side } from "../schema";
+import { accountType, closeReason, pendingType, side } from "../schema";
 
 // Client-facing shapes: ids are plain strings, Convex bookkeeping fields are dropped.
 
@@ -16,7 +16,10 @@ export const positionV = v.object({
   tp: v.union(v.string(), v.null()),
   margin: v.string(),
   commission: v.string(),
+  commissionPerSide: v.string(),
+  spreadCost: v.string(),
   swap: v.string(),
+  accountType,
   openedAt: v.number(),
 });
 
@@ -44,8 +47,10 @@ export const tradeV = v.object({
   sl: v.union(v.string(), v.null()),
   tp: v.union(v.string(), v.null()),
   commission: v.string(),
+  spreadCost: v.string(),
   swap: v.string(),
   profit: v.string(),
+  accountType,
   openedAt: v.number(),
   closedAt: v.number(),
   reason: closeReason,
@@ -64,7 +69,10 @@ export const toPosition = (p: Doc<"positions">): Position => ({
   tp: p.tp,
   margin: p.margin,
   commission: p.commission,
+  commissionPerSide: p.commissionPerSide ?? "0.00",
+  spreadCost: p.spreadCost ?? "0.00",
   swap: p.swap,
+  accountType: p.accountType ?? "standard",
   openedAt: p.openedAt,
 });
 
@@ -92,8 +100,10 @@ export const toTrade = (t: Doc<"trades">): Trade => ({
   sl: t.sl,
   tp: t.tp,
   commission: t.commission,
+  spreadCost: t.spreadCost ?? "0.00",
   swap: t.swap,
   profit: t.profit,
+  accountType: t.accountType ?? "standard",
   openedAt: t.openedAt,
   closedAt: t.closedAt,
   reason: t.reason,

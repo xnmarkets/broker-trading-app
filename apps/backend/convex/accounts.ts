@@ -17,7 +17,7 @@ import { getAppConfig } from "./lib/appConfig";
 import { maskPhone, searchTextOf } from "./lib/ids";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
-import { ledgerType, notificationKind } from "./schema";
+import { accountType, ledgerType, notificationKind } from "./schema";
 
 // Every account belongs to a signed-in user (Clerk phone login). Account functions take the
 // account id and check ownership; someone else's account looks the same as a missing one.
@@ -68,6 +68,8 @@ export const get = query({
       id: v.string(),
       number: v.string(),
       status: v.union(v.literal("ACTIVE"), v.literal("BLOCKED")),
+      /** Null until the user picks one (priced as Standard meanwhile). */
+      accountType: v.union(accountType, v.null()),
       leverage: v.number(),
       leverageOptions: v.array(v.number()),
       balance: v.string(),
@@ -87,6 +89,7 @@ export const get = query({
       id: acc._id,
       number: acc.number,
       status: acc.status,
+      accountType: acc.accountType ?? null,
       leverage: acc.leverage,
       leverageOptions: (await getAppConfig(ctx)).leverageOptions,
       balance: acc.balance,
@@ -96,6 +99,25 @@ export const get = query({
       positions: positions.map(toPosition),
       orders: orders.map(toOrder),
     };
+  },
+});
+
+/**
+ * Picks the account type (Standard, Zero Spread, Raw Spread). Positions and pending orders are
+ * priced on the type they opened under, so switching needs none open.
+ */
+export const setAccountType = mutation({
+  args: { accountId: v.string(), type: accountType },
+  returns: okV,
+  handler: async (ctx, { accountId, type }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return notMine();
+    if (acc.status !== "ACTIVE") return reject("ACCOUNT_BLOCKED");
+    if (acc.accountType === type) return { ok: true as const };
+    const busy = (await positionsOf(ctx, acc._id)).length > 0 || (await ordersOf(ctx, acc._id)).length > 0;
+    if (busy) return reject("INVALID_REQUEST", "close your open positions and pending orders before switching account type");
+    await ctx.db.patch(acc._id, { accountType: type });
+    return { ok: true as const };
   },
 });
 

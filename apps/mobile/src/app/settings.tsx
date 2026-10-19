@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ACCOUNT_TYPE_INFO } from '@protrade/shared';
 import { goBack } from '@/lib/nav';
 import { LWC_VERSION } from '@/chart/lwc.generated';
 import { LeveragePicker } from '@/components/LeveragePicker';
@@ -117,6 +118,7 @@ export default function Settings() {
         </Section>
 
         <Section title="Account">
+          <Item label="Account type" value={ACCOUNT_TYPE_INFO[account?.accountType ?? 'standard'].name} onPress={() => router.push('/account-type')} />
           <Item label="Account number" value={account ? `#${account.number}` : '—'} />
           <Item label="Currency" value="USD" />
           <Item label="Margin call / stop out" value={account ? `${account.marginCallLevel}% / ${account.stopOutLevel}%` : '—'} />

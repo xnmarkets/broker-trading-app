@@ -178,7 +178,7 @@ pnpm typecheck
 
 ## What's in v1
 
-- **Markets**: 13 symbols (9 FX pairs, gold, silver, BTC, ETH) with live bid/ask, spread, day change,
+- **Markets**: 14 symbols (9 FX pairs, gold, silver, WTI oil, BTC, ETH) with live bid/ask, spread, day change,
   search, filters and favorites.
 - **Charts**: TradingView Lightweight Charts in a WebView. 1M to 1D timeframes, live forming candle,
   bid/ask lines, position entry / SL / TP lines and markers, SMA / EMA / Bollinger / RSI, and
@@ -212,4 +212,44 @@ for the Pro pass and for buying virtual demo funds.
   the current price when the feed next starts, not against prices in between.
 - Money and prices are decimal strings handled with `decimal.js`, never JS floats. Every balance
   change is a ledger row written in the same transaction as the change.
+
+### Account types, pricing and the execution log
+
+- **Account types.** Each user picks one on "Choose account type" (shown once for a new account,
+  then from Settings or the account chip on Home). Switching needs no open positions or orders;
+  positions and orders keep the type they opened under.
+
+  | Type | Spread | Commission (per lot, per side) | Suitable for |
+  |---|---|---|---|
+  | Standard | market + 1.0 pip on FX (gold +$0.30) | none | beginners |
+  | Zero Spread | market spread, from 0.0 pips | $3.50 FX · $5.00 gold · $3.00 oil | scalping / low cost |
+  | Raw Spread | market spread, from 0.0 pips | $2.50 FX · $3.50 gold · $2.00 oil | advanced traders |
+
+  Defaults live in `packages/shared/src/symbols.ts`; admins override them per symbol.
+- **Quotes.** The feed prices every tick once per account type (`clientQuote` in
+  `packages/shared/src/math.ts`): floating = market spread + the type's spread, fixed = the
+  type's spread around the market mid; then held between the symbol's min and max spread, and
+  widened to at least the news spread while news mode is on and the rollover spread 23:55–00:05
+  server time. The board stores Standard as `bid/ask` and the others under `tiers`.
+- **Server time** is New York + 7 h (GMT+2 in winter, GMT+3 in summer), so the daily rollover is
+  00:00. Trading hours (e.g. gold 00:05–23:59) are in server time; outside them orders are refused
+  as "Market closed".
+- **Commission** is charged per lot on opening and again on closing, at the rate the position
+  opened with. The open side is rounded to cents and the close side takes the rest of the rounded
+  round trip: 0.01 lot at $3.50 = $0.04 + $0.03 = $0.07; 1.00 lot = $7.00.
+- **Spread** is shown in pips for forex and as a price for everything else ("$0.30" per oz on
+  gold). Spread cost = spread × contract size × lots (XAUUSD: 100 oz per lot), recorded at opening;
+  it's inside the entry/exit prices, so it isn't subtracted again. Trade history shows gross P/L,
+  commission (open + close), swap and net P/L separately.
+- **Admin (Markets & risk → Symbols):** per symbol: spread type, min / max / news / rollover
+  spread, spread and commission per account type, min / max lot, max leverage, trading hours,
+  pause. "News" turns news mode on for 15 min – 4 h.
+- **Execution log (Markets & risk → Executions):** every fill and every rejected order, with the
+  account type, market Bid/Ask, markup, client Bid/Ask, requested price (what the user saw, the
+  pending price, or the SL / TP level), executed price, slippage (positive = worse for the user)
+  and commission.
+- **Bid/Ask:** buys open at the client Ask and close at the client Bid; sells the other way round.
+  SL / TP and P/L use the closing side of the position's own account type.
+- **Not built:** swap (overnight financing) is shown but never charged. USOIL uses AllTick code
+  `USOIL`; check it against your plan's product list.
 - Demo accounts have no login. The account id stored on the device is the only credential.

@@ -31,6 +31,7 @@ export function ActionDialog({
   disabled,
   onConfirm,
   successMessage,
+  wide,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -49,6 +50,8 @@ export function ActionDialog({
   disabled?: boolean;
   onConfirm: (reason: string) => Promise<unknown>;
   successMessage?: string | ((result: unknown) => string);
+  /** For long forms: a wider dialog that scrolls. */
+  wide?: boolean;
 }) {
   const [reason, setReason] = useState("");
   const [typed, setTyped] = useState("");
@@ -84,7 +87,7 @@ export function ActionDialog({
         onOpenChange(o);
       }}
     >
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className={wide ? "max-h-[90vh] overflow-y-auto sm:max-w-3xl" : "sm:max-w-lg"}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}

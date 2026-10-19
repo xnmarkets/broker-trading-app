@@ -3,9 +3,13 @@ import * as Haptics from 'expo-haptics';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
+  ACCOUNT_TYPE_INFO,
   closePriceFor,
   dec,
+  inQuoteCcy,
   pendingSide,
+  pipValueUsd,
+  priceToPips,
   pnlUsd,
   validatePendingPrice,
   validateStops,
@@ -128,12 +132,15 @@ export const OrderCard = memo(function OrderCard({ o, onPress }: { o: PendingOrd
   );
 });
 
-export const TradeRow = memo(function TradeRow({ t }: { t: Trade }) {
+/** Net P/L of a closed trade: gross price-move P/L − commission (both sides) + swap. */
+export const tradeNet = (t: Pick<Trade, 'profit' | 'commission' | 'swap'>) => dec(t.profit).minus(t.commission).plus(t.swap);
+
+export const TradeRow = memo(function TradeRow({ t, onPress }: { t: Trade; onPress?: () => void }) {
   const spec = useSpec(t.symbol);
   if (!spec) return null;
-  const net = dec(t.profit).minus(t.commission).toFixed(2);
+  const net = tradeNet(t).toFixed(2);
   return (
-    <View style={styles.tradeRow}>
+    <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.tradeRow, pressed && { opacity: 0.7 }]}>
       <SymbolIcon spec={spec} size={30} />
       <View style={{ flex: 1, marginLeft: space.md }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -153,9 +160,61 @@ export const TradeRow = memo(function TradeRow({ t }: { t: Trade }) {
           {dateTime(t.closedAt)}
         </Txt>
       </View>
-    </View>
+    </Pressable>
   );
 });
+
+/** How a closed trade's P/L adds up: price move, gross, commission (open + close), swap, net. */
+export function TradeDetailSheet({ trade, onClose }: { trade: Trade | null; onClose: () => void }) {
+  // Keep showing the last trade while the sheet animates closed.
+  const [last, setLast] = useState<Trade | null>(trade);
+  if (trade && trade !== last) setLast(trade);
+  const t = trade ?? last;
+  const spec = useSpec(t?.symbol);
+  if (!t || !spec) return null;
+  const move = dec(t.closePrice).minus(t.openPrice).mul(t.side === 'buy' ? 1 : -1);
+  let pipValue: string | null = null;
+  try {
+    pipValue = pipValueUsd(spec, t.lots, rates).toFixed(2);
+  } catch {
+    pipValue = null;
+  }
+  const net = tradeNet(t);
+  return (
+    <Sheet visible={trade !== null} onClose={onClose} title={`${t.side === 'buy' ? 'Buy' : 'Sell'} ${t.symbol}`} subtitle={`#${t.positionTicket} · ${ACCOUNT_TYPE_INFO[t.accountType].name} account`}>
+      <View style={styles.detailBox}>
+        <SummaryRow label="Lot size" value={lotsLabel(t.lots)} />
+        <SummaryRow label="Entry price" value={t.openPrice} />
+        <SummaryRow label="Exit price" value={t.closePrice} />
+        {spec.type === 'forex' ? (
+          <>
+            <SummaryRow label="Profit in pips" value={`${priceToPips(move, spec)} pips`} color={pnlColor(move.toString())} />
+            <SummaryRow label={`Pip value (${lotsLabel(t.lots)})`} value={pipValue ? usd(pipValue) : '—'} />
+          </>
+        ) : (
+          <SummaryRow label="Price move" value={`${move.gte(0) ? '+' : '−'}${inQuoteCcy(move.abs().toFixed(spec.digits), spec)}`} color={pnlColor(move.toString())} />
+        )}
+        <SummaryRow label="Closed by" value={REASON[t.reason]} />
+      </View>
+      <View style={[styles.detailBox, { marginTop: space.md }]}>
+        <SummaryRow label="Gross profit" value={usd(t.profit, { sign: true })} color={pnlColor(t.profit)} />
+        <SummaryRow label="Commission (open + close)" value={dec(t.commission).isZero() ? '$0.00' : usd(dec(t.commission).neg().toFixed(2), { sign: true })} />
+        <SummaryRow label="Swap" value={usd(t.swap, { sign: true })} />
+        <View style={styles.detailDivider} />
+        <SummaryRow label="Net profit" value={usd(net.toFixed(2), { sign: true })} color={pnlColor(net.toString())} />
+      </View>
+      <View style={[styles.detailBox, { marginTop: space.md }]}>
+        <SummaryRow label="Spread cost at open" value={usd(t.spreadCost)} />
+        <SummaryRow label="Opened" value={dateTime(t.openedAt)} />
+        <SummaryRow label="Closed" value={dateTime(t.closedAt)} />
+      </View>
+      <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
+        The spread is already inside the entry and exit prices, so it is not subtracted again. Gold, oil and crypto P/L comes from the price move × contract size
+        × lots rather than pips.
+      </Txt>
+    </Sheet>
+  );
+}
 
 // ---------------- Manage position ----------------
 
@@ -482,6 +541,8 @@ const styles = StyleSheet.create({
     paddingLeft: 44,
   },
   tradeRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: space.lg },
+  detailBox: { padding: space.md, borderRadius: radius.lg, backgroundColor: colors.surface2, gap: 2 },
+  detailDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginVertical: 6 },
   pnlHero: { alignItems: 'center', paddingVertical: space.lg },
   summary: { padding: space.md, borderRadius: radius.md, backgroundColor: colors.surface2, gap: 2 },
   note: {

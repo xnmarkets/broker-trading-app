@@ -1,4 +1,5 @@
 import type { PendingType, Side } from './math';
+import type { AccountType } from './symbols';
 
 /**
  * live       – streaming, fresh ticks: tradable
@@ -62,8 +63,14 @@ export interface Position {
   sl: string | null;
   tp: string | null;
   margin: string;
+  /** Commission charged on opening (USD). The closing side is charged when it closes. */
   commission: string;
+  /** Commission rate the position opened with, USD per lot per side. */
+  commissionPerSide: string;
+  /** What the spread cost at opening: (Ask − Bid) × contract size × lots, in USD. */
+  spreadCost: string;
   swap: string;
+  accountType: AccountType;
   openedAt: number;
 }
 
@@ -100,9 +107,13 @@ export interface Trade {
   closePrice: string;
   sl: string | null;
   tp: string | null;
+  /** Total commission, opening and closing sides (USD). */
   commission: string;
+  spreadCost: string;
   swap: string;
+  /** Gross P/L from the price move (USD). Net = profit − commission + swap. */
   profit: string;
+  accountType: AccountType;
   openedAt: number;
   closedAt: number;
   reason: CloseReason;
@@ -124,6 +135,8 @@ export interface LedgerEntry {
 export interface AccountSnapshot {
   id: string;
   number: string;
+  /** Null until the user picks one; priced as Standard meanwhile. */
+  accountType: AccountType | null;
   currency: 'USD';
   leverage: number;
   balance: string;
@@ -180,6 +193,8 @@ export interface PlaceOrderRequest {
   sl?: string | null;
   tp?: string | null;
   expiresAt?: number | null;
+  /** Market orders: the price the user saw (Ask to buy, Bid to sell), for the slippage record. */
+  expectedPrice?: string;
   idempotencyKey: string;
 }
 
