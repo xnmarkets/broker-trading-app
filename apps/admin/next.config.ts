@@ -5,6 +5,9 @@ import type { NextConfig } from "next";
 // server work beyond the Clerk proxy. The app imports Convex's generated API and the shared
 // trading code straight from the workspace.
 const nextConfig: NextConfig = {
+  experimental: {
+    agentUpgrade: "security",
+  },
   transpilePackages: ["@protrade/shared", "@protrade/backend"],
   images: { unoptimized: true },
   turbopack: {
