@@ -35,6 +35,7 @@ export type RejectCode =
   | 'NOT_STREAMING'
   | 'ACCOUNT_BLOCKED'
   | 'TRADING_PAUSED'
+  | 'KYC_REQUIRED'
   | 'NOT_FOUND';
 
 export const REJECT_MESSAGES: Record<RejectCode, string> = {
@@ -49,6 +50,7 @@ export const REJECT_MESSAGES: Record<RejectCode, string> = {
   NOT_STREAMING: 'Live prices are not streaming for this symbol',
   ACCOUNT_BLOCKED: 'Account is blocked',
   TRADING_PAUSED: 'Trading is paused for this symbol. You can still close open positions',
+  KYC_REQUIRED: 'Verify your identity (KYC) to trade',
   NOT_FOUND: 'Not found',
 };
 
@@ -170,7 +172,9 @@ export type NotificationKind =
   | 'pro_granted'
   | 'admin_message'
   | 'announcement'
-  | 'support_reply';
+  | 'support_reply'
+  | 'kyc_approved'
+  | 'kyc_rejected';
 
 export interface AppNotification {
   id: string;

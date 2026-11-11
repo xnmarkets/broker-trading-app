@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { ACCOUNT_TYPES, ACCOUNT_TYPE_INFO } from "@protrade/shared";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
@@ -20,7 +22,7 @@ import {
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ProBadge, StatusBadge } from "@/components/common/badges";
+import { KycBadge, ProBadge, StatusBadge } from "@/components/common/badges";
 import { CopyId } from "@/components/common/copy-id";
 import { ExternalLink } from "@/components/common/external";
 import { VirtualTag, VirtualUsd } from "@/components/common/money";
@@ -100,6 +102,13 @@ export default function UserDetailPage() {
             <h1 className="num text-2xl font-semibold tracking-tight">#{r.number}</h1>
             {r.erased ? <Badge variant="muted">Erased</Badge> : <StatusBadge status={r.status} />}
             <ProBadge state={r.proState} until={r.proUntil} />
+            {user.kyc.submissionId && can("kyc.review") ? (
+              <Link href={`/kyc/${user.kyc.submissionId}`} title="Open the KYC submission">
+                <KycBadge status={user.kyc.status} />
+              </Link>
+            ) : (
+              <KycBadge status={user.kyc.status} />
+            )}
             {r.seeded && <Badge variant="outline" className="text-muted-foreground">demo data</Badge>}
           </div>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">

@@ -10,6 +10,8 @@ export const rateLimiter = new RateLimiter(components.rateLimiter, {
   revealPhone: { kind: "token bucket", rate: 120, period: HOUR, capacity: 20 },
   ticketCreate: { kind: "token bucket", rate: 5, period: HOUR, capacity: 3 },
   ticketMessage: { kind: "token bucket", rate: 30, period: HOUR, capacity: 10 },
+  kycUpload: { kind: "token bucket", rate: 30, period: HOUR, capacity: 12 },
+  kycSubmit: { kind: "token bucket", rate: 5, period: HOUR, capacity: 3 },
   invite: { kind: "token bucket", rate: 20, period: HOUR, capacity: 5 },
   erase: { kind: "fixed window", rate: 10, period: HOUR },
   outage: { kind: "fixed window", rate: 5, period: 10 * MINUTE },

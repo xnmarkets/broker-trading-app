@@ -5,7 +5,7 @@ import { demoConfig } from "./config";
 // App-wide settings the admin edits (Content → App settings). One document; until an admin saves
 // it, the defaults below apply (seeded from the old env-based demo config).
 
-export type AppConfig = Omit<Doc<"appConfig">, "_id" | "_creationTime">;
+export type AppConfig = Omit<Doc<"appConfig">, "_id" | "_creationTime" | "kycRequired"> & { kycRequired: boolean };
 
 export function defaultAppConfig(): AppConfig {
   const demo = demoConfig();
@@ -21,6 +21,7 @@ export function defaultAppConfig(): AppConfig {
     supportEmail: "",
     supportPhone: "",
     supportWhatsApp: "",
+    kycRequired: true,
   };
 }
 
@@ -28,7 +29,7 @@ export async function getAppConfig(ctx: QueryCtx): Promise<AppConfig> {
   const doc = await ctx.db.query("appConfig").first();
   if (!doc) return defaultAppConfig();
   const { _id, _creationTime, ...cfg } = doc;
-  return cfg;
+  return { ...cfg, kycRequired: cfg.kycRequired ?? true };
 }
 
 export async function ensureAppConfig(ctx: MutationCtx): Promise<Doc<"appConfig">> {

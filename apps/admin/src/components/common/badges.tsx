@@ -44,3 +44,15 @@ export function TagList({ tags }: { tags: string[] }) {
     </span>
   );
 }
+
+const KYC: Record<string, ["success" | "warning" | "danger" | "muted" | "outline", string]> = {
+  none: ["outline", "KYC not started"],
+  pending: ["warning", "KYC pending"],
+  approved: ["success", "KYC verified"],
+  rejected: ["danger", "KYC rejected"],
+};
+
+export function KycBadge({ status, short }: { status: string; short?: boolean }) {
+  const [variant, label] = KYC[status] ?? ["outline", status];
+  return <Badge variant={variant} className={variant === "outline" ? "text-muted-foreground" : undefined}>{short ? label.replace(/^KYC /, "").replace(/^./, (c) => c.toUpperCase()) : label}</Badge>;
+}

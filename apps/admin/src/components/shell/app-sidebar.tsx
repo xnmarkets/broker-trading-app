@@ -28,6 +28,7 @@ export function AppSidebar() {
   const me = useMe();
   const active = navFor(pathname);
   const counts = useQuery(api.admin.support.counts, me.can("support.inbox") ? {} : "skip");
+  const kyc = useQuery(api.admin.kyc.counts, me.can("kyc.review") ? {} : "skip");
   return (
     <Sidebar collapsible="icon" variant="sidebar">
       <SidebarHeader>
@@ -63,6 +64,7 @@ export function AppSidebar() {
                       </Link>
                     </SidebarMenuButton>
                     {item.href === "/support" && counts && counts.open > 0 ? <SidebarMenuBadge className="num">{counts.open}</SidebarMenuBadge> : null}
+                    {item.href === "/kyc" && kyc && kyc.pending > 0 ? <SidebarMenuBadge className="num">{kyc.pending}</SidebarMenuBadge> : null}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>

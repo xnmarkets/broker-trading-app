@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +10,7 @@ import { ConnectionBanner, LogoMark, SymbolRow } from '@/components/chrome';
 import { ManagePositionSheet, PositionCard } from '@/components/positions';
 import { EmptyState, IconButton, SectionHeader, Txt } from '@/components/ui';
 import { usd } from '@/lib/format';
+import { useKyc } from '@/lib/kyc';
 import { usePro } from '@/lib/pro';
 import { useApp } from '@/lib/store';
 import { colors, font, pnlColor, radius, space } from '@/theme';
@@ -17,6 +18,8 @@ import { colors, font, pnlColor, radius, space } from '@/theme';
 const NO_POSITIONS: LivePosition[] = [];
 /** Ask once per app session; the user can still change it later from Settings. */
 let askedForType = false;
+/** The KYC prompt after sign-in, also once per app session (it can be skipped). */
+let askedForKyc = false;
 
 function AccountHero() {
   const a = useApp((s) => s.account);
@@ -95,6 +98,31 @@ function HeroStat({ label, value, color, align = 'left' }: { label: string; valu
   );
 }
 
+/** Until KYC is approved: why deposits and trading are locked, and the way to fix it. */
+function KycCard() {
+  const kyc = useKyc();
+  if (!kyc?.blocked) return null;
+  const pending = kyc.status === 'pending';
+  const rejected = kyc.status === 'rejected';
+  const tone = pending ? colors.warn : rejected ? colors.down : colors.accent;
+  return (
+    <Pressable onPress={() => router.push('/kyc')} style={({ pressed }) => [styles.proCard, { borderColor: tone }, pressed && { opacity: 0.8 }]}>
+      <View style={[styles.proIcon, { backgroundColor: `${tone}26` }]}>
+        <Ionicons name={pending ? 'hourglass-outline' : rejected ? 'alert-circle-outline' : 'shield-checkmark-outline'} size={18} color={tone} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Txt style={{ fontFamily: font.semibold, fontSize: 14.5, color: colors.text }}>
+          {pending ? 'Verification under review' : rejected ? 'Verification not approved' : 'Verify your identity'}
+        </Txt>
+        <Txt v="small" style={{ marginTop: 2, fontSize: 12 }}>
+          {pending ? 'Deposits and trading unlock once approved' : rejected ? 'Tap to see why and resubmit' : 'Required to deposit and trade · takes 3 minutes'}
+        </Txt>
+      </View>
+      <Ionicons name="chevron-forward" size={17} color={colors.textMute} />
+    </Pressable>
+  );
+}
+
 /** Home entry to Pro: a pitch before purchase, a shortcut to the analytics after. */
 function ProCard() {
   const pro = usePro();
@@ -138,14 +166,23 @@ export default function Home() {
   const status = useApp((s) => s.status);
   const [managing, setManaging] = useState<string | null>(null);
   const account = useApp((s) => s.account);
+  const kyc = useKyc();
+  const focused = useIsFocused();
 
-  // A new account picks its type once, before its first trade.
+  // After sign-in: a new account picks its type once, before its first trade; then, if KYC isn't
+  // done, the KYC screen (skippable). Only while Home is on top, so one prompt never covers another.
   useEffect(() => {
-    if (!account || account.accountType !== null || askedForType) return;
-    if (account.positions.length || account.orders.length) return;
-    askedForType = true;
-    router.push({ pathname: '/account-type', params: { first: '1' } });
-  }, [account]);
+    if (!account || !focused) return;
+    if (account.accountType === null) {
+      if (askedForType || account.positions.length || account.orders.length) return;
+      askedForType = true;
+      router.push({ pathname: '/account-type', params: { first: '1' } });
+      return;
+    }
+    if (!kyc?.blocked || kyc.status === 'pending' || askedForKyc) return;
+    askedForKyc = true;
+    router.push({ pathname: '/kyc', params: { first: '1' } });
+  }, [account, focused, kyc]);
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
@@ -169,6 +206,7 @@ export default function Home() {
           <QuickAction icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
         </View>
 
+        <KycCard />
         <ProCard />
 
         {positions.length ? (

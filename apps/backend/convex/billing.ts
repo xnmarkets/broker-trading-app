@@ -13,6 +13,7 @@ import {
   type RzpPayment,
 } from "./lib/billing";
 import { patchAccount, recordPaidPayment } from "./lib/aggregates";
+import { needsKyc } from "./lib/kyc";
 import { getAppConfig } from "./lib/appConfig";
 import { ownedAccount, viewerId } from "./lib/auth";
 import { accountById, ledger, notify } from "./lib/engine";
@@ -470,6 +471,7 @@ export const depositGuard = internalQuery({
     if (!acc || acc.owner !== owner) return null;
     const no = (message: string) => ({ ok: false as const, message });
     if (acc.status !== "ACTIVE") return no("Your account is blocked. Contact support.");
+    if (await needsKyc(ctx, acc)) return no("Verify your identity (KYC) before you deposit.");
     if (!/^\d{1,9}$/.test(amount)) return no("Enter a whole-dollar amount.");
     const usd = Number(amount);
     if (usd < DEPOSIT_MIN_USD || usd > DEPOSIT_MAX_USD) {

@@ -14,3 +14,10 @@ export function setupTest(modules: Record<string, () => Promise<any>>): ConvexTe
   return t;
 }
 
+
+/** Marks an account KYC-approved, so trading and deposit tests aren't stopped by the KYC gate. */
+export async function approveKyc(t: { run: ConvexTestInstance<typeof schema>["run"] }, accountId: string) {
+  await t.run(async (ctx) => {
+    await ctx.db.patch(ctx.db.normalizeId("accounts", accountId)!, { kycStatus: "approved" });
+  });
+}

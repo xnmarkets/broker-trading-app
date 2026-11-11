@@ -10,6 +10,7 @@ import {
   reject,
 } from "./lib/engine";
 import { ownedAccount } from "./lib/auth";
+import { needsKyc } from "./lib/kyc";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, tradeV } from "./lib/shape";
 import { pendingType, side } from "./schema";
@@ -41,7 +42,10 @@ export const placeOrder = mutation({
     rejectV,
   ),
   handler: async (ctx, { accountId, ...req }) => {
-    if (!(await ownedAccount(ctx, accountId))) return notMine();
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return notMine();
+    // Only opening is gated: closing, SL/TP edits and cancels always work.
+    if (await needsKyc(ctx, acc)) return reject("KYC_REQUIRED");
     if (req.idempotencyKey.length < 8 || req.lots.length > 12) {
       return { ok: false as const, code: "INVALID_REQUEST", message: "Invalid request" };
     }

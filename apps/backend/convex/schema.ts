@@ -50,6 +50,8 @@ export const notificationKind = v.union(
   v.literal("admin_message"),
   v.literal("announcement"),
   v.literal("support_reply"),
+  v.literal("kyc_approved"),
+  v.literal("kyc_rejected"),
 );
 /** XN Markets Pro passes sold through Razorpay. They unlock app features only, never virtual funds. */
 export const paymentStatus = v.union(
@@ -137,6 +139,7 @@ export const activityKind = v.union(
   v.literal("unblock"),
   v.literal("ticket"),
   v.literal("pro_grant"),
+  v.literal("kyc_submitted"),
 );
 export const exportKind = v.union(
   v.literal("users"),
@@ -148,6 +151,32 @@ export const exportKind = v.union(
   v.literal("revenue_monthly"),
   v.literal("audit"),
 );
+/** Unset on an account = "none" (never submitted). */
+export const kycStatus = v.union(v.literal("none"), v.literal("pending"), v.literal("approved"), v.literal("rejected"));
+export const kycReviewStatus = v.union(v.literal("pending"), v.literal("approved"), v.literal("rejected"));
+export const kycIdType = v.union(v.literal("aadhaar"), v.literal("passport"), v.literal("pan"), v.literal("driving_licence"));
+/** What the user filled in. Option fields hold codes from @protrade/shared's KYC lists. */
+export const kycDetailsFields = {
+  fullName: v.string(),
+  /** YYYY-MM-DD. */
+  dateOfBirth: v.string(),
+  gender: v.string(),
+  nationality: v.string(),
+  country: v.string(),
+  email: v.string(),
+  phone: v.string(),
+  address: v.string(),
+  city: v.string(),
+  state: v.string(),
+  postalCode: v.string(),
+  employmentStatus: v.string(),
+  occupation: v.string(),
+  sourceOfFunds: v.string(),
+  annualIncome: v.string(),
+  idType: kycIdType,
+  addressDocType: v.string(),
+};
+
 export const timeframe = v.union(
   v.literal("1m"),
   v.literal("5m"),
@@ -227,6 +256,8 @@ export default defineSchema({
     seeded: v.optional(v.boolean()),
     /** Account number, phone digits and Clerk id, for admin search. */
     search: v.optional(v.string()),
+    /** Identity verification. Unset = never submitted. Trading and deposits need "approved". */
+    kycStatus: v.optional(kycStatus),
   })
     .index("by_number", ["number"])
     .index("by_owner", ["owner"])
@@ -583,6 +614,8 @@ export default defineSchema({
     supportEmail: v.string(),
     supportPhone: v.string(),
     supportWhatsApp: v.string(),
+    /** Trading and deposits need approved KYC. Unset = on. */
+    kycRequired: v.optional(v.boolean()),
   }),
 
   legalDocs: defineTable({
@@ -768,6 +801,28 @@ export default defineSchema({
     /** Event time (ms) when it differs from _creationTime (seeded demo history). */
     at: v.optional(v.number()),
   }).index("by_account", ["accountId"]),
+
+  /**
+   * One row per KYC submission; a resubmission after a rejection is a new row, so the history stays.
+   * The documents live in Convex file storage and are only ever served to admins with kyc.review.
+   */
+  kycSubmissions: defineTable({
+    accountId: v.id("accounts"),
+    status: kycReviewStatus,
+    ...kycDetailsFields,
+    idFront: v.id("_storage"),
+    /** Null for ID types with one side (PAN). */
+    idBack: v.union(v.id("_storage"), v.null()),
+    addressDoc: v.id("_storage"),
+    submittedAt: v.number(),
+    reviewedAt: v.union(v.number(), v.null()),
+    reviewedBy: v.union(v.id("admins"), v.null()),
+    /** Shown to the user when rejected. */
+    rejectReason: v.union(v.string(), v.null()),
+  })
+    .index("by_account", ["accountId"])
+    .index("by_status_submitted", ["status", "submittedAt"])
+    .index("by_submitted", ["submittedAt"]),
 
   /** CSV exports written to file storage. */
   exports: defineTable({

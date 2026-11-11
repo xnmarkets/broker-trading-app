@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "convex/react";
-import { Construction, Crown, LifeBuoy, Loader2, Smartphone, Wallet } from "lucide-react";
+import { Construction, Crown, IdCard, LifeBuoy, Loader2, Smartphone, Wallet } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
@@ -39,6 +39,7 @@ const schema = z
     leverageOptions: z.string().regex(/^\s*\d+(\s*,\s*\d+)*\s*$/, "Comma-separated whole numbers, e.g. 50, 100, 200"),
     proEnabled: z.boolean(),
     couponsEnabled: z.boolean(),
+    kycRequired: z.boolean(),
     supportEmail: z.union([z.literal(""), z.email("Doesn't look like an email")]),
     supportPhone: phone,
     supportWhatsApp: phone,
@@ -61,6 +62,7 @@ const toForm = (c: Config): FormValues => ({
   leverageOptions: c.leverageOptions.join(", "),
   proEnabled: c.proEnabled,
   couponsEnabled: c.couponsEnabled,
+  kycRequired: c.kycRequired,
   supportEmail: c.supportEmail,
   supportPhone: c.supportPhone,
   supportWhatsApp: c.supportWhatsApp,
@@ -75,6 +77,7 @@ const fromForm = (v: FormValues): Config => ({
   leverageOptions: v.leverageOptions.split(",").map((x) => Number(x.trim())),
   proEnabled: v.proEnabled,
   couponsEnabled: v.couponsEnabled,
+  kycRequired: v.kycRequired,
   supportEmail: v.supportEmail.trim(),
   supportPhone: v.supportPhone.trim(),
   supportWhatsApp: v.supportWhatsApp.trim(),
@@ -92,6 +95,7 @@ function changes(a: Config, b: Config): string[] {
   if (a.leverageOptions.join() !== [...new Set(b.leverageOptions)].sort((x, y) => x - y).join()) out.push(`Leverage options: ${b.leverageOptions.map((x) => `1:${x}`).join(", ")}.`);
   if (a.proEnabled !== b.proEnabled) out.push(b.proEnabled ? "Pro can be bought in the app again." : "Pro is hidden: nobody can buy it. Existing passes keep working.");
   if (a.couponsEnabled !== b.couponsEnabled) out.push(b.couponsEnabled ? "Coupon entry shows on the Pro screen." : "Coupon entry is hidden on the Pro screen.");
+  if (a.kycRequired !== b.kycRequired) out.push(b.kycRequired ? "KYC is required again: users without approved KYC can't deposit or open trades." : "KYC is optional: everyone can deposit and trade without verification.");
   if (a.supportEmail !== b.supportEmail || a.supportPhone !== b.supportPhone || a.supportWhatsApp !== b.supportWhatsApp) out.push("Support contacts shown in the app change.");
   return out;
 }
@@ -258,6 +262,24 @@ function SettingsForm({ cfg }: { cfg: Config }) {
                 <div>
                   <FormLabel>Coupon entry</FormLabel>
                   <FormDescription>Shows a “Have a coupon?” field on the Pro screen.</FormDescription>
+                </div>
+                <FormControl>
+                  <Switch checked={field.value} onCheckedChange={field.onChange} disabled={field.disabled} />
+                </FormControl>
+              </FormItem>
+            )}
+          />
+        </Section>
+
+        <Section icon={IdCard} title="Identity verification (KYC)" description="Users submit ID and address documents from the app; you review them under Users → KYC verification.">
+          <FormField
+            control={form.control}
+            name="kycRequired"
+            render={({ field }) => (
+              <FormItem className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+                <div>
+                  <FormLabel>Require approved KYC to deposit and trade</FormLabel>
+                  <FormDescription>Off lets everyone deposit and open trades without verification. Closing positions and withdrawing are never blocked.</FormDescription>
                 </div>
                 <FormControl>
                   <Switch checked={field.value} onCheckedChange={field.onChange} disabled={field.disabled} />

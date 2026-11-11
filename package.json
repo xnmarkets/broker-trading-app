@@ -9,6 +9,7 @@
     "admin": "pnpm --filter @protrade/admin dev",
     "deploy:backend": "pnpm --filter @protrade/backend deploy",
     "test": "pnpm -r --if-present test",
-    "typecheck": "pnpm -r --if-present typecheck"
+    "typecheck": "pnpm -r --if-present typecheck",
+    "release": "cd apps/mobile && pnpm run release"
   }
 }

@@ -37,7 +37,15 @@
         }
       ],
       "@clerk/expo",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "XN Markets uses the camera to photograph your ID and address documents for identity verification.",
+          "photosPermission": "XN Markets needs your photos to upload your ID and address documents for identity verification.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

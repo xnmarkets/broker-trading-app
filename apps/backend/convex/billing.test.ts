@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { setupTest } from "../test/setup";
+import { approveKyc, setupTest } from "../test/setup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import { hmacSha256Hex } from "./lib/billing";
@@ -51,7 +51,9 @@ function fakeRazorpay() {
 }
 
 async function newAccount(t: T) {
-  return (await t.mutation(api.accounts.claim, {})).id;
+  const id = (await t.mutation(api.accounts.claim, {})).id;
+  await approveKyc(t, id);
+  return id;
 }
 
 async function buy(t: T, accountId: string, plan: "month" | "year" = "month") {

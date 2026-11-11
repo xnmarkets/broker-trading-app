@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
@@ -22,11 +23,13 @@ import {
 } from '@protrade/shared';
 import { api, convex, idempotencyKey } from '@/lib/convex';
 import { usd } from '@/lib/format';
+import { useKyc } from '@/lib/kyc';
 import { save } from '@/lib/storage';
 import { useAccountType, useApp, useQuote } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { colors, font, pnlColor, radius, space } from '@/theme';
 import { PriceField, VolumeStepper } from './fields';
+import { KycNotice } from './KycNotice';
 import { FlashPrice } from './market';
 import { Sheet } from './Sheet';
 import { Button, Divider, Segmented, Txt } from './ui';
@@ -58,6 +61,7 @@ export function OrderTicket({
 }) {
   const q = useQuote(spec.symbol);
   const account = useApp((s) => s.account);
+  const kyc = useKyc();
   const accountType = useAccountType();
   const accountId = useApp((s) => s.accountId);
 
@@ -196,6 +200,31 @@ export function OrderTicket({
       setSubmitting(false);
     }
   };
+
+  // New trades need approved KYC (the server refuses them too). Closing positions never does.
+  if (kyc?.blocked) {
+    const pending = kyc.status === 'pending';
+    return (
+      <Sheet
+        visible={visible}
+        onClose={onClose}
+        title={spec.symbol}
+        subtitle={spec.name}
+        footer={
+          <Button
+            title={pending ? 'OK' : kyc.status === 'rejected' ? 'Resubmit documents' : 'Verify identity'}
+            icon={pending ? undefined : 'shield-checkmark-outline'}
+            size="lg"
+            onPress={() => {
+              onClose();
+              if (!pending) router.push('/kyc');
+            }}
+          />
+        }>
+        <KycNotice action="trade" status={kyc.status} />
+      </Sheet>
+    );
+  }
 
   const sideColor = side === 'buy' ? colors.up : colors.down;
   const actionLabel = mode === 'market' ? `${side === 'buy' ? 'Buy' : 'Sell'} ${lots} lots` : `Place ${side} ${kind}`;

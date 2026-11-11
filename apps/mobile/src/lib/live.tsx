@@ -57,6 +57,8 @@ const TONE: Record<AppNotification['kind'], 'success' | 'error' | 'info' | 'warn
   admin_message: 'info',
   announcement: 'info',
   support_reply: 'info',
+  kyc_approved: 'success',
+  kyc_rejected: 'warn',
 };
 
 interface AccountRow {

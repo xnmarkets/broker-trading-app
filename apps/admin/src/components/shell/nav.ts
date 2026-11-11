@@ -6,6 +6,7 @@ import {
   CreditCard,
   FileText,
   Gauge,
+  IdCard,
   LifeBuoy,
   Megaphone,
   Plug,
@@ -40,6 +41,7 @@ export const NAV: NavGroup[] = [
     items: [
       { title: "Users", href: "/users", icon: Users, permission: "dashboard.view", keywords: "accounts customers" },
       { title: "Live now", href: "/live", icon: Radio, permission: "dashboard.view", keywords: "online active presence realtime who" },
+      { title: "KYC verification", href: "/kyc", icon: IdCard, permission: "kyc.review", keywords: "identity documents aadhaar pan passport verify approve reject" },
     ],
   },
   {

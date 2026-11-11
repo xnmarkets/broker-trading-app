@@ -132,6 +132,7 @@ const configV = v.object({
   supportEmail: v.string(),
   supportPhone: v.string(),
   supportWhatsApp: v.string(),
+  kycRequired: v.boolean(),
 });
 
 export const config = query({
@@ -161,7 +162,8 @@ export const saveConfig = mutation({
     if (c.supportEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.supportEmail)) throw invalid("Support email doesn't look right.");
     for (const p of [c.supportPhone, c.supportWhatsApp]) if (p && !/^\+?\d[\d\s-]{6,16}$/.test(p)) throw invalid("Phone numbers look like +91 98765 43210.");
     const doc = await ensureAppConfig(ctx);
-    const { _id, _creationTime, ...before } = doc;
+    const { _id, _creationTime, ...stored } = doc;
+    const before = { ...stored, kycRequired: stored.kycRequired ?? true };
     const next = { ...c, leverageOptions: opts, maintenance: { on: c.maintenance.on, message: c.maintenance.message.trim() } };
     await ctx.db.replace(doc._id, next);
     const d = diff(before, next);

@@ -20,8 +20,9 @@ import {
 } from "../lib/engine";
 import { clerkIdOf, DAY_MS, maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
+import { kycStateOf } from "../lib/kyc";
 import { loadMarket } from "../lib/market";
-import { accountType, closeReason, ledgerType, notificationKind, paymentStatus, pendingType, side } from "../schema";
+import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, pendingType, side } from "../schema";
 import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, invalid, requireAdmin, requireReason } from "./lib";
 import { can } from "./permissions";
 import { pageV } from "./shape";
@@ -267,6 +268,7 @@ export const get = query({
       leverageOptions: v.array(v.number()),
       maxVirtualBalance: v.string(),
       startingBalance: v.string(),
+      kyc: v.object({ status: kycStatus, submissionId: v.union(v.id("kycSubmissions"), v.null()) }),
     }),
   ),
   handler: async (ctx, { accountId }) => {
@@ -303,6 +305,11 @@ export const get = query({
       leverageOptions: cfg.leverageOptions,
       maxVirtualBalance: cfg.maxVirtualBalance,
       startingBalance: cfg.demoStartingBalance,
+      kyc: {
+        status: kycStateOf(acc),
+        submissionId:
+          (await ctx.db.query("kycSubmissions").withIndex("by_account", (q) => q.eq("accountId", acc._id)).order("desc").first())?._id ?? null,
+      },
     };
   },
 });

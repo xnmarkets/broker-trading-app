@@ -4,3 +4,4 @@ export * from './timeframes';
 export * from './math';
 export * from './protocol';
 export * from './feed';
+export * from './kyc';

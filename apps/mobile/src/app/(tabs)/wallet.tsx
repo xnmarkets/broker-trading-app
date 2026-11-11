@@ -7,11 +7,13 @@ import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { D, dec, type LedgerEntry } from '@protrade/shared';
 import { ConnectionBanner } from '@/components/chrome';
+import { KycNotice } from '@/components/KycNotice';
 import { RazorpayCheckout, type CheckoutOrder, type CheckoutResult } from '@/components/RazorpayCheckout';
 import { Sheet } from '@/components/Sheet';
 import { Button, EmptyState, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
 import { dateTime, usd } from '@/lib/format';
+import { useKyc } from '@/lib/kyc';
 import { inr } from '@/lib/pro';
 import { useApp } from '@/lib/store';
 import { toast } from '@/lib/toast';
@@ -119,6 +121,8 @@ export default function Wallet() {
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<CheckoutOrder | null>(null);
   const depositInfo = useQuery(api.billing.depositInfo);
+  const kyc = useKyc();
+  const kycBlocked = kyc?.blocked === true;
 
   // Credit deposits that went through while the app was closed or the checkout was interrupted.
   const sync = () => {
@@ -264,6 +268,17 @@ export default function Wallet() {
         title="Deposit"
         subtitle="Pay with UPI, card or netbanking via Razorpay"
         footer={
+          kycBlocked ? (
+            <Button
+              title={kyc?.status === 'pending' ? 'OK' : kyc?.status === 'rejected' ? 'Resubmit documents' : 'Verify identity'}
+              icon={kyc?.status === 'pending' ? undefined : 'shield-checkmark-outline'}
+              size="lg"
+              onPress={() => {
+                setSheet(null);
+                if (kyc?.status !== 'pending') router.push('/kyc');
+              }}
+            />
+          ) : (
           <Button
             title={
               depositInfo && !depositInfo.enabled
@@ -277,7 +292,12 @@ export default function Wallet() {
             loading={busy}
             onPress={deposit}
           />
+          )
         }>
+        {kycBlocked ? (
+          <KycNotice action="deposit" status={kyc!.status} />
+        ) : (
+        <>
         <AmountPicker presets={FUND_PRESETS} value={amount} onChange={(v) => setAmount(v.replace(/\..*/, ''))} />
         {depositInfo && !depositInfo.enabled ? (
           <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
@@ -303,6 +323,8 @@ export default function Wallet() {
             {error}
           </Txt>
         ) : null}
+        </>
+        )}
       </Sheet>
 
       <Sheet

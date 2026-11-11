@@ -31,6 +31,8 @@ const KIND: Record<AppNotification['kind'], { icon: keyof typeof Ionicons.glyphM
   admin_message: { icon: 'chatbubble-ellipses-outline', color: colors.accent },
   announcement: { icon: 'megaphone-outline', color: colors.warn },
   support_reply: { icon: 'help-buoy-outline', color: colors.up },
+  kyc_approved: { icon: 'shield-checkmark-outline', color: colors.up },
+  kyc_rejected: { icon: 'alert-circle-outline', color: colors.down },
 };
 
 type Item = NonNullable<ReturnType<typeof useQuery<typeof api.accounts.notifications>>>['items'][number];

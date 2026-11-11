@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ACCOUNT_TYPE_INFO } from '@protrade/shared';
+import { ACCOUNT_TYPE_INFO, KYC_STATUS_LABEL } from '@protrade/shared';
 import { goBack } from '@/lib/nav';
 import { LWC_VERSION } from '@/chart/lwc.generated';
 import { LeveragePicker } from '@/components/LeveragePicker';
@@ -15,6 +15,7 @@ import { CONVEX_URL, api, convex } from '@/lib/convex';
 import { dateTime, dayLabel } from '@/lib/format';
 import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
 import { usePro } from '@/lib/pro';
+import { useKyc } from '@/lib/kyc';
 import { useApp } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
@@ -59,6 +60,7 @@ export default function Settings() {
   const phone = user?.primaryPhoneNumber?.phoneNumber ?? null;
   const [signingOut, setSigningOut] = useState(false);
   const pro = usePro();
+  const kyc = useKyc();
   // Home's Leverage shortcut opens Settings with focus=leverage: scroll there once it has laid out.
   const { focus } = useLocalSearchParams<{ focus?: string }>();
   const scroller = useRef<ScrollView>(null);
@@ -119,6 +121,7 @@ export default function Settings() {
 
         <Section title="Account">
           <Item label="Account type" value={ACCOUNT_TYPE_INFO[account?.accountType ?? 'standard'].name} onPress={() => router.push('/account-type')} />
+          <Item label="Identity verification" value={kyc ? KYC_STATUS_LABEL[kyc.status] : '…'} onPress={() => router.push('/kyc')} />
           <Item label="Account number" value={account ? `#${account.number}` : '—'} />
           <Item label="Currency" value="USD" />
           <Item label="Margin call / stop out" value={account ? `${account.marginCallLevel}% / ${account.stopOutLevel}%` : '—'} />

@@ -6,7 +6,7 @@ import { getSpec } from "@protrade/shared";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { Role } from "../convex/admin/permissions";
-import { setupTest } from "./setup";
+import { approveKyc, setupTest } from "./setup";
 
 // Helpers for the admin test suites.
 
@@ -86,7 +86,9 @@ export async function seedBoard(t: T, quotes: Record<string, [string, string]>, 
 }
 
 export async function claim(t: T, who: typeof ALICE = ALICE) {
-  return (await t.withIdentity(who).mutation(api.accounts.claim, {})).id as Id<"accounts">;
+  const id = (await t.withIdentity(who).mutation(api.accounts.claim, {})).id as Id<"accounts">;
+  await approveKyc(t, id);
+  return id;
 }
 
 let k = 0;

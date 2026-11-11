@@ -38,3 +38,7 @@ example
 # generated native folders
 /ios
 /android
+
+# release builds
+/releases
+release-signing.env
