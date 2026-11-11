@@ -135,12 +135,6 @@ export interface KycDetails {
   gender: string;
   nationality: string;
   country: string;
-  email: string;
-  phone: string;
-  address: string;
-  city: string;
-  state: string;
-  postalCode: string;
   employmentStatus: string;
   occupation: string;
   sourceOfFunds: string;
@@ -149,22 +143,13 @@ export interface KycDetails {
   addressDocType: string;
 }
 
-export const KYC_STEPS = ['personal', 'contact', 'employment', 'identity', 'address'] as const;
+export const KYC_STEPS = ['personal', 'employment', 'identity', 'address'] as const;
 export type KycStep = (typeof KYC_STEPS)[number];
 
 /** Trims and canonicalises what the user typed (the server stores this form). */
 export function normalizeKycDetails<T extends KycDetails>(d: T): T {
   const t = (s: string) => s.trim().replace(/\s+/g, ' ');
-  return {
-    ...d,
-    fullName: t(d.fullName),
-    email: d.email.trim().toLowerCase(),
-    phone: d.phone.replace(/[\s-]/g, ''),
-    address: t(d.address),
-    city: t(d.city),
-    state: t(d.state),
-    postalCode: d.postalCode.trim().toUpperCase(),
-  };
+  return { ...d, fullName: t(d.fullName) };
 }
 
 const inList = (list: readonly string[], v: string) => list.includes(v);
@@ -188,16 +173,6 @@ export function validateKycStep(step: KycStep, d: KycDetails, now: number): stri
       if (!isKycOption(KYC_GENDERS, d.gender)) return 'Select your gender.';
       if (!inList(COUNTRIES, d.nationality)) return 'Select your nationality.';
       if (!inList(COUNTRIES, d.country)) return 'Select your country of residence.';
-      return null;
-    }
-    case 'contact': {
-      if (d.email.length > 120 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email)) return 'Enter a valid email address.';
-      if (!/^\+?\d{8,15}$/.test(d.phone)) return 'Enter a valid mobile number.';
-      if (d.address.length < 5 || d.address.length > 300) return 'Enter your full residential address.';
-      if (d.city.length < 2 || d.city.length > 80) return 'Enter your city.';
-      const india = d.country === 'India';
-      if (india ? !inList(INDIAN_STATES, d.state) : d.state.length < 2 || d.state.length > 80) return 'Select your state.';
-      if (india ? !/^[1-9]\d{5}$/.test(d.postalCode) : !/^[A-Z0-9][A-Z0-9 -]{1,9}$/.test(d.postalCode)) return 'Enter a valid postal code.';
       return null;
     }
     case 'employment':

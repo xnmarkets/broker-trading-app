@@ -13,12 +13,6 @@ const DETAILS = {
   gender: "female",
   nationality: "India",
   country: "India",
-  email: "Asha@Example.com",
-  phone: "+91 98123 45210",
-  address: "12 MG Road, Indiranagar",
-  city: "Bengaluru",
-  state: "Karnataka",
-  postalCode: "560038",
   employmentStatus: "employed",
   occupation: "it_software",
   sourceOfFunds: "salary",
@@ -104,7 +98,7 @@ describe("KYC submission and review", () => {
     expect(page.page).toHaveLength(1);
     const id = page.page[0]!.id;
     const detail = (await support.as.query(api.admin.kyc.get, { submissionId: id }))!;
-    expect(detail.details).toMatchObject({ fullName: "Asha Verma", email: "asha@example.com", phone: "+919812345210" });
+    expect(detail.details).toMatchObject({ fullName: "Asha Verma", country: "India" });
     expect(detail.files.idFront).toMatchObject({ contentType: "image/jpeg", size: 1024 });
     expect(detail.files.addressDoc?.url).toBeTruthy();
 
@@ -150,8 +144,7 @@ describe("KYC submission and review", () => {
     const alice = t.withIdentity(ALICE);
     expect(await submit(t, acc, { dateOfBirth: `${new Date().getUTCFullYear() - 17}-01-01` })).toEqual({ ok: false, message: "You must be at least 18 years old." });
     expect(await submit(t, acc, { dateOfBirth: "1994-02-30" })).toEqual({ ok: false, message: "Enter a valid date of birth." });
-    expect(await submit(t, acc, { state: "Atlantis" })).toEqual({ ok: false, message: "Select your state." });
-    expect(await submit(t, acc, { postalCode: "12345" })).toEqual({ ok: false, message: "Enter a valid postal code." });
+    expect(await submit(t, acc, { country: "Atlantis" })).toEqual({ ok: false, message: "Select your country of residence." });
     expect(await submit(t, acc, { occupation: "astronaut" })).toEqual({ ok: false, message: "Select your occupation." });
 
     const f = await files(t);

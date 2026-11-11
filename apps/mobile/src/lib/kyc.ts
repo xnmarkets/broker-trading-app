@@ -1,4 +1,5 @@
 import { useConvexAuth, useQuery } from 'convex/react';
+import { File } from 'expo-file-system';
 import type { Id } from '@protrade/backend/convex/_generated/dataModel';
 import { KYC_FILE_TYPES, KYC_MAX_FILE_BYTES } from '@protrade/shared';
 import { useBoot } from './bootstrap';
@@ -48,10 +49,20 @@ export async function uploadKycFile(accountId: string, f: PickedFile): Promise<I
   if (bad) throw new Error(bad);
   const res = await convex.mutation(api.kyc.generateUploadUrl, { accountId });
   if (!res.ok) throw new Error(res.message);
-  const blob = await (await fetch(f.uri)).blob();
-  if (blob.size > KYC_MAX_FILE_BYTES) throw new Error('That file is over 10 MB. Choose a smaller one.');
-  const up = await fetch(res.url, { method: 'POST', headers: { 'Content-Type': f.mimeType }, body: blob });
-  if (!up.ok) throw new Error('Upload failed. Check your connection and try again.');
-  const { storageId } = (await up.json()) as { storageId: Id<'_storage'> };
+  // Native binary upload: a Blob from fetch(file://) posts an empty or broken body on Android.
+  const file = new File(f.uri);
+  if (!file.exists) throw new Error('Couldn’t read that file. Pick it again.');
+  if (file.size > KYC_MAX_FILE_BYTES) throw new Error('That file is over 10 MB. Choose a smaller one.');
+  let up: { status: number; body: string };
+  try {
+    up = await file.upload(res.url, { httpMethod: 'POST', headers: { 'Content-Type': f.mimeType } });
+  } catch {
+    throw new Error('Upload failed. Check your connection and try again.');
+  }
+  if (up.status < 200 || up.status >= 300) {
+    console.warn(`KYC upload failed: HTTP ${up.status} ${up.body.slice(0, 300)}`);
+    throw new Error(`Upload failed (error ${up.status}). Try again.`);
+  }
+  const { storageId } = JSON.parse(up.body) as { storageId: Id<'_storage'> };
   return storageId;
 }

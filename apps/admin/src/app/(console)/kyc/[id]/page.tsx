@@ -167,26 +167,6 @@ export default function KycReviewPage() {
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle>Contact & address</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <Fields>
-                <Field label="Email">{d.email}</Field>
-                <Field label="Mobile">
-                  <span className="num">{d.phone}</span>
-                  <div className="text-xs text-muted-foreground">Signed in with {s.account.loginPhone}</div>
-                </Field>
-                <Field label="Address">
-                  {d.address}
-                  <div>
-                    {d.city}, {d.state} <span className="num">{d.postalCode}</span>
-                  </div>
-                </Field>
-              </Fields>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
               <CardTitle>Employment</CardTitle>
             </CardHeader>
             <CardContent>
@@ -208,6 +188,9 @@ export default function KycReviewPage() {
                   <span className="flex items-center gap-2">
                     <AccountLink id={r.accountId} number={s.account.number} /> <StatusBadge status={s.account.status} />
                   </span>
+                </Field>
+                <Field label="Phone">
+                  <span className="num">{s.account.loginPhone}</span>
                 </Field>
                 <Field label="Signed up">
                   <DateTime ms={s.account.createdAt} />

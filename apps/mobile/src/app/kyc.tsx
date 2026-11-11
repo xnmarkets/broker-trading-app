@@ -1,4 +1,3 @@
-import { useUser } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
@@ -11,7 +10,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Id } from '@protrade/backend/convex/_generated/dataModel';
 import {
   COUNTRIES,
-  INDIAN_STATES,
   KYC_ADDRESS_DOCS,
   KYC_EMPLOYMENT_STATUSES,
   KYC_FUND_SOURCES,
@@ -39,11 +37,10 @@ import { colors, font, radius, space } from '@/theme';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 type Option = { value: string; label: string };
 
-const STEP_LABEL: Record<KycStep, string> = { personal: 'Personal', contact: 'Contact', employment: 'Employment', identity: 'Identity', address: 'Address' };
+const STEP_LABEL: Record<KycStep, string> = { personal: 'Personal', employment: 'Employment', identity: 'Identity', address: 'Address' };
 const ID_ICON: Record<KycIdType, IconName> = { aadhaar: 'card-outline', passport: 'book-outline', pan: 'id-card-outline', driving_licence: 'car-outline' };
 const asOptions = (list: readonly string[]): Option[] => list.map((x) => ({ value: x, label: x }));
 const COUNTRY_OPTIONS = asOptions(COUNTRIES);
-const STATE_OPTIONS = asOptions(INDIAN_STATES);
 
 type Slot = 'idFront' | 'idBack' | 'addressDoc';
 type Upload = { file: PickedFile; storageId: Id<'_storage'> | null; busy: boolean; error: string | null };
@@ -54,12 +51,6 @@ const EMPTY: KycDetails = {
   gender: '',
   nationality: 'India',
   country: 'India',
-  email: '',
-  phone: '',
-  address: '',
-  city: '',
-  state: '',
-  postalCode: '',
   employmentStatus: '',
   occupation: '',
   sourceOfFunds: '',
@@ -137,15 +128,9 @@ export default function KycScreen() {
 function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectReason: string | null; previous: KycDetails | null }) {
   const insets = useSafeAreaInsets();
   const accountId = useApp((s) => s.accountId);
-  const { user } = useUser();
   const scroll = useRef<ScrollView>(null);
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState<KycDetails>(() => ({
-    ...EMPTY,
-    phone: user?.primaryPhoneNumber?.phoneNumber ?? '',
-    email: user?.primaryEmailAddress?.emailAddress ?? '',
-    ...(previous ?? {}),
-  }));
+  const [form, setForm] = useState<KycDetails>(() => ({ ...EMPTY, ...(previous ?? {}) }));
   const [dob, setDob] = useState(() => isoToDmy(previous?.dateOfBirth ?? ''));
   const [uploads, setUploads] = useState<Partial<Record<Slot, Upload>>>({});
   const [confirmed, setConfirmed] = useState(false);
@@ -294,39 +279,10 @@ function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectR
                   title="Country of residence"
                   options={COUNTRY_OPTIONS}
                   value={form.country}
-                  onChange={(v) => {
-                    set('country', v);
-                    set('state', '');
-                  }}
+                  onChange={(v) => set('country', v)}
                   placeholder="Select country"
                   search
                 />
-              </Field>
-            </>
-          ) : stepId === 'contact' ? (
-            <>
-              <CardTitle icon="call-outline" title="Contact & Address Details" />
-              <Field label="Email Address">
-                <Input icon="mail-outline" value={form.email} onChangeText={(v) => set('email', v)} placeholder="Enter your email address" keyboardType="email-address" autoCapitalize="none" autoComplete="email" maxLength={120} />
-              </Field>
-              <Field label="Mobile Number">
-                <Input icon="phone-portrait-outline" value={form.phone} onChangeText={(v) => set('phone', v)} placeholder="+91 98765 43210" keyboardType="phone-pad" autoComplete="tel" maxLength={18} />
-              </Field>
-              <Field label="Residential Address">
-                <Input icon="location-outline" value={form.address} onChangeText={(v) => set('address', v)} placeholder="House / flat, street, area" multiline maxLength={300} style={{ minHeight: 72, textAlignVertical: 'top', paddingTop: 12 }} />
-              </Field>
-              <Field label="City">
-                <Input value={form.city} onChangeText={(v) => set('city', v)} placeholder="Enter city" autoCapitalize="words" maxLength={80} />
-              </Field>
-              <Field label="State">
-                {form.country === 'India' ? (
-                  <Select title="State" options={STATE_OPTIONS} value={form.state} onChange={(v) => set('state', v)} placeholder="Select state" search />
-                ) : (
-                  <Input value={form.state} onChangeText={(v) => set('state', v)} placeholder="State / province / region" autoCapitalize="words" maxLength={80} />
-                )}
-              </Field>
-              <Field label="Postal Code" last>
-                <Input value={form.postalCode} onChangeText={(v) => set('postalCode', v)} placeholder="Enter postal code" keyboardType={form.country === 'India' ? 'number-pad' : 'default'} autoCapitalize="characters" maxLength={10} />
               </Field>
             </>
           ) : stepId === 'employment' ? (
