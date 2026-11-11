@@ -10,6 +10,8 @@
     "deploy:backend": "pnpm --filter @protrade/backend deploy",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
-    "release": "cd apps/mobile && pnpm run release"
+    "release": "cd apps/mobile && pnpm run release",
+    "get-apk": "cd apps/mobile && ONLY=apk pnpm run release"
+    
   }
 }

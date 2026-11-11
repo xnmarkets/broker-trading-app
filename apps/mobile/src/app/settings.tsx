@@ -8,10 +8,9 @@ import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ACCOUNT_TYPE_INFO, KYC_STATUS_LABEL } from '@protrade/shared';
 import { goBack } from '@/lib/nav';
-import { LWC_VERSION } from '@/chart/lwc.generated';
 import { LeveragePicker } from '@/components/LeveragePicker';
 import { IconButton, Txt } from '@/components/ui';
-import { CONVEX_URL, api, convex } from '@/lib/convex';
+import { api, convex } from '@/lib/convex';
 import { dateTime, dayLabel } from '@/lib/format';
 import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
 import { usePro } from '@/lib/pro';
@@ -167,7 +166,7 @@ export default function Settings() {
           </Txt>
         ) : null}
 
-        {status?.provider === 'mock' ? (
+        {__DEV__ && status?.provider === 'mock' ? (
           <Section title="Testing">
             <Item
               label="Simulate price-feed outage"
@@ -188,19 +187,8 @@ export default function Settings() {
           </Section>
         ) : null}
 
-        <Section title="Backend">
-          <Item label="Convex" value={CONVEX_URL.replace(/^https:\/\//, '').replace('.convex.cloud', '')} />
-          <Item label="Realtime connection" value={conn === 'online' ? 'Connected' : 'Reconnecting…'} last />
-        </Section>
-
         <Section title="About">
-          <Item label="Version" value={version} />
-          <Item
-            label="Charts"
-            value={`Lightweight Charts ${LWC_VERSION}`}
-            onPress={() => void Linking.openURL('https://www.tradingview.com/lightweight-charts/')}
-            last
-          />
+          <Item label="Version" value={version} last />
         </Section>
 
         <Section title="Legal">
