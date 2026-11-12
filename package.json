@@ -7,7 +7,7 @@
     "mobile": "pnpm --filter @protrade/mobile start",
     "phone": "cd apps/mobile && pnpm run android",
     "admin": "pnpm --filter @protrade/admin dev",
-    "deploy:backend": "pnpm --filter @protrade/backend deploy",
+    "deploy:backend": "pnpm --filter @protrade/backend run deploy",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "release": "cd apps/mobile && pnpm run release",
