@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type ActionCtx, type MutationCtx } from "./_generated/server";
 import { patchAccount, recordRefund } from "./lib/aggregates";
+import { patchOwned } from "./lib/owner";
 import { scrub, type RzpPayment, type RzpRefund } from "./lib/billing";
 import { maskPhone } from "./lib/ids";
 
@@ -166,7 +167,8 @@ export async function applyRefundToPayment(
     const now = Date.now();
     proAfter = Math.max(now, acc.proUntil - refund.daysRevoked * 86_400_000);
     daysRevoked += refund.daysRevoked;
-    await patchAccount(ctx, acc._id, { proUntil: proAfter });
+    // Pro is bought by the person, so it applies across every wallet they own.
+    await patchOwned(ctx, acc, { proUntil: proAfter });
   }
   await ctx.db.patch(p._id, { amountRefunded: refunded, status, daysRevoked });
   return { proBefore: acc.proUntil, proAfter };

@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { patchAccount } from "../lib/aggregates";
+import { patchOwned } from "../lib/owner";
 import { getAppConfig } from "../lib/appConfig";
 import { extendPro, formatDay } from "../lib/billing";
 import {
@@ -22,7 +23,7 @@ import { clerkIdOf, DAY_MS, maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { kycStateOf } from "../lib/kyc";
 import { loadMarket } from "../lib/market";
-import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, pendingType, side } from "../schema";
+import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, pendingType, side, walletKind } from "../schema";
 import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, invalid, requireAdmin, requireReason } from "./lib";
 import { can } from "./permissions";
 import { pageV } from "./shape";
@@ -50,6 +51,10 @@ const openPositionV = v.object({
 export const userRowV = v.object({
   id: v.id("accounts"),
   number: v.string(),
+  /** Which of the owner's wallets this row is: their one cash hub, or a trading wallet. */
+  kind: walletKind,
+  /** The name the user gave this wallet, if any. */
+  label: v.union(v.string(), v.null()),
   phone: v.string(),
   createdAt: v.number(),
   lastSeenAt: v.union(v.number(), v.null()),
@@ -94,6 +99,8 @@ export async function userRow(ctx: QueryCtx, acc: Doc<"accounts">, now: number) 
   return {
     id: acc._id,
     number: acc.number,
+    kind: acc.kind ?? ("trading" as const),
+    label: acc.label ?? null,
     phone: maskPhone(acc.phone),
     createdAt: acc.createdAt ?? Math.floor(acc._creationTime),
     lastSeenAt: acc.lastSeenAt ?? null,
@@ -830,7 +837,8 @@ export const grantPro = mutation({
     checkProDaysLimit(me, days);
     const acc = await accountOr404(ctx, accountId);
     const proUntil = extendPro(acc.proUntil, Date.now(), days);
-    await patchAccount(ctx, accountId, { proUntil });
+    // Pro is the person's, so grants and revocations land on every wallet they own.
+    await patchOwned(ctx, acc, { proUntil });
     await ctx.db.insert("notifications", {
       accountId,
       kind: "pro_granted",
@@ -869,7 +877,8 @@ export const revokePro = mutation({
     if (!Number.isInteger(take) || take < 1) throw invalid("Revoke at least 1 day.");
     checkProDaysLimit(me, Math.min(take, remaining));
     const proUntil = Math.max(now, acc.proUntil - take * DAY_MS);
-    await patchAccount(ctx, accountId, { proUntil });
+    // Pro is the person's, so grants and revocations land on every wallet they own.
+    await patchOwned(ctx, acc, { proUntil });
     await audit(ctx, me, {
       action: "pro.revoke",
       targetType: "account",

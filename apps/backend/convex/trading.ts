@@ -7,6 +7,7 @@ import {
   modifyOrder as modifyOrderTx,
   modifyPosition as modifyPositionTx,
   placeOrder as placeOrderTx,
+  positionsOf,
   reject,
 } from "./lib/engine";
 import { ownedAccount } from "./lib/auth";
@@ -67,6 +68,31 @@ export const closePosition = mutation({
   returns: v.union(v.object({ ok: v.literal(true), trade: tradeV }), rejectV),
   handler: async (ctx, { accountId, positionId }) =>
     (await ownedAccount(ctx, accountId)) ? await closePositionTx(ctx, await loadMarket(ctx), accountId, positionId) : notMine(),
+});
+
+/**
+ * Closes every open position on the wallet, optionally only in one symbol. Positions in a symbol
+ * that can't be traded right now (market closed, paused) are left open and counted in `skipped`,
+ * so the user can see that not everything went.
+ */
+export const closeAll = mutation({
+  args: { accountId: v.string(), symbol: v.optional(v.string()) },
+  returns: v.union(v.object({ ok: v.literal(true), closed: v.number(), skipped: v.number() }), rejectV),
+  handler: async (ctx, { accountId, symbol }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return notMine();
+    if (acc.status !== "ACTIVE") return reject("ACCOUNT_BLOCKED");
+    const market = await loadMarket(ctx);
+    const open = (await positionsOf(ctx, acc._id)).filter((p) => symbol === undefined || p.symbol === symbol);
+    let closed = 0;
+    let skipped = 0;
+    for (const p of open) {
+      const res = await closePositionTx(ctx, market, accountId, p._id);
+      if (res.ok) closed += 1;
+      else skipped += 1;
+    }
+    return { ok: true as const, closed, skipped };
+  },
 });
 
 export const modifyOrder = mutation({

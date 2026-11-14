@@ -58,9 +58,10 @@ const CHART_SCRIPT = String.raw`
         panes: { separatorColor: C.border, separatorHoverColor: 'rgba(138,123,255,0.25)', enableResize: false },
       },
       grid: { vertLines: { color: C.grid }, horzLines: { color: C.grid } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.14, bottom: 0.08 }, minimumWidth: 58 },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.14, bottom: 0.08 }, minimumWidth: 58, autoScale: true },
       timeScale: {
-        borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7, minBarSpacing: 1.5,
+        borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7,
+        minBarSpacing: 0.4, maxBarSpacing: 80, fixLeftEdge: false, fixRightEdge: false, lockVisibleTimeRangeOnResize: true,
         tickMarkFormatter: function (t, type) {
           var d = new Date(t * 1000);
           if (type === 0) return String(d.getFullYear());
@@ -80,8 +81,13 @@ const CHART_SCRIPT = String.raw`
         vertLine: { color: C.crosshair, width: 1, style: 3, labelBackgroundColor: C.label },
         horzLine: { color: C.crosshair, width: 1, style: 3, labelBackgroundColor: C.label },
       },
-      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+      handleScale: {
+        mouseWheel: true,
+        pinch: true,
+        axisPressedMouseMove: { time: true, price: true },
+        axisDoubleClickReset: { time: true, price: true },
+      },
       kineticScroll: { touch: true, mouse: false },
     });
     candleSeries = chart.addSeries(LW.CandlestickSeries, {
@@ -98,9 +104,30 @@ const CHART_SCRIPT = String.raw`
       if (!r || loadingMore || exhausted || candles.length === 0) return;
       if (r.from < 20) { loadingMore = true; post({ type: 'needMore', before: candles[0].time }); }
     });
+    bindDoubleTapReset();
     loadingMore = false; exhausted = false;
     candles = []; liveBar = null;
     renderLegend(null, null);
+  }
+
+  /** Double-tap anywhere on the chart: back to auto price scale and the live edge, like the other apps. */
+  var tapBound = false, lastTap = 0;
+  function resetView() {
+    if (!chart) return;
+    chart.priceScale('right').applyOptions({ autoScale: true });
+    chart.timeScale().applyOptions({ barSpacing: 7, rightOffset: 8 });
+    chart.timeScale().scrollToRealTime();
+  }
+  function bindDoubleTapReset() {
+    if (tapBound) return;
+    tapBound = true;
+    var el = document.getElementById('chart');
+    el.addEventListener('touchend', function (e) {
+      if (e.touches && e.touches.length) return;
+      var now = Date.now();
+      if (now - lastTap < 300) { lastTap = 0; resetView(); } else lastTap = now;
+    }, { passive: true });
+    el.addEventListener('dblclick', resetView);
   }
 
   function renderLegend(c, time) {
@@ -279,7 +306,8 @@ export const CHART_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
 <style>
   html,body{margin:0;padding:0;height:100%;background:${colors.bg};overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
-  #chart{position:absolute;inset:0}
+  #chart{position:absolute;inset:0;touch-action:none}
+  #chart canvas{touch-action:none}
   #legend{position:absolute;left:10px;top:6px;right:70px;z-index:5;pointer-events:none;font:500 10.5px/1.5 -apple-system,Roboto,sans-serif;color:${colors.textMute}}
   #ohlc span{margin-right:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
   #ohlc .sym{color:${colors.text};font-weight:700;margin-right:4px}

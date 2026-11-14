@@ -14,7 +14,7 @@ export function defaultAppConfig(): AppConfig {
     minAppVersion: "0.0.0",
     demoStartingBalance: demo.startingBalance,
     defaultLeverage: demo.defaultLeverage,
-    leverageOptions: [10, 20, 30, 50, 100, 200, 300, 400, 500],
+    leverageOptions: [100, 200, 300, 400, 500, 1000, 2000],
     maxVirtualBalance: demo.maxBalance,
     proEnabled: true,
     couponsEnabled: false,

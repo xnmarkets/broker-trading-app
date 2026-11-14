@@ -22,7 +22,11 @@ export const signupsPage = internalQuery({
   returns: pageOut({ count: v.number() }),
   handler: async (ctx, { from, to, cursor }) => {
     const r = await ctx.db.query("accounts").withIndex("by_createdAt", (q) => q.gte("createdAt", from).lt("createdAt", to)).paginate({ numItems: PAGE, cursor });
-    return { count: r.page.length, isDone: r.isDone, cursor: r.continueCursor };
+    // A sign-up is a person, not a wallet. Each person has one row that stands for them — the
+    // wallet opened when they signed up — so their fiat wallet and any wallet they opened later
+    // are left out, and they are counted once however many wallets they end up with.
+    const people = r.page.filter((a) => a.kind !== "fiat" && a.opened !== true);
+    return { count: people.length, isDone: r.isDone, cursor: r.continueCursor };
   },
 });
 

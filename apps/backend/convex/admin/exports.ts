@@ -96,8 +96,10 @@ export const page = internalQuery({
       case "users": {
         const r = await ctx.db.query("accounts").withIndex("by_createdAt", (q) => q.gte("createdAt", from).lte("createdAt", to)).paginate(opts);
         return out(
-          ["account", "phone", "signed_up", "last_seen", "status", "pro_until", "virtual_balance_usd", "trades", "virtual_pnl_usd", "tags", "app_version"],
-          r.page.map((a) => [a.number, maskPhone(a.phone), iso(a.createdAt ?? a._creationTime), iso(a.lastSeenAt), a.status, iso(a.proUntil), a.balance, a.tradeCount ?? 0, a.realizedPnl ?? "0.00", (a.tags ?? []).join(" "), a.appVersion ?? ""]),
+          // One row per wallet: a user has a fiat wallet plus the trading wallets they opened, so
+          // "wallet" says which is which and rows for the same person share a phone number.
+          ["account", "wallet", "phone", "signed_up", "last_seen", "status", "pro_until", "virtual_balance_usd", "trades", "virtual_pnl_usd", "tags", "app_version"],
+          r.page.map((a) => [a.number, a.kind ?? "trading", maskPhone(a.phone), iso(a.createdAt ?? a._creationTime), iso(a.lastSeenAt), a.status, iso(a.proUntil), a.balance, a.tradeCount ?? 0, a.realizedPnl ?? "0.00", (a.tags ?? []).join(" "), a.appVersion ?? ""]),
           r,
         );
       }

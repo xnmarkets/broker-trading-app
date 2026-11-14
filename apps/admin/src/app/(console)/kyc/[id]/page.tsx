@@ -34,7 +34,6 @@ type File = Detail["files"]["idFront"];
 const REJECT_EXAMPLES = [
   "The ID photo is blurry or cut off.",
   "The name on the ID doesn't match the name you entered.",
-  "The proof of address is older than 3 months.",
   "The document has expired.",
 ];
 
@@ -138,14 +137,17 @@ export default function KycReviewPage() {
               {idSpec?.back ? <DocumentView label="Back side" file={s.files.idBack} /> : <p className="self-center text-sm text-muted-foreground">This ID type has one side.</p>}
             </CardContent>
           </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle>Proof of address · {kycLabel(KYC_ADDRESS_DOCS, d.addressDocType)}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <DocumentView label="Document" file={s.files.addressDoc} tall />
-            </CardContent>
-          </Card>
+          {/* Legacy: the address step was removed; older submissions still carry the document. */}
+          {s.files.addressDoc && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Proof of address · {kycLabel(KYC_ADDRESS_DOCS, d.addressDocType)}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <DocumentView label="Document" file={s.files.addressDoc} tall />
+              </CardContent>
+            </Card>
+          )}
         </div>
 
         <div className="space-y-6">
@@ -226,7 +228,7 @@ export default function KycReviewPage() {
         open={dialog === "approve"}
         onOpenChange={(o) => !o && setDialog(null)}
         title={`Approve ${d.fullName}?`}
-        description="Check that the name, date of birth and photo match across the documents, and that the proof of address is recent."
+        description="Check that the name, date of birth and photo on the ID match the details the user entered."
         preview="The user can deposit and trade right away, and gets an “Identity verified” notification."
         confirmLabel="Approve"
         requireReason={false}

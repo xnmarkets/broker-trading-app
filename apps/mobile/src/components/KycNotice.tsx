@@ -11,7 +11,7 @@ export function KycNotice({ action, status }: { action: 'deposit' | 'trade'; sta
     ? `You can ${action} as soon as your documents are approved. We’ll notify you.`
     : status === 'rejected'
       ? `Your last submission wasn’t approved. Resubmit your documents to ${action}.`
-      : `To ${action}, complete a quick identity check (KYC): your details, an ID document and a proof of address.`;
+      : `To ${action}, complete a quick identity check (KYC): your details and an ID document.`;
   return (
     <View style={[styles.box, { borderColor: pending ? colors.warn : colors.accent, backgroundColor: pending ? colors.warnDim : colors.accentDim }]}>
       <Ionicons name={pending ? 'hourglass-outline' : 'shield-checkmark-outline'} size={20} color={pending ? colors.warn : colors.accent} />

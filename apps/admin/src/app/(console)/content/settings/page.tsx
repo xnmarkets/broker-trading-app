@@ -47,7 +47,7 @@ const schema = z
   .superRefine((v, ctx) => {
     if (Number(v.demoStartingBalance) > Number(v.maxVirtualBalance)) ctx.addIssue({ code: "custom", path: ["demoStartingBalance"], message: "Can't exceed the max virtual balance" });
     const opts = v.leverageOptions.split(",").map((x) => Number(x.trim()));
-    if (opts.length > 12 || opts.some((x) => x < 1 || x > 1000)) ctx.addIssue({ code: "custom", path: ["leverageOptions"], message: "Up to 12 values between 1 and 1000" });
+    if (opts.length > 12 || opts.some((x) => x < 1 || x > 2000)) ctx.addIssue({ code: "custom", path: ["leverageOptions"], message: "Up to 12 values between 1 and 2000" });
     if (!opts.includes(v.defaultLeverage)) ctx.addIssue({ code: "custom", path: ["defaultLeverage"], message: "Must be one of the leverage options" });
   });
 type FormValues = z.input<typeof schema>;
@@ -271,7 +271,7 @@ function SettingsForm({ cfg }: { cfg: Config }) {
           />
         </Section>
 
-        <Section icon={IdCard} title="Identity verification (KYC)" description="Users submit ID and address documents from the app; you review them under Users → KYC verification.">
+        <Section icon={IdCard} title="Identity verification (KYC)" description="Users submit their details and an ID document from the app; you review them under Users → KYC verification.">
           <FormField
             control={form.control}
             name="kycRequired"

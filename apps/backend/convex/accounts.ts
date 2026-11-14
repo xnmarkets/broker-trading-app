@@ -1,23 +1,27 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { ConvexError } from "convex/values";
 import {
   accountById,
   addFunds as addFundsTx,
+  availableOf,
   createAccount,
   reject,
+  metrics,
   ordersOf,
   positionsOf,
   resetAccount,
   setLeverage as setLeverageTx,
+  transferFunds as transferFundsTx,
   withdrawFunds as withdrawFundsTx,
 } from "./lib/engine";
-import { isAdminToken, ownedAccount } from "./lib/auth";
+import { isAdminToken, ownedAccount, viewerId } from "./lib/auth";
 import { getAppConfig } from "./lib/appConfig";
+import { MAX_TRADING_WALLETS } from "@protrade/shared";
 import { maskPhone, searchTextOf } from "./lib/ids";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
-import { accountType, ledgerType, notificationKind } from "./schema";
+import { accountType, ledgerType, notificationKind, walletKind } from "./schema";
 
 // Every account belongs to a signed-in user (Clerk phone login). Account functions take the
 // account id and check ownership; someone else's account looks the same as a missing one.
@@ -41,12 +45,23 @@ export const claim = mutation({
     const mine = await ctx.db
       .query("accounts")
       .withIndex("by_owner", (q) => q.eq("owner", owner))
-      .first();
-    if (mine) return { id: mine._id };
+      .take(MAX_TRADING_WALLETS + 2);
+    // Reopen the wallet this device was last trading on, when it is still one of theirs.
+    const preferred = mine.find((a) => a._id === deviceAccountId && a.kind !== "fiat");
+    const existing = preferred ?? mine.find((a) => a.kind !== "fiat") ?? mine[0];
+    if (existing) {
+      // Users from before wallets existed have no fiat wallet; open their cash hub on this sign-in.
+      if (!mine.some((a) => a.kind === "fiat")) {
+        const signedUpAt = Math.min(...mine.map((a) => a.createdAt ?? a._creationTime));
+        await openFiatWallet(ctx, owner, phone, signedUpAt);
+      }
+      return { id: existing._id };
+    }
     const legacy = deviceAccountId ? await accountById(ctx, deviceAccountId) : null;
     const id = legacy && legacy.owner === undefined ? legacy._id : await createAccount(ctx);
     const acc = (await ctx.db.get(id))!;
-    await ctx.db.patch(id, { owner, ...phone, search: searchTextOf({ number: acc.number, owner, ...phone }) });
+    await ctx.db.patch(id, { owner, kind: "trading", ...phone, search: searchTextOf({ number: acc.number, owner, ...phone }) });
+    await openFiatWallet(ctx, owner, phone);
     await ctx.db.insert("activity", {
       kind: "signup",
       accountId: id,
@@ -54,6 +69,151 @@ export const claim = mutation({
       refId: null,
     });
     return { id };
+  },
+});
+
+/**
+ * Opens the user's one fiat wallet: the cash hub deposits land in. Starts empty. `signedUpAt` dates
+ * it to when the person actually signed up, which matters for users who predate wallets and get
+ * theirs opened on a later sign-in — the sign-up metrics count one fiat wallet per person.
+ */
+async function openFiatWallet(ctx: MutationCtx, owner: string, phone: { phone?: string }, signedUpAt?: number) {
+  const id = await createAccount(ctx, { kind: "fiat", label: "Fiat Wallet", funded: false });
+  const acc = (await ctx.db.get(id))!;
+  await ctx.db.patch(id, {
+    owner,
+    ...phone,
+    ...(signedUpAt === undefined ? {} : { createdAt: signedUpAt }),
+    search: searchTextOf({ number: acc.number, owner, ...phone }),
+  });
+  return id;
+}
+
+/** Every wallet the signed-in user owns, fiat first and then trading wallets oldest-first. */
+async function myWallets(ctx: QueryCtx, owner: string) {
+  const rows = await ctx.db
+    .query("accounts")
+    .withIndex("by_owner", (q) => q.eq("owner", owner))
+    .take(MAX_TRADING_WALLETS + 2);
+  return rows.sort((a, b) => {
+    if ((a.kind === "fiat") !== (b.kind === "fiat")) return a.kind === "fiat" ? -1 : 1;
+    return a._creationTime - b._creationTime;
+  });
+}
+
+const walletV = v.object({
+  id: v.string(),
+  number: v.string(),
+  kind: walletKind,
+  label: v.union(v.string(), v.null()),
+  accountType: v.union(accountType, v.null()),
+  balance: v.string(),
+  equity: v.string(),
+  available: v.string(),
+  createdAt: v.number(),
+});
+
+/**
+ * The user's wallets, for the switcher and the transfer From/To pickers. `available` is what can
+ * leave each wallet right now, so the transfer sheet can cap the amount without a second call.
+ */
+export const wallets = query({
+  args: {},
+  returns: v.array(walletV),
+  handler: async (ctx) => {
+    const owner = await viewerId(ctx);
+    if (!owner) return [];
+    const rows = await myWallets(ctx, owner);
+    if (rows.length === 0) return [];
+    const market = await loadMarket(ctx);
+    const out = [];
+    for (const acc of rows) {
+      const positions = acc.kind === "fiat" ? [] : await positionsOf(ctx, acc._id);
+      const { m } = metrics(market, acc, positions);
+      out.push({
+        id: acc._id,
+        number: acc.number,
+        kind: acc.kind ?? ("trading" as const),
+        label: acc.label ?? null,
+        accountType: acc.kind === "fiat" ? null : (acc.accountType ?? null),
+        balance: acc.balance,
+        equity: m.equity.toFixed(2),
+        available: (await availableOf(ctx, market, acc)).toFixed(2),
+        createdAt: Math.floor(acc._creationTime),
+      });
+    }
+    return out;
+  },
+});
+
+/** Opens another trading wallet, up to MAX_TRADING_WALLETS. The fiat wallet doesn't count. */
+export const createWallet = mutation({
+  args: { label: v.optional(v.string()), type: v.optional(accountType) },
+  returns: v.union(v.object({ ok: v.literal(true), id: v.string() }), rejectV),
+  handler: async (ctx, { label, type }) => {
+    const owner = await viewerId(ctx);
+    if (!owner) return notMine();
+    const mine = await myWallets(ctx, owner);
+    const first = mine[0];
+    if (!first) return notMine();
+    const trading = mine.filter((a) => a.kind !== "fiat").length;
+    if (trading >= MAX_TRADING_WALLETS) {
+      return reject("INVALID_REQUEST", `you can have at most ${MAX_TRADING_WALLETS} trading wallets`);
+    }
+    const name = label?.trim();
+    if (name !== undefined && name.length > 40) return reject("INVALID_REQUEST", "name is too long");
+    // The owner's standing, read across their wallets: approved beats a review in progress.
+    const kyc =
+      mine.find((a) => a.kycStatus === "approved")?.kycStatus ??
+      mine.find((a) => a.kycStatus !== undefined && a.kycStatus !== "none")?.kycStatus;
+    const proUntil = mine.reduce<number | undefined>(
+      (best, a) => (a.proUntil === undefined ? best : best === undefined ? a.proUntil : Math.max(best, a.proUntil)),
+      undefined,
+    );
+    const id = await createAccount(ctx, {
+      kind: "trading",
+      funded: false,
+      opened: true,
+      ...(name ? { label: name } : {}),
+    });
+    const acc = (await ctx.db.get(id))!;
+    const phone = first.phone ? { phone: first.phone } : {};
+    await ctx.db.patch(id, {
+      owner,
+      ...phone,
+      ...(type ? { accountType: type } : {}),
+      // Verification and Pro are the user's, not the wallet's: a new wallet starts where they are.
+      ...(kyc ? { kycStatus: kyc } : {}),
+      ...(proUntil === undefined ? {} : { proUntil }),
+      search: searchTextOf({ number: acc.number, owner, ...phone }),
+    });
+    return { ok: true as const, id };
+  },
+});
+
+/** Renames a wallet. An empty name clears it, falling back to the generated label. */
+export const renameWallet = mutation({
+  args: { accountId: v.string(), label: v.string() },
+  returns: okV,
+  handler: async (ctx, { accountId, label }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return notMine();
+    const name = label.trim();
+    if (name.length > 40) return reject("INVALID_REQUEST", "name is too long");
+    await ctx.db.patch(acc._id, name ? { label: name } : { label: undefined });
+    return { ok: true as const };
+  },
+});
+
+/** Moves funds between two of the user's own wallets. Both halves commit together or not at all. */
+export const transfer = mutation({
+  args: { fromAccountId: v.string(), toAccountId: v.string(), amount: v.string() },
+  returns: okV,
+  handler: async (ctx, { fromAccountId, toAccountId, amount }) => {
+    const from = await ownedAccount(ctx, fromAccountId);
+    const to = await ownedAccount(ctx, toAccountId);
+    if (!from || !to) return notMine();
+    return await transferFundsTx(ctx, await loadMarket(ctx), from, to, amount);
   },
 });
 
@@ -67,6 +227,8 @@ export const get = query({
     v.object({
       id: v.string(),
       number: v.string(),
+      kind: walletKind,
+      label: v.union(v.string(), v.null()),
       status: v.union(v.literal("ACTIVE"), v.literal("BLOCKED")),
       /** Null until the user picks one (priced as Standard meanwhile). */
       accountType: v.union(accountType, v.null()),
@@ -88,6 +250,8 @@ export const get = query({
     return {
       id: acc._id,
       number: acc.number,
+      kind: acc.kind ?? ("trading" as const),
+      label: acc.label ?? null,
       status: acc.status,
       accountType: acc.accountType ?? null,
       leverage: acc.leverage,

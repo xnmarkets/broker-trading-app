@@ -2,109 +2,62 @@ import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from 'convex/react';
 import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { D, dec, type LedgerEntry } from '@protrade/shared';
+import { ACCOUNT_TYPE_INFO, MAX_TRADING_WALLETS, dec, minWithdrawalFor, type Dec, type LivePosition, type PendingOrder } from '@protrade/shared';
 import { ConnectionBanner } from '@/components/chrome';
 import { KycNotice } from '@/components/KycNotice';
+import { ManageOrderSheet, ManagePositionSheet, OrderCard, PositionCard } from '@/components/positions';
 import { RazorpayCheckout, type CheckoutOrder, type CheckoutResult } from '@/components/RazorpayCheckout';
 import { Sheet } from '@/components/Sheet';
-import { Button, EmptyState, Txt } from '@/components/ui';
+import { AmountPicker, TransferSheet, WalletPickerSheet } from '@/components/wallet';
+import { Button, Chip, EmptyState, Segmented, Tag, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
-import { dateTime, usd } from '@/lib/format';
+import { usd } from '@/lib/format';
 import { useKyc } from '@/lib/kyc';
 import { inr } from '@/lib/pro';
 import { useApp } from '@/lib/store';
 import { toast } from '@/lib/toast';
+import { canOpenWallet, fiatOf, switchWallet, useWallets, walletLabel } from '@/lib/wallets';
 import { colors, font, pnlColor, radius, space } from '@/theme';
 
-const LEDGER_META: Record<LedgerEntry['type'], { icon: keyof typeof Ionicons.glyphMap; label: string; tint: string }> = {
-  DEPOSIT: { icon: 'arrow-down', label: 'Deposit', tint: colors.up },
-  WITHDRAWAL: { icon: 'arrow-up', label: 'Withdrawal', tint: colors.down },
-  TRADE_PNL: { icon: 'swap-vertical', label: 'Trade P/L', tint: colors.accent },
-  COMMISSION: { icon: 'receipt-outline', label: 'Commission', tint: colors.textDim },
-  RESET: { icon: 'refresh', label: 'Account reset', tint: colors.warn },
-  ADMIN_ADJUSTMENT: { icon: 'person-circle-outline', label: 'Support adjustment', tint: colors.accent },
-};
+// The wallet page: what the user holds, the four things they can do with it, and the wallet they
+// are trading on with its open positions. The full list of transactions lives on /history, so the
+// balance and the actions aren't buried under it.
 
 const FUND_PRESETS = ['1000', '5000', '10000', '25000'];
 const WITHDRAW_PRESETS = ['100', '500', '1000', '5000'];
+/** Presets below the account's minimum would always be rejected, so they are dropped. */
+const withdrawPresets = (min: Dec) => {
+  const kept = WITHDRAW_PRESETS.filter((p) => dec(p).gte(min));
+  return kept.length > 0 ? kept : [min.toFixed(2)];
+};
 const RESET_PRESETS = ['1000', '10000', '50000', '100000'];
 
-function LedgerRow({ e }: { e: LedgerEntry }) {
-  const m = LEDGER_META[e.type];
-  return (
-    <View style={styles.row}>
-      <View style={[styles.ledgerIcon, { backgroundColor: `${m.tint}1F` }]}>
-        <Ionicons name={m.icon} size={16} color={m.tint} />
-      </View>
-      <View style={{ flex: 1, marginLeft: space.md, marginRight: space.md }}>
-        <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{m.label}</Txt>
-        <Txt v="small" numberOfLines={1} style={{ marginTop: 2, fontSize: 11.5 }}>
-          {e.note ?? ''} · {dateTime(e.createdAt)}
-        </Txt>
-      </View>
-      <View style={{ alignItems: 'flex-end' }}>
-        <Txt style={{ fontFamily: font.monoBold, fontSize: 14, color: pnlColor(e.amount) }}>{usd(e.amount, { sign: true })}</Txt>
-        <Txt v="monoSmall" style={{ fontSize: 11, marginTop: 2 }}>
-          {usd(e.balanceAfter)}
-        </Txt>
-      </View>
-    </View>
-  );
-}
+const NO_POSITIONS: LivePosition[] = [];
+const NO_ORDERS: PendingOrder[] = [];
 
-function AmountPicker({
-  presets,
-  value,
-  onChange,
-  max,
-}: {
-  presets: string[];
-  value: string;
-  onChange: (v: string) => void;
-  /** Adds a "Max" chip that fills this amount. */
-  max?: string;
-}) {
+/** Hidden balances show as dots, so the screen can be shown to someone without showing the number. */
+const HIDDEN = '••••••';
+
+type Sheets = 'deposit' | 'withdraw' | 'reset' | 'transfer' | 'switch' | 'newWallet' | null;
+
+function Action({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
   return (
-    <View>
-      <View style={styles.amountBox}>
-        <Txt style={{ fontFamily: font.monoBold, fontSize: 30, color: colors.textDim }}>$</Txt>
-        <TextInput
-          value={value}
-          onChangeText={(t) => onChange(t.replace(/[^\d.]/g, ''))}
-          keyboardType="decimal-pad"
-          style={styles.amountInput}
-          selectTextOnFocus
-        />
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      style={styles.action}>
+      <View style={styles.actionIcon}>
+        <Ionicons name={icon} size={20} color={colors.text} />
       </View>
-      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
-        {presets.map((p) => (
-          <Pressable
-            key={p}
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onChange(p);
-            }}
-            style={[styles.preset, value === p && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
-            <Txt style={{ fontFamily: font.mono, fontSize: 12.5, color: value === p ? colors.text : colors.textDim }}>
-              {Number(p) >= 1000 ? `$${Number(p) / 1000}k` : `$${p}`}
-            </Txt>
-          </Pressable>
-        ))}
-        {max !== undefined ? (
-          <Pressable
-            onPress={() => {
-              void Haptics.selectionAsync();
-              onChange(max);
-            }}
-            style={[styles.preset, value === max && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
-            <Txt style={{ fontFamily: font.semibold, fontSize: 12.5, color: value === max ? colors.text : colors.textDim }}>Max</Txt>
-          </Pressable>
-        ) : null}
-      </View>
-    </View>
+      <Txt v="small" style={{ marginTop: 7, fontSize: 12, color: colors.textDim }}>
+        {label}
+      </Txt>
+    </Pressable>
   );
 }
 
@@ -113,37 +66,50 @@ export default function Wallet() {
   const params = useLocalSearchParams<{ sheet?: string }>();
   const accountId = useApp((s) => s.accountId);
   const account = useApp((s) => s.account);
-  const [sheet, setSheet] = useState<'deposit' | 'withdraw' | 'reset' | null>(null);
+  const wallets = useWallets();
+  const [sheet, setSheet] = useState<Sheets>(null);
+  const [hidden, setHidden] = useState(false);
+  const [tab, setTab] = useState<'open' | 'pending'>('open');
+  const [symbol, setSymbol] = useState<string | null>(null);
   const [amount, setAmount] = useState('5000');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [resetTo, setResetTo] = useState('10000');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<CheckoutOrder | null>(null);
+  const [managePos, setManagePos] = useState<string | null>(null);
+  const [manageOrder, setManageOrder] = useState<string | null>(null);
   const depositInfo = useQuery(api.billing.depositInfo);
   const kyc = useKyc();
   const kycBlocked = kyc?.blocked === true;
 
+  const positions = useApp((s) => s.account?.positions ?? NO_POSITIONS);
+  const orders = useApp((s) => s.account?.orders ?? NO_ORDERS);
+  const fiat = fiatOf(wallets);
+  // Deposits and withdrawals move cash, which lives in the fiat wallet; trading wallets are funded
+  // by transfer. Before the user's fiat wallet has loaded, fall back to the wallet in hand.
+  const cashId = fiat?.id ?? accountId;
+
   // Credit deposits that went through while the app was closed or the checkout was interrupted.
   const sync = () => {
-    if (accountId) void convex.action(api.billing.sync, { accountId }).catch(() => {});
+    if (cashId) void convex.action(api.billing.sync, { accountId: cashId }).catch(() => {});
   };
-  useEffect(sync, [accountId]);
+  useEffect(sync, [cashId]);
 
-  const open = (s: 'deposit' | 'withdraw' | 'reset') => {
+  const open = (s: Sheets) => {
     setError(null);
     if (s === 'withdraw') setWithdrawAmount('');
     setSheet(s);
   };
 
   useEffect(() => {
-    if (params.sheet === 'deposit' || params.sheet === 'withdraw') {
+    if (params.sheet === 'deposit' || params.sheet === 'withdraw' || params.sheet === 'transfer') {
       open(params.sheet);
       router.setParams({ sheet: undefined });
     }
   }, [params.sheet]);
 
-  const ledger = useQuery(api.accounts.ledger, accountId ? { accountId } : 'skip');
+  const money = (v: string | null | undefined) => (hidden ? HIDDEN : usd(v));
 
   const run = async (fn: () => Promise<{ ok: true } | { ok: false; message: string }>, msg: string) => {
     setBusy(true);
@@ -175,11 +141,11 @@ export default function Wallet() {
   const depositPaise = depositInfo && depositUsd !== null ? depositUsd * depositInfo.paisePerUsd : null;
 
   const deposit = async () => {
-    if (!accountId || !validAmount) return;
+    if (!cashId || !validAmount) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await convex.action(api.billing.createDepositOrder, { accountId, amount });
+      const res = await convex.action(api.billing.createDepositOrder, { accountId: cashId, amount });
       if (!res.ok) throw new Error(res.message);
       setSheet(null);
       setOrder(res);
@@ -194,7 +160,7 @@ export default function Wallet() {
     setOrder(null);
     if (r.status === 'paid') {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast({ tone: 'success', title: `${usd(amount)} deposited`, body: 'Payment received. Funds are in your balance.' });
+      toast({ tone: 'success', title: `${usd(amount)} deposited`, body: 'Payment received. Funds are in your Fiat Wallet.' });
     } else if (r.status === 'pending') {
       toast({ tone: 'warn', title: 'Payment processing', body: r.message });
       sync();
@@ -205,62 +171,190 @@ export default function Wallet() {
       setSheet('deposit');
     }
   };
-  // Open positions hold margin, so only free margin (never more than the balance) can leave.
-  const withdrawable = account ? (dec(account.freeMargin).lt(account.balance) ? dec(account.freeMargin) : dec(account.balance)) : dec(0);
-  const maxWithdraw = withdrawable.gt(0) ? withdrawable.toDecimalPlaces(2, D.ROUND_DOWN).toFixed(2) : '0.00';
+
+  // Withdrawals leave the fiat wallet, so what's available is simply what's sitting in it.
+  const maxWithdraw = fiat?.available ?? '0.00';
   const overWithdraw = isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
-  const validWithdraw = isAmount(withdrawAmount) && !overWithdraw;
+  // Zero Spread accounts have a floor on every withdrawal (shared MIN_WITHDRAWAL).
+  const minWithdraw = dec(minWithdrawalFor(account?.accountType ?? null));
+  const underWithdraw = isAmount(withdrawAmount) && minWithdraw.gt(0) && dec(withdrawAmount).lt(minWithdraw);
+  const validWithdraw = isAmount(withdrawAmount) && !overWithdraw && !underWithdraw;
+
+  /** Everything the user holds: the cash in their fiat wallet plus the equity of every trading wallet. */
+  const total = useMemo(
+    () => wallets.reduce((sum, w) => sum.plus(w.kind === 'fiat' ? w.balance : w.equity), dec(0)).toFixed(2),
+    [wallets],
+  );
+
+  const symbols = useMemo(() => [...new Set(positions.map((p) => p.symbol))], [positions]);
+  const shownPositions = useMemo(() => positions.filter((p) => !symbol || p.symbol === symbol), [positions, symbol]);
+  const shownOrders = useMemo(() => orders.filter((o) => !symbol || o.symbol === symbol), [orders, symbol]);
+
+  const closeAll = async () => {
+    if (!accountId || shownPositions.length === 0) return;
+    setBusy(true);
+    try {
+      const res = await convex.mutation(api.trading.closeAll, { accountId, ...(symbol ? { symbol } : {}) });
+      if (!res.ok) throw new Error(res.message);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast({
+        tone: res.skipped > 0 ? 'warn' : 'success',
+        title: `${res.closed} position${res.closed === 1 ? '' : 's'} closed`,
+        ...(res.skipped > 0 ? { body: `${res.skipped} couldn’t be closed — that market is closed right now.` } : {}),
+      });
+    } catch (e) {
+      toast({ tone: 'error', title: 'Couldn’t close everything', body: (e as Error).message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const createWallet = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await convex.mutation(api.accounts.createWallet, {});
+      if (!res.ok) throw new Error(res.message);
+      await switchWallet(res.id);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast({ tone: 'success', title: 'Wallet opened', body: 'Transfer funds into it to start trading.' });
+      setSheet(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
-      <View style={styles.header}>
-        <Txt v="title">Wallet</Txt>
-      </View>
       <ConnectionBanner />
+      <ScrollView contentContainerStyle={{ paddingBottom: space.xxxl }} showsVerticalScrollIndicator={false}>
+        <Pressable
+          onPress={() => {
+            void Haptics.selectionAsync();
+            setHidden((h) => !h);
+          }}
+          style={styles.balanceHead}
+          hitSlop={8}>
+          <Txt v="caption">Wallet Balance</Txt>
+          <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={14} color={colors.textMute} />
+        </Pressable>
+        <Txt style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>
+          {money(total)}
+        </Txt>
 
-      <FlatList
-        data={ledger ?? []}
-        keyExtractor={(e) => String(e.id)}
-        renderItem={({ item }) => <LedgerRow e={item} />}
-        ItemSeparatorComponent={() => <View style={styles.sep} />}
-        contentContainerStyle={{ paddingBottom: space.xxxl }}
-        ListHeaderComponent={
-          <View style={{ paddingHorizontal: space.lg }}>
-            <View style={styles.balanceCard}>
-              <Txt v="caption">Balance</Txt>
-              <Txt style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>
-                {usd(account?.balance)}
-              </Txt>
-              <View style={{ flexDirection: 'row', gap: space.xl, marginTop: space.sm }}>
-                <Txt v="small">
-                  Equity <Txt style={{ fontFamily: font.mono, color: colors.textDim, fontSize: 12.5 }}>{usd(account?.equity)}</Txt>
+        <View style={styles.actions}>
+          <Action icon="arrow-down" label="Deposit" onPress={() => open('deposit')} />
+          <Action icon="arrow-up" label="Withdraw" onPress={() => open('withdraw')} />
+          <Action icon="swap-horizontal" label="Transfer" onPress={() => open('transfer')} />
+          <Action icon="receipt-outline" label="History" onPress={() => router.push('/history')} />
+        </View>
+
+        {fiat ? (
+          <Pressable style={styles.fiatRow} onPress={() => open('transfer')}>
+            <Ionicons name="wallet-outline" size={16} color={colors.textDim} />
+            <Txt v="small" style={{ flex: 1, fontSize: 13 }}>
+              Fiat Wallet
+            </Txt>
+            <Txt style={{ fontFamily: font.mono, fontSize: 13.5, color: colors.text }}>{money(fiat.balance)}</Txt>
+          </Pressable>
+        ) : null}
+
+        {/* The wallet being traded, with its live equity and margin. */}
+        <View style={styles.card}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+            <Pressable onPress={() => open('switch')} hitSlop={6} style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Txt style={{ fontFamily: font.semibold, fontSize: 15.5, color: colors.text }}>
+                  {account ? walletLabel(account) : '—'}
                 </Txt>
-                <Txt v="small">
-                  Free <Txt style={{ fontFamily: font.mono, color: colors.textDim, fontSize: 12.5 }}>{usd(account?.freeMargin)}</Txt>
+                <Ionicons name="chevron-down" size={15} color={colors.textDim} />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 6 }}>
+                <Tag label={account?.accountType ? ACCOUNT_TYPE_INFO[account.accountType].name : 'Standard'} tone="accent" />
+                <Txt v="small" style={{ fontSize: 11.5 }}>
+                  #{account?.number ?? '—'}
                 </Txt>
               </View>
-              <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.xl }}>
-                <Button title="Deposit" icon="arrow-down" style={{ flex: 1 }} onPress={() => open('deposit')} />
-                <Button title="Withdraw" icon="arrow-up" tone="secondary" style={{ flex: 1 }} onPress={() => open('withdraw')} />
-              </View>
-              <Pressable onPress={() => open('reset')} hitSlop={8} style={styles.resetLink}>
-                <Ionicons name="refresh" size={14} color={colors.textMute} />
-                <Txt v="small" color={colors.textMute} style={{ fontSize: 12.5 }}>
-                  Reset account
-                </Txt>
-              </Pressable>
-            </View>
-            <Txt v="heading" style={{ marginTop: space.xxl, marginBottom: space.sm }}>
-              Transactions
+            </Pressable>
+            <Pressable onPress={() => router.push('/settings')} hitSlop={8} style={styles.cardMenu}>
+              <Ionicons name="options-outline" size={17} color={colors.textDim} />
+            </Pressable>
+          </View>
+
+          <Txt style={styles.equity} numberOfLines={1} adjustsFontSizeToFit>
+            {money(account?.equity)}
+          </Txt>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xl, marginTop: 2 }}>
+            <Txt v="small" style={{ fontSize: 12 }}>
+              Free {hidden ? HIDDEN : usd(account?.freeMargin)}
+            </Txt>
+            <Txt v="small" style={{ fontSize: 12 }}>
+              Margin level {account?.marginLevel ? `${Number(account.marginLevel).toFixed(0)}%` : '—'}
             </Txt>
           </View>
-        }
-        ListEmptyComponent={
-          ledger === undefined ? null : (
-            <EmptyState icon="receipt-outline" title="No transactions yet" />
-          )
-        }
-      />
+
+          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.lg }}>
+            <Button title="Invest more" icon="add" size="sm" style={{ flex: 1 }} onPress={() => open('transfer')} />
+            <Button title="Reset" icon="refresh" tone="secondary" size="sm" style={{ flex: 1 }} onPress={() => open('reset')} />
+          </View>
+        </View>
+
+        {/* Open positions and pending orders on the wallet being traded. */}
+        <View style={{ paddingHorizontal: space.lg, marginTop: space.xxl }}>
+          <Segmented
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'open', label: 'Positions', count: positions.length },
+              { value: 'pending', label: 'Pending Orders', count: orders.length },
+            ]}
+          />
+        </View>
+
+        {symbols.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+            <Chip label="All assets" active={!symbol} onPress={() => setSymbol(null)} />
+            {symbols.map((s) => (
+              <Chip key={s} label={s} active={symbol === s} onPress={() => setSymbol(s)} />
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {tab === 'open' && shownPositions.length > 0 ? (
+          <View style={styles.toolbar}>
+            <Txt v="small" style={{ flex: 1, fontSize: 12 }}>
+              Floating{' '}
+              <Txt style={{ fontFamily: font.mono, fontSize: 12.5, color: pnlColor(account?.floatingPnl ?? '0') }}>
+                {hidden ? HIDDEN : usd(account?.floatingPnl, { sign: true })}
+              </Txt>
+            </Txt>
+            <Button title="Close all" tone="sell" size="sm" loading={busy} onPress={closeAll} />
+          </View>
+        ) : null}
+
+        <View style={{ paddingHorizontal: space.lg, marginTop: space.md }}>
+          {tab === 'open' ? (
+            shownPositions.length ? (
+              shownPositions.map((p) => <PositionCard key={p.id} p={p} onPress={() => setManagePos(p.id)} />)
+            ) : (
+              <EmptyState
+                icon="layers-outline"
+                title="No content yet"
+                body="Positions you open on this wallet show up here with their live P/L."
+                action={<Button title="Browse markets" icon="stats-chart" onPress={() => router.push('/markets')} />}
+              />
+            )
+          ) : shownOrders.length ? (
+            shownOrders.map((o) => <OrderCard key={o.id} o={o} onPress={() => setManageOrder(o.id)} />)
+          ) : (
+            <EmptyState icon="hourglass-outline" title="No pending orders" body="Limit and stop orders wait here until the market reaches your price." />
+          )}
+        </View>
+      </ScrollView>
+
+      {/* ---- sheets ---- */}
 
       <Sheet
         visible={sheet === 'deposit'}
@@ -279,51 +373,53 @@ export default function Wallet() {
               }}
             />
           ) : (
-          <Button
-            title={
-              depositInfo && !depositInfo.enabled
-                ? 'Deposits unavailable'
-                : validAmount && depositPaise !== null
-                  ? `Pay ${inr(depositPaise)}`
-                  : 'Enter an amount'
-            }
-            size="lg"
-            disabled={!validAmount}
-            loading={busy}
-            onPress={deposit}
-          />
+            <Button
+              title={
+                depositInfo && !depositInfo.enabled
+                  ? 'Deposits unavailable'
+                  : validAmount && depositPaise !== null
+                    ? `Pay ${inr(depositPaise)}`
+                    : 'Enter an amount'
+              }
+              size="lg"
+              disabled={!validAmount}
+              loading={busy}
+              onPress={deposit}
+            />
           )
         }>
         {kycBlocked ? (
           <KycNotice action="deposit" status={kyc!.status} />
         ) : (
-        <>
-        <AmountPicker presets={FUND_PRESETS} value={amount} onChange={(v) => setAmount(v.replace(/\..*/, ''))} />
-        {depositInfo && !depositInfo.enabled ? (
-          <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
-            Payments aren’t set up on this server yet.
-          </Txt>
-        ) : depositError ? (
-          <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
-            {depositError}
-          </Txt>
-        ) : validAmount && depositPaise !== null ? (
-          <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
-            <Txt v="small">
-              You get {usd(amount)}{depositInfo?.testMode ? ' · test mode' : ''}
+          <>
+            <AmountPicker presets={FUND_PRESETS} value={amount} onChange={(v) => setAmount(v.replace(/\..*/, ''))} />
+            {depositInfo && !depositInfo.enabled ? (
+              <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
+                Payments aren’t set up on this server yet.
+              </Txt>
+            ) : depositError ? (
+              <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
+                {depositError}
+              </Txt>
+            ) : validAmount && depositPaise !== null ? (
+              <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
+                <Txt v="small">
+                  You get {usd(amount)}
+                  {depositInfo?.testMode ? ' · test mode' : ''}
+                </Txt>
+                <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(depositPaise)}</Txt>
+              </View>
+            ) : null}
+            <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
+              Funds land in your Fiat Wallet. Transfer them to a trading wallet to trade. They can be used for trading in XN Markets only, have no cash
+              value and can’t be paid out to your bank.
             </Txt>
-            <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(depositPaise)}</Txt>
-          </View>
-        ) : null}
-        <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
-          Funds can be used for trading in XN Markets only. They have no cash value and can’t be paid out to your bank.
-        </Txt>
-        {error ? (
-          <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
-            {error}
-          </Txt>
-        ) : null}
-        </>
+            {error ? (
+              <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
+                {error}
+              </Txt>
+            ) : null}
+          </>
         )}
       </Sheet>
 
@@ -331,15 +427,23 @@ export default function Wallet() {
         visible={sheet === 'withdraw'}
         onClose={() => setSheet(null)}
         title="Withdraw"
-        subtitle="Taken instantly from your balance"
+        subtitle="Taken from your Fiat Wallet"
         footer={
           <Button
-            title={validWithdraw ? `Withdraw ${usd(withdrawAmount)}` : overWithdraw ? 'Amount exceeds available' : 'Enter an amount'}
+            title={
+              validWithdraw
+                ? `Withdraw ${usd(withdrawAmount)}`
+                : overWithdraw
+                  ? 'Amount exceeds available'
+                  : underWithdraw
+                    ? `Minimum ${usd(minWithdraw.toFixed(2))}`
+                    : 'Enter an amount'
+            }
             size="lg"
-            disabled={!validWithdraw}
+            disabled={!validWithdraw || !cashId}
             loading={busy}
             onPress={() =>
-              run(() => convex.mutation(api.accounts.withdraw, { accountId: accountId!, amount: withdrawAmount }), `${usd(withdrawAmount)} withdrawn`)
+              run(() => convex.mutation(api.accounts.withdraw, { accountId: cashId!, amount: withdrawAmount }), `${usd(withdrawAmount)} withdrawn`)
             }
           />
         }>
@@ -347,14 +451,14 @@ export default function Wallet() {
           <Txt v="small">Available to withdraw</Txt>
           <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{usd(maxWithdraw)}</Txt>
         </View>
-        <AmountPicker presets={WITHDRAW_PRESETS} value={withdrawAmount} onChange={setWithdrawAmount} max={maxWithdraw} />
-        {account && account.positions.length > 0 ? (
-          <Txt v="small" style={{ marginTop: space.md, fontSize: 12, lineHeight: 17 }}>
-            Margin held by your open positions cannot be withdrawn. Close positions to free it up.
+        <AmountPicker presets={withdrawPresets(minWithdraw)} value={withdrawAmount} onChange={setWithdrawAmount} max={maxWithdraw} />
+        {minWithdraw.gt(0) && account?.accountType ? (
+          <Txt v="small" color={underWithdraw ? colors.warn : undefined} style={{ marginTop: space.md, fontSize: 12, lineHeight: 17 }}>
+            Your {ACCOUNT_TYPE_INFO[account.accountType].name} account has a minimum withdrawal of {usd(minWithdraw.toFixed(2))}.
           </Txt>
         ) : null}
         <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
-          Withdrawals remove funds from your XN Markets balance. Nothing is paid out to your bank.
+          Only what’s in your Fiat Wallet can be withdrawn. Transfer funds back from a trading wallet first. Nothing is paid out to your bank.
         </Txt>
         {error ? (
           <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
@@ -363,10 +467,24 @@ export default function Wallet() {
         ) : null}
       </Sheet>
 
+      <TransferSheet visible={sheet === 'transfer'} onClose={() => setSheet(null)} wallets={wallets} />
+
+      <WalletPickerSheet
+        visible={sheet === 'switch'}
+        title="Trading wallet"
+        wallets={wallets.filter((w) => w.kind !== 'fiat')}
+        selectedId={accountId}
+        onPick={(id) => void switchWallet(id)}
+        onClose={() => setSheet(null)}
+        onCreate={() => open('newWallet')}
+        createDisabled={!canOpenWallet(wallets)}
+        createLabel={canOpenWallet(wallets) ? 'Open another wallet' : `Limit of ${MAX_TRADING_WALLETS} wallets reached`}
+      />
+
       <Sheet
         visible={sheet === 'reset'}
         onClose={() => setSheet(null)}
-        title="Reset account"
+        title="Reset wallet"
         subtitle="Start over with a clean slate"
         footer={
           <Button
@@ -375,13 +493,14 @@ export default function Wallet() {
             size="lg"
             loading={busy}
             disabled={!/^\d+$/.test(resetTo) || Number(resetTo) <= 0}
-            onPress={() => run(() => convex.mutation(api.accounts.reset, { accountId: accountId!, balance: resetTo }), 'Account reset')}
+            onPress={() => run(() => convex.mutation(api.accounts.reset, { accountId: accountId!, balance: resetTo }), 'Wallet reset')}
           />
         }>
         <View style={[styles.info, { marginTop: 0, backgroundColor: colors.downDim }]}>
           <Ionicons name="warning-outline" size={16} color={colors.down} />
           <Txt v="small" color={colors.text} style={{ flex: 1, lineHeight: 17, fontSize: 12 }}>
-            All open positions close at the last price and pending orders are cancelled. Your trade history stays.
+            All open positions on {account ? walletLabel(account) : 'this wallet'} close at the last price and pending orders are cancelled. Your trade
+            history stays.
           </Txt>
         </View>
         <Txt v="caption" style={{ marginTop: space.lg, marginBottom: space.sm }}>
@@ -395,21 +514,88 @@ export default function Wallet() {
         ) : null}
       </Sheet>
 
+      <Sheet
+        visible={sheet === 'newWallet'}
+        onClose={() => setSheet(null)}
+        title="Open a wallet"
+        subtitle={`You can have up to ${MAX_TRADING_WALLETS} trading wallets`}
+        footer={<Button title="Open wallet" size="lg" loading={busy} disabled={!canOpenWallet(wallets)} onPress={createWallet} />}>
+        <Txt v="small" style={{ lineHeight: 18 }}>
+          A new wallet starts empty and trades on its own. Transfer funds into it from your Fiat Wallet, and its positions and history stay separate from
+          your other wallets.
+        </Txt>
+        {error ? (
+          <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
+            {error}
+          </Txt>
+        ) : null}
+      </Sheet>
+
+      <ManagePositionSheet positionId={managePos} onClose={() => setManagePos(null)} />
+      <ManageOrderSheet orderId={manageOrder} onClose={() => setManageOrder(null)} />
       <RazorpayCheckout order={order} onResult={onCheckout} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { paddingHorizontal: space.lg, paddingTop: space.md, paddingBottom: space.md },
-  balanceCard: {
-    padding: space.xl,
+  balanceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: space.lg },
+  balance: {
+    fontFamily: font.monoBold,
+    fontSize: 36,
+    letterSpacing: -1.4,
+    color: colors.text,
+    textAlign: 'center',
+    marginTop: 6,
+    paddingHorizontal: space.lg,
+  },
+  actions: { flexDirection: 'row', justifyContent: 'space-around', marginTop: space.xl, paddingHorizontal: space.lg },
+  action: { alignItems: 'center', flex: 1 },
+  actionIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  fiatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    marginTop: space.xxl,
+    marginHorizontal: space.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: 12,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  card: {
+    marginTop: space.md,
+    marginHorizontal: space.lg,
+    padding: space.lg,
     borderRadius: radius.xl,
     backgroundColor: colors.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  balance: { fontFamily: font.monoBold, fontSize: 36, letterSpacing: -1.4, color: colors.text, marginTop: 8 },
+  cardMenu: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  equity: { fontFamily: font.monoBold, fontSize: 28, letterSpacing: -1, color: colors.text, marginTop: space.lg },
+  chips: { gap: space.sm, paddingHorizontal: space.lg, marginTop: space.md },
+  toolbar: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, marginTop: space.md },
   info: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,30 +605,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.accentDim,
   },
-  resetLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: space.md },
   availRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: 12 },
-  ledgerIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
-  sep: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 68 },
-  amountBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 76,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface2,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-  },
-  amountInput: { fontFamily: font.monoBold, fontSize: 34, color: colors.text, minWidth: 120, textAlign: 'center', paddingVertical: 0 },
-  preset: {
-    flex: 1,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface2,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
 });

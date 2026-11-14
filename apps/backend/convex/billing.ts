@@ -13,6 +13,7 @@ import {
   type RzpPayment,
 } from "./lib/billing";
 import { patchAccount, recordPaidPayment } from "./lib/aggregates";
+import { patchOwned } from "./lib/owner";
 import { needsKyc } from "./lib/kyc";
 import { getAppConfig } from "./lib/appConfig";
 import { ownedAccount, viewerId } from "./lib/auth";
@@ -579,7 +580,8 @@ export const markPaid = internalMutation({
       ...(fee !== undefined ? { fee } : {}),
       ...(tax !== undefined ? { tax } : {}),
     });
-    await patchAccount(ctx, acc._id, { proUntil, ...(acc.firstPaidAt === undefined ? { firstPaidAt: now } : {}) });
+    // Pro is bought by the person, so it applies across every wallet they own.
+    await patchOwned(ctx, acc, { proUntil, ...(acc.firstPaidAt === undefined ? { firstPaidAt: now } : {}) });
     await recordPaidPayment(ctx, (await ctx.db.get(row._id))!);
     if (row.couponId) {
       const coupon = await ctx.db.get(row.couponId);

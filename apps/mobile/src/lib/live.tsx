@@ -20,6 +20,7 @@ import {
   type PendingOrder,
   type Position,
   type Quote,
+  type WalletKind,
 } from '@protrade/shared';
 import { useBoot } from './bootstrap';
 import { api, convex } from './convex';
@@ -64,6 +65,8 @@ const TONE: Record<AppNotification['kind'], 'success' | 'error' | 'info' | 'warn
 interface AccountRow {
   id: string;
   number: string;
+  kind: WalletKind;
+  label: string | null;
   accountType: AccountType | null;
   leverage: number;
   balance: string;
@@ -94,6 +97,8 @@ function snapshot(acct: AccountRow, board: BoardView | undefined): AccountSnapsh
   return {
     id: acct.id,
     number: acct.number,
+    kind: acct.kind,
+    label: acct.label,
     accountType: acct.accountType,
     currency: 'USD',
     leverage: acct.leverage,

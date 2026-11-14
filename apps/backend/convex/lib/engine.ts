@@ -1,11 +1,13 @@
 import {
   ConversionUnavailableError,
   D,
+  ACCOUNT_TYPE_INFO,
   REJECT_MESSAGES,
   accountMetrics,
   closePriceFor,
   commissionSides,
   dec,
+  minWithdrawalFor,
   money,
   openPriceFor,
   pendingSide,
@@ -32,6 +34,7 @@ import {
   type Side,
   type SymbolSpec,
   type Trade,
+  type WalletKind,
 } from "@protrade/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -51,6 +54,9 @@ export const reject = (code: RejectCode, detail?: string): Reject => ({
   code,
   message: detail ? `${REJECT_MESSAGES[code]}: ${detail}` : REJECT_MESSAGES[code],
 });
+
+/** A positive USD amount with at most two decimals, as the funds mutations accept it. */
+const AMOUNT_RE = /^\d+(\.\d{1,2})?$/;
 
 const SIDE_LABEL: Record<Side, string> = { buy: "Buy", sell: "Sell" };
 const TYPE_LABEL: Record<PendingType, string> = {
@@ -132,7 +138,15 @@ export async function notify(
   await ctx.db.insert("notifications", { accountId, kind, title, body, symbol, refId, read: false });
 }
 
-export async function createAccount(ctx: MutationCtx): Promise<Id<"accounts">> {
+/**
+ * Opens a wallet. The fiat wallet (one per user, made on sign-up) is the cash hub and starts with
+ * the demo balance; trading wallets the user opens later start empty and are funded by transfer.
+ */
+export async function createAccount(
+  ctx: MutationCtx,
+  opts: { kind?: WalletKind; label?: string; funded?: boolean; opened?: boolean } = {},
+): Promise<Id<"accounts">> {
+  const { kind = "trading", label, funded = true, opened = false } = opts;
   const cfg = await getAppConfig(ctx);
   let number = String(Math.floor(50_000_000 + Math.random() * 10_000_000));
   while (await ctx.db.query("accounts").withIndex("by_number", (q) => q.eq("number", number)).first()) {
@@ -140,6 +154,9 @@ export async function createAccount(ctx: MutationCtx): Promise<Id<"accounts">> {
   }
   const id = await ctx.db.insert("accounts", {
     number,
+    kind,
+    ...(label === undefined ? {} : { label }),
+    ...(opened ? { opened: true } : {}),
     leverage: cfg.defaultLeverage,
     balance: "0.00",
     status: "ACTIVE",
@@ -152,20 +169,65 @@ export async function createAccount(ctx: MutationCtx): Promise<Id<"accounts">> {
     createdAt: Date.now(),
   });
   await addAccount(ctx, id);
-  await ledger(ctx, id, "DEPOSIT", money(cfg.demoStartingBalance), null, "Starting balance");
+  if (funded) await ledger(ctx, id, "DEPOSIT", money(cfg.demoStartingBalance), null, "Starting balance");
   return id;
 }
 
 export async function addFunds(ctx: MutationCtx, accountId: string, amount: string): Promise<Result<{}>> {
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
-  if (!/^\d+(\.\d{1,2})?$/.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
+  if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
   const cap = (await getAppConfig(ctx)).maxVirtualBalance;
   if (dec(acc.balance).plus(amount).gt(cap)) {
     return reject("INVALID_REQUEST", `balance is capped at $${Number(cap).toLocaleString("en-US")}`);
   }
   await ledger(ctx, acc._id, "DEPOSIT", money(amount), null, "Funds added");
   await notify(ctx, acc._id, "funds_added", "Funds added", `$${money(amount)} credited to your account.`);
+  return { ok: true };
+}
+
+/**
+ * What can actually leave a wallet right now. On the fiat wallet that is simply its balance; on a
+ * trading wallet the open positions keep their margin, so only free margin (never more than the
+ * balance, at the last valid quotes) can go.
+ */
+export async function availableOf(ctx: QueryCtx, market: Market, acc: Doc<"accounts">) {
+  if (acc.kind === "fiat") {
+    const b = dec(acc.balance);
+    return b.gt(0) ? b.toDecimalPlaces(2, D.ROUND_DOWN) : dec(0);
+  }
+  const { m } = metrics(market, acc, await positionsOf(ctx, acc._id));
+  const cap = m.freeMargin.lt(acc.balance) ? m.freeMargin : dec(acc.balance);
+  return cap.gt(0) ? cap.toDecimalPlaces(2, D.ROUND_DOWN) : dec(0);
+}
+
+/**
+ * Moves virtual funds between two wallets of the same user, in one transaction: the debit and the
+ * credit either both land or neither does. Both ledger rows share a transfer id so the two halves
+ * can be matched up later. The caller must already have checked that both wallets are the user's.
+ */
+export async function transferFunds(
+  ctx: MutationCtx,
+  market: Market,
+  from: Doc<"accounts">,
+  to: Doc<"accounts">,
+  amount: string,
+): Promise<Result<{}>> {
+  if (from._id === to._id) return reject("INVALID_REQUEST", "pick two different wallets");
+  if (from.status === "BLOCKED" || to.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
+  if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
+  const available = await availableOf(ctx, market, from);
+  if (dec(amount).gt(available)) {
+    return reject("NOT_ENOUGH_MONEY", `available to transfer $${money(available)}`);
+  }
+  const cap = (await getAppConfig(ctx)).maxVirtualBalance;
+  if (dec(to.balance).plus(amount).gt(cap)) {
+    return reject("INVALID_REQUEST", `balance is capped at $${Number(cap).toLocaleString("en-US")}`);
+  }
+  const transferId = crypto.randomUUID();
+  await ledger(ctx, from._id, "TRANSFER_OUT", money(dec(amount).neg()), transferId, `Transfer to #${to.number}`);
+  await ledger(ctx, to._id, "TRANSFER_IN", money(amount), transferId, `Transfer from #${from.number}`);
+  await notify(ctx, to._id, "funds_added", "Transfer received", `$${money(amount)} moved in from #${from.number}.`);
   return { ok: true };
 }
 
@@ -182,10 +244,13 @@ export async function withdrawFunds(
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
   if (acc.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
-  if (!/^\d+(\.\d{1,2})?$/.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
-  const { m } = metrics(market, acc, await positionsOf(ctx, acc._id));
-  const cap = m.freeMargin.lt(acc.balance) ? m.freeMargin : dec(acc.balance);
-  const available = cap.gt(0) ? cap.toDecimalPlaces(2, D.ROUND_DOWN) : dec(0);
+  if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
+  const min = dec(minWithdrawalFor(acc.accountType));
+  if (min.gt(0) && dec(amount).lt(min)) {
+    const name = ACCOUNT_TYPE_INFO[acc.accountType!].name;
+    return reject("INVALID_REQUEST", `minimum withdrawal on a ${name} account is $${money(min)}`);
+  }
+  const available = await availableOf(ctx, market, acc);
   if (dec(amount).gt(available)) {
     return reject("NOT_ENOUGH_MONEY", `available to withdraw $${money(available)}`);
   }
@@ -247,7 +312,7 @@ function value(market: Market, p: Doc<"positions">): string {
   }
 }
 
-function metrics(market: Market, account: Doc<"accounts">, positions: Doc<"positions">[]) {
+export function metrics(market: Market, account: Doc<"accounts">, positions: Doc<"positions">[]) {
   const valued = positions.map((p) => ({ row: p, pnl: value(market, p) }));
   const m = accountMetrics(
     account.balance,
@@ -266,6 +331,8 @@ export async function placeOrder(
 ): Promise<PlaceOrderResult> {
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
+  // The fiat wallet is a cash hub, not a trading account: fund a trading wallet and trade there.
+  if (acc.kind === "fiat") return reject("INVALID_REQUEST", "the fiat wallet can't trade — transfer to a trading wallet first");
   const key = req.idempotencyKey.slice(0, 100);
   const prior = await ctx.db
     .query("idempotency")

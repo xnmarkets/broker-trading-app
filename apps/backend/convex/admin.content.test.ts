@@ -156,12 +156,15 @@ describe("exports and seed", () => {
     await as.mutation(api.admin.exports.start, { kind: "users" });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const [job] = await as.query(api.admin.exports.mine, {});
-    expect(job).toMatchObject({ kind: "users", status: "done", rows: 1 });
+    // One signed-up user is two wallet rows: their fiat cash hub and their first trading wallet.
+    expect(job).toMatchObject({ kind: "users", status: "done", rows: 2 });
     const csv = await t.run(async (ctx) => {
       const row = await ctx.db.query("exports").first();
       return await (await ctx.storage.get(row!.fileId!))!.text();
     });
     expect(csv).toContain("+91 98•••••210");
+    expect(csv).toContain(",fiat,");
+    expect(csv).toContain(",trading,");
     expect(csv).not.toContain(ALICE.phoneNumber);
     const audit = await t.run(async (ctx) => ctx.db.query("adminAudit").first());
     expect(audit?.action).toBe("export.start");

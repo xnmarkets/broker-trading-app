@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { ProBadge, StatusBadge, TagList } from "@/components/common/badges";
+import { Badge } from "@/components/ui/badge";
 import { VirtualUsd } from "@/components/common/money";
 import { PageHeader } from "@/components/common/page-header";
 import { RelativeTime } from "@/components/common/time";
@@ -136,7 +137,24 @@ export default function UsersPage() {
 
 function userColumns(board: Board | undefined): ColumnDef<Row, unknown>[] {
   return [
-    { id: "number", header: "Account", accessorKey: "number", cell: ({ row }) => <AccountLink id={row.original.id} number={row.original.number} /> },
+    {
+      id: "number",
+      header: "Account",
+      accessorKey: "number",
+      // A user holds one fiat wallet plus their trading wallets, so each row says which it is.
+      cell: ({ row }) => (
+        <div className="flex items-center gap-2">
+          <AccountLink id={row.original.id} number={row.original.number} />
+          {row.original.kind === "fiat" ? (
+            <Badge variant="outline" className="text-[10px] font-normal">
+              Fiat
+            </Badge>
+          ) : row.original.label ? (
+            <span className="text-xs text-muted-foreground">{row.original.label}</span>
+          ) : null}
+        </div>
+      ),
+    },
     { id: "phone", header: "Phone", accessorKey: "phone", enableSorting: false, cell: ({ row }) => <span className="num text-muted-foreground">{row.original.phone}</span> },
     { id: "createdAt", header: "Signed up", accessorKey: "createdAt", cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{date(row.original.createdAt)}</span> },
     { id: "lastSeenAt", header: "Last active", accessorFn: (r) => r.lastSeenAt ?? 0, cell: ({ row }) => <RelativeTime ms={row.original.lastSeenAt} className="text-muted-foreground" /> },

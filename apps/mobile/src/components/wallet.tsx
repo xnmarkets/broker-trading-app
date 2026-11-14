@@ -1,0 +1,395 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { D, dec, type LedgerEntry, type WalletSummary } from '@protrade/shared';
+import { api, convex } from '@/lib/convex';
+import { dateTime, usd } from '@/lib/format';
+import { useApp } from '@/lib/store';
+import { toast } from '@/lib/toast';
+import { fiatOf, walletLabel } from '@/lib/wallets';
+import { colors, font, pnlColor, radius, space } from '@/theme';
+import { Sheet } from './Sheet';
+import { Button, EmptyState, Txt } from './ui';
+
+// Shared pieces of the wallet: how a ledger entry looks, how an amount is entered, and the sheets
+// for picking a wallet and moving money between two of them.
+
+export const LEDGER_META: Record<LedgerEntry['type'], { icon: keyof typeof Ionicons.glyphMap; label: string; tint: string }> = {
+  DEPOSIT: { icon: 'arrow-down', label: 'Deposit', tint: colors.up },
+  WITHDRAWAL: { icon: 'arrow-up', label: 'Withdrawal', tint: colors.down },
+  TRADE_PNL: { icon: 'swap-vertical', label: 'Trade P/L', tint: colors.accent },
+  COMMISSION: { icon: 'receipt-outline', label: 'Commission', tint: colors.textDim },
+  RESET: { icon: 'refresh', label: 'Account reset', tint: colors.warn },
+  ADMIN_ADJUSTMENT: { icon: 'person-circle-outline', label: 'Support adjustment', tint: colors.accent },
+  TRANSFER_IN: { icon: 'enter-outline', label: 'Transfer in', tint: colors.up },
+  TRANSFER_OUT: { icon: 'exit-outline', label: 'Transfer out', tint: colors.accent },
+};
+
+export function LedgerRow({ e }: { e: LedgerEntry }) {
+  const m = LEDGER_META[e.type];
+  return (
+    <View style={styles.row}>
+      <View style={[styles.ledgerIcon, { backgroundColor: `${m.tint}1F` }]}>
+        <Ionicons name={m.icon} size={16} color={m.tint} />
+      </View>
+      <View style={{ flex: 1, marginLeft: space.md, marginRight: space.md }}>
+        <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{m.label}</Txt>
+        <Txt v="small" numberOfLines={1} style={{ marginTop: 2, fontSize: 11.5 }}>
+          {e.note ?? ''} · {dateTime(e.createdAt)}
+        </Txt>
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Txt style={{ fontFamily: font.monoBold, fontSize: 14, color: pnlColor(e.amount) }}>{usd(e.amount, { sign: true })}</Txt>
+        <Txt v="monoSmall" style={{ fontSize: 11, marginTop: 2 }}>
+          {usd(e.balanceAfter)}
+        </Txt>
+      </View>
+    </View>
+  );
+}
+
+export function AmountPicker({
+  presets,
+  value,
+  onChange,
+  max,
+  maxLabel = 'Max',
+}: {
+  presets: string[];
+  value: string;
+  onChange: (v: string) => void;
+  /** Adds a chip that fills this amount. */
+  max?: string;
+  maxLabel?: string;
+}) {
+  return (
+    <View>
+      <View style={styles.amountBox}>
+        <Txt style={{ fontFamily: font.monoBold, fontSize: 30, color: colors.textDim }}>$</Txt>
+        <TextInput
+          value={value}
+          onChangeText={(t) => onChange(t.replace(/[^\d.]/g, ''))}
+          keyboardType="decimal-pad"
+          style={styles.amountInput}
+          selectTextOnFocus
+          placeholder="0"
+          placeholderTextColor={colors.textMute}
+        />
+      </View>
+      <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
+        {presets.map((p) => (
+          <Pressable
+            key={p}
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onChange(p);
+            }}
+            style={[styles.preset, value === p && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
+            <Txt style={{ fontFamily: font.mono, fontSize: 12.5, color: value === p ? colors.text : colors.textDim }}>
+              {Number(p) >= 1000 ? `$${Number(p) / 1000}k` : `$${p}`}
+            </Txt>
+          </Pressable>
+        ))}
+        {max !== undefined ? (
+          <Pressable
+            onPress={() => {
+              void Haptics.selectionAsync();
+              onChange(max);
+            }}
+            style={[styles.preset, value === max && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
+            <Txt style={{ fontFamily: font.semibold, fontSize: 12.5, color: value === max ? colors.text : colors.textDim }}>{maxLabel}</Txt>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** One wallet in a picker list, showing what it holds and whether it is the current choice. */
+function WalletOption({ w, selected, onPress }: { w: WalletSummary; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      style={[styles.option, selected && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
+      <View style={{ flex: 1 }}>
+        <Txt style={{ fontFamily: font.semibold, fontSize: 14.5, color: colors.text }}>{walletLabel(w)}</Txt>
+        <Txt v="small" style={{ marginTop: 3, fontSize: 12 }}>
+          {w.kind === 'fiat' ? 'Balance' : 'Available'} {usd(w.kind === 'fiat' ? w.balance : w.available)} · #{w.number}
+        </Txt>
+      </View>
+      <Ionicons
+        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+        size={22}
+        color={selected ? colors.accent : colors.textMute}
+      />
+    </Pressable>
+  );
+}
+
+/** The "pick a wallet" sheet used for both sides of a transfer. */
+export function WalletPickerSheet({
+  visible,
+  title,
+  wallets,
+  selectedId,
+  onPick,
+  onClose,
+  onCreate,
+  createLabel = 'Open another wallet',
+  createDisabled = false,
+}: {
+  visible: boolean;
+  title: string;
+  wallets: WalletSummary[];
+  selectedId: string | null;
+  onPick: (id: string) => void;
+  onClose: () => void;
+  /** Shown as a footer action when the user may open a further wallet. */
+  onCreate?: () => void;
+  createLabel?: string;
+  createDisabled?: boolean;
+}) {
+  return (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={title}
+      footer={onCreate ? <Button title={createLabel} icon="add" tone="secondary" size="lg" disabled={createDisabled} onPress={onCreate} /> : undefined}>
+      <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: space.sm, paddingBottom: space.sm }}>
+        {wallets.map((w) => (
+          <WalletOption
+            key={w.id}
+            w={w}
+            selected={w.id === selectedId}
+            onPress={() => {
+              onPick(w.id);
+              onClose();
+            }}
+          />
+        ))}
+        {wallets.length === 0 ? <EmptyState icon="wallet-outline" title="No other wallet" body="Open another wallet to move funds between them." /> : null}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+/**
+ * Moves funds between two of the user's own wallets. Defaults to fiat → the wallet being traded,
+ * which is the common direction: money comes in through the cash hub and goes out to trade.
+ */
+export function TransferSheet({ visible, onClose, wallets }: { visible: boolean; onClose: () => void; wallets: WalletSummary[] }) {
+  const activeId = useApp((s) => s.accountId);
+  // Null means "whatever the default is": the legs are derived below, so the sheet still shows the
+  // right wallets while they are loading, and an explicit pick simply overrides the default.
+  const [fromPick, setFromPick] = useState<string | null>(null);
+  const [toPick, setToPick] = useState<string | null>(null);
+  const [amount, setAmount] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState<'from' | 'to' | null>(null);
+  const [wasVisible, setWasVisible] = useState(visible);
+
+  // Each time the sheet opens it starts fresh, adjusted during render rather than in an effect.
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      setFromPick(null);
+      setToPick(null);
+      setAmount('');
+      setError(null);
+    }
+  }
+
+  const fiat = fiatOf(wallets);
+  const active = wallets.find((w) => w.id === activeId) ?? wallets.find((w) => w.kind !== 'fiat') ?? null;
+  // Money usually flows cash hub → the wallet being traded, so that's what both legs default to.
+  const defaultFrom = fiat ?? active;
+  const defaultTo = active && active.id !== defaultFrom?.id ? active : (wallets.find((w) => w.id !== defaultFrom?.id) ?? null);
+  const from = (fromPick ? wallets.find((w) => w.id === fromPick) : null) ?? defaultFrom;
+  const to = (toPick ? wallets.find((w) => w.id === toPick) : null) ?? defaultTo;
+  const fromId = from?.id ?? null;
+  const toId = to?.id ?? null;
+  const max = from?.available ?? '0.00';
+  const isAmount = /^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
+  const over = isAmount && dec(amount).gt(max);
+  const valid = isAmount && !over && from !== null && to !== null && from.id !== to.id;
+
+  const presets = useMemo(() => {
+    const avail = dec(max);
+    // Quarter, half and all of what's there, so the chips mean something whatever the balance is.
+    const parts = [avail.div(4), avail.div(2)].map((d) => d.toDecimalPlaces(2, D.ROUND_DOWN));
+    return parts.filter((d) => d.gt(0)).map((d) => d.toFixed(2));
+  }, [max]);
+
+  const swap = () => {
+    void Haptics.selectionAsync();
+    setFromPick(toId);
+    setToPick(fromId);
+    setError(null);
+  };
+
+  const submit = async () => {
+    if (!valid || !from || !to) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await convex.mutation(api.accounts.transfer, { fromAccountId: from.id, toAccountId: to.id, amount });
+      if (!res.ok) throw new Error(res.message);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast({ tone: 'success', title: `${usd(amount)} transferred`, body: `${walletLabel(from)} → ${walletLabel(to)}` });
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Sheet
+        visible={visible}
+        onClose={onClose}
+        title="Transfer"
+        subtitle="Move funds between your own wallets"
+        footer={
+          <Button
+            title={valid ? `Transfer ${usd(amount)}` : over ? 'Amount exceeds available' : 'Enter an amount'}
+            size="lg"
+            disabled={!valid}
+            loading={busy}
+            onPress={submit}
+          />
+        }>
+        <View style={styles.legs}>
+          <Pressable style={styles.leg} onPress={() => setPicking('from')}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={[styles.dot, { backgroundColor: colors.accent }]} />
+              <Txt v="caption">From</Txt>
+            </View>
+            <View style={{ flex: 1, alignItems: 'flex-end' }}>
+              <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{from ? walletLabel(from) : 'Select'}</Txt>
+              {from ? (
+                <Txt v="small" style={{ fontSize: 11.5, marginTop: 2 }}>
+                  Available {usd(from.available)}
+                </Txt>
+              ) : null}
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.textMute} />
+          </Pressable>
+
+          <View style={styles.legLine} />
+
+          <Pressable style={styles.leg} onPress={() => setPicking('to')}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={[styles.dot, { backgroundColor: colors.up }]} />
+              <Txt v="caption">To</Txt>
+            </View>
+            <View style={{ flex: 1, alignItems: 'flex-end' }}>
+              <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{to ? walletLabel(to) : 'Select'}</Txt>
+              {to ? (
+                <Txt v="small" style={{ fontSize: 11.5, marginTop: 2 }}>
+                  Balance {usd(to.balance)}
+                </Txt>
+              ) : null}
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={colors.textMute} />
+          </Pressable>
+
+          <Pressable onPress={swap} hitSlop={10} style={styles.swap}>
+            <Ionicons name="swap-vertical" size={18} color={colors.text} />
+          </Pressable>
+        </View>
+
+        <Txt v="caption" style={{ marginTop: space.lg, marginBottom: space.sm }}>
+          Amount
+        </Txt>
+        <AmountPicker presets={presets} value={amount} onChange={setAmount} max={dec(max).gt(0) ? max : undefined} maxLabel="Transfer all" />
+
+        {from && from.kind !== 'fiat' && dec(from.balance).gt(from.available) ? (
+          <Txt v="small" style={{ marginTop: space.md, fontSize: 12, lineHeight: 17 }}>
+            Margin held by open positions on {walletLabel(from)} can’t be moved. Close positions to free it up.
+          </Txt>
+        ) : null}
+        {error ? (
+          <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
+            {error}
+          </Txt>
+        ) : null}
+      </Sheet>
+
+      <WalletPickerSheet
+        visible={picking !== null}
+        title={picking === 'to' ? 'Transfer to' : 'Transfer from'}
+        wallets={picking === 'to' ? wallets.filter((w) => w.id !== fromId) : wallets.filter((w) => w.id !== toId)}
+        selectedId={picking === 'to' ? toId : fromId}
+        onPick={(id) => (picking === 'to' ? setToPick(id) : setFromPick(id))}
+        onClose={() => setPicking(null)}
+      />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: 12 },
+  ledgerIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  amountBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 76,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+  amountInput: { fontFamily: font.monoBold, fontSize: 34, color: colors.text, minWidth: 120, textAlign: 'center', paddingVertical: 0 },
+  preset: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  option: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  legs: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: space.md,
+  },
+  leg: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 58 },
+  legLine: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginLeft: 52 },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  swap: {
+    position: 'absolute',
+    right: space.md,
+    top: '50%',
+    marginTop: -16,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+});

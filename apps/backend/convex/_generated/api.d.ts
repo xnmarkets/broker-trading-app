@@ -55,6 +55,7 @@ import type * as lib_legal from "../lib/legal.js";
 import type * as lib_limits from "../lib/limits.js";
 import type * as lib_market from "../lib/market.js";
 import type * as lib_mock from "../lib/mock.js";
+import type * as lib_owner from "../lib/owner.js";
 import type * as lib_plans from "../lib/plans.js";
 import type * as lib_shape from "../lib/shape.js";
 import type * as market from "../market.js";
@@ -117,6 +118,7 @@ declare const fullApi: ApiFromModules<{
   "lib/limits": typeof lib_limits;
   "lib/market": typeof lib_market;
   "lib/mock": typeof lib_mock;
+  "lib/owner": typeof lib_owner;
   "lib/plans": typeof lib_plans;
   "lib/shape": typeof lib_shape;
   market: typeof market;

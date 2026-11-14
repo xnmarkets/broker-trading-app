@@ -8,7 +8,7 @@ import { toast } from '@/lib/toast';
 import { space } from '@/theme';
 import { Chip, Txt } from './ui';
 
-const FALLBACK_LEVERAGES = [10, 30, 50, 100, 200, 500];
+const FALLBACK_LEVERAGES = [100, 200, 300, 400, 500, 1000, 2000];
 
 /** Leverage chips for the account (Home quick action sheet and Settings). Applies to new positions. */
 export function LeveragePicker({ onChanged }: { onChanged?: (leverage: number) => void }) {

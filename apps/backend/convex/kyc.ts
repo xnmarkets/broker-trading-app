@@ -8,6 +8,7 @@ import { maskPhone } from "./lib/ids";
 import { kycStateOf } from "./lib/kyc";
 import { rateLimiter } from "./lib/limits";
 import { kycDetailsFields, kycStatus } from "./schema";
+import { patchOwned } from "./lib/owner";
 
 // Identity verification (KYC) from the app. The user uploads each document straight to Convex file
 // storage (generateUploadUrl), then submits the form with the storage ids. An admin reviews it in
@@ -74,12 +75,11 @@ export const submit = mutation({
     details: detailsV,
     idFront: v.id("_storage"),
     idBack: v.union(v.id("_storage"), v.null()),
-    addressDoc: v.id("_storage"),
     /** The "information is true and the documents are mine" checkbox. */
     confirmed: v.boolean(),
   },
   returns: v.union(v.object({ ok: v.literal(true) }), failV),
-  handler: async (ctx, { accountId, details, idFront, idBack, addressDoc, confirmed }) => {
+  handler: async (ctx, { accountId, details, idFront, idBack, confirmed }) => {
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return fail("Account not found.");
     const state = kycStateOf(acc);
@@ -93,7 +93,7 @@ export const submit = mutation({
 
     const idSpec = KYC_ID_TYPES.find((t) => t.value === d.idType)!;
     if (idSpec.back && !idBack) return fail(`Upload the back side of your ${idSpec.label}.`);
-    const files = [idFront, ...(idSpec.back && idBack ? [idBack] : []), addressDoc];
+    const files = [idFront, ...(idSpec.back && idBack ? [idBack] : [])];
     if (new Set(files).size !== files.length) return fail("Each document must be a different file.");
     for (const f of files) {
       const bad = await checkFile(ctx, f);
@@ -110,13 +110,13 @@ export const submit = mutation({
       ...d,
       idFront,
       idBack: idSpec.back ? idBack : null,
-      addressDoc,
       submittedAt: now,
       reviewedAt: null,
       reviewedBy: null,
       rejectReason: null,
     });
-    await ctx.db.patch(acc._id, { kycStatus: "pending" });
+    // Identity belongs to the person, not one wallet: keep every wallet of theirs in step.
+    await patchOwned(ctx, acc, { kycStatus: "pending" });
     await ctx.db.insert("activity", {
       kind: "kyc_submitted",
       accountId: acc._id,

@@ -121,8 +121,47 @@ export interface Trade {
   reason: CloseReason;
 }
 
-/** ADMIN_ADJUSTMENT is a virtual credit or debit made by support; it is never linked to a payment. */
-export type LedgerType = 'DEPOSIT' | 'WITHDRAWAL' | 'TRADE_PNL' | 'COMMISSION' | 'RESET' | 'ADMIN_ADJUSTMENT';
+/**
+ * ADMIN_ADJUSTMENT is a virtual credit or debit made by support; it is never linked to a payment.
+ * TRANSFER_IN / TRANSFER_OUT are the two halves of a move between two wallets of the same user;
+ * both carry the other wallet's number in the note and share a transfer id in refId.
+ */
+export type LedgerType =
+  | 'DEPOSIT'
+  | 'WITHDRAWAL'
+  | 'TRADE_PNL'
+  | 'COMMISSION'
+  | 'RESET'
+  | 'ADMIN_ADJUSTMENT'
+  | 'TRANSFER_IN'
+  | 'TRANSFER_OUT';
+
+/**
+ * Every user has exactly one 'fiat' wallet, created with the account: it is the cash hub that
+ * deposits land in and withdrawals leave from, and it never trades. 'trading' wallets are the ones
+ * the user creates (up to MAX_TRADING_WALLETS) and trades on; they are funded by transfer.
+ */
+export type WalletKind = 'fiat' | 'trading';
+
+/** Trading wallets a user may create, over and above their one fiat wallet. */
+export const MAX_TRADING_WALLETS = 5;
+
+/** One of the user's wallets, as listed in the switcher and the transfer From/To pickers. */
+export interface WalletSummary {
+  id: string;
+  number: string;
+  kind: WalletKind;
+  /** User-set name, or null to fall back to the generated label. */
+  label: string | null;
+  /** Null on a fiat wallet, which has no account type. */
+  accountType: AccountType | null;
+  balance: string;
+  /** Live equity for a trading wallet; equals balance on the fiat wallet. */
+  equity: string;
+  /** What can leave this wallet right now: balance on fiat, free margin on a trading wallet. */
+  available: string;
+  createdAt: number;
+}
 
 export interface LedgerEntry {
   id: string;
@@ -137,6 +176,9 @@ export interface LedgerEntry {
 export interface AccountSnapshot {
   id: string;
   number: string;
+  kind: WalletKind;
+  /** User-set name, or null to fall back to the generated label. */
+  label: string | null;
   /** Null until the user picks one; priced as Standard meanwhile. */
   accountType: AccountType | null;
   currency: 'USD';

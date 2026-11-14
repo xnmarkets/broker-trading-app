@@ -10,7 +10,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Id } from '@protrade/backend/convex/_generated/dataModel';
 import {
   COUNTRIES,
-  KYC_ADDRESS_DOCS,
   KYC_EMPLOYMENT_STATUSES,
   KYC_FUND_SOURCES,
   KYC_GENDERS,
@@ -37,12 +36,12 @@ import { colors, font, radius, space } from '@/theme';
 type IconName = ComponentProps<typeof Ionicons>['name'];
 type Option = { value: string; label: string };
 
-const STEP_LABEL: Record<KycStep, string> = { personal: 'Personal', employment: 'Employment', identity: 'Identity', address: 'Address' };
+const STEP_LABEL: Record<KycStep, string> = { personal: 'Personal', employment: 'Employment', identity: 'Identity' };
 const ID_ICON: Record<KycIdType, IconName> = { aadhaar: 'card-outline', passport: 'book-outline', pan: 'id-card-outline', driving_licence: 'car-outline' };
 const asOptions = (list: readonly string[]): Option[] => list.map((x) => ({ value: x, label: x }));
 const COUNTRY_OPTIONS = asOptions(COUNTRIES);
 
-type Slot = 'idFront' | 'idBack' | 'addressDoc';
+type Slot = 'idFront' | 'idBack';
 type Upload = { file: PickedFile; storageId: Id<'_storage'> | null; busy: boolean; error: string | null };
 
 const EMPTY: KycDetails = {
@@ -56,7 +55,6 @@ const EMPTY: KycDetails = {
   sourceOfFunds: '',
   annualIncome: '',
   idType: 'aadhaar',
-  addressDocType: '',
 };
 
 /** "1994-03-12" ↔ "12/03/1994". */
@@ -174,8 +172,13 @@ function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectR
       if (!u.storageId) return `Upload ${what} again.`;
       return null;
     };
-    if (stepId === 'identity') return ready('idFront', `the front side of your ${idSpec.label}`) ?? (idSpec.back ? ready('idBack', `the back side of your ${idSpec.label}`) : null);
-    if (stepId === 'address') return ready('addressDoc', 'your proof of address') ?? (confirmed ? null : 'Tick the box to confirm your information.');
+    if (stepId === 'identity') {
+      return (
+        ready('idFront', `the front side of your ${idSpec.label}`) ??
+        (idSpec.back ? ready('idBack', `the back side of your ${idSpec.label}`) : null) ??
+        (confirmed ? null : 'Tick the box to confirm your information.')
+      );
+    }
     return null;
   };
 
@@ -208,7 +211,6 @@ function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectR
         details: details(),
         idFront: uploads.idFront!.storageId!,
         idBack: idSpec.back ? uploads.idBack!.storageId! : null,
-        addressDoc: uploads.addressDoc!.storageId!,
         confirmed,
       });
       if (!res.ok) throw new Error(res.message);
@@ -301,7 +303,7 @@ function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectR
                 <Select title="Annual income" options={KYC_INCOME_RANGES} value={form.annualIncome} onChange={(v) => set('annualIncome', v)} placeholder="Select annual income range" />
               </Field>
             </>
-          ) : stepId === 'identity' ? (
+          ) : (
             <>
               <CardTitle icon="id-card-outline" title="Identity Proof (ID Document)" />
               <Txt style={styles.label}>Select ID Type</Txt>
@@ -330,16 +332,6 @@ function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectR
                 <UploadBox label={idSpec.back ? 'Front side' : 'Photo page / front'} upload={uploads.idFront} onPick={(f) => void pick('idFront', f)} />
                 {idSpec.back ? <UploadBox label="Back side" upload={uploads.idBack} onPick={(f) => void pick('idBack', f)} /> : null}
               </View>
-              <Hint />
-            </>
-          ) : (
-            <>
-              <CardTitle icon="home-outline" title="Proof of Address" />
-              <Field label="Select Document Type">
-                <Select title="Proof of address" options={KYC_ADDRESS_DOCS} value={form.addressDocType} onChange={(v) => set('addressDocType', v)} placeholder="Select proof of address" />
-              </Field>
-              <Txt style={styles.label}>Upload Proof of Address</Txt>
-              <UploadBox label="Proof of address" upload={uploads.addressDoc} onPick={(f) => void pick('addressDoc', f)} wide />
               <Hint />
               <Pressable
                 onPress={() => {

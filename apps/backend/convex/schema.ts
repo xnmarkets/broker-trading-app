@@ -30,7 +30,12 @@ export const ledgerType = v.union(
   v.literal("RESET"),
   /** Virtual credit or debit by an admin. Never linked to a payment; the note carries the reason. */
   v.literal("ADMIN_ADJUSTMENT"),
+  /** The two halves of a transfer between two wallets of the same user; refId is the transfer id. */
+  v.literal("TRANSFER_IN"),
+  v.literal("TRANSFER_OUT"),
 );
+/** A user's one cash hub ("fiat") versus the trading wallets they create. */
+export const walletKind = v.union(v.literal("fiat"), v.literal("trading"));
 export const notificationKind = v.union(
   v.literal("order_filled"),
   v.literal("pending_triggered"),
@@ -168,7 +173,6 @@ export const kycDetailsFields = {
   sourceOfFunds: v.string(),
   annualIncome: v.string(),
   idType: kycIdType,
-  addressDocType: v.string(),
 };
 
 export const timeframe = v.union(
@@ -218,6 +222,19 @@ export const boardQuote = v.object({
 export default defineSchema({
   accounts: defineTable({
     number: v.string(),
+    /**
+     * Unset on rows from before wallets existed, which are trading wallets. Each owner has exactly
+     * one "fiat" wallet: deposits land there, withdrawals leave from it, and it never trades.
+     */
+    kind: v.optional(walletKind),
+    /** User-set wallet name. Unset = show the generated label (account type + number). */
+    label: v.optional(v.string()),
+    /**
+     * True on a trading wallet the user opened themselves, after signing up. Their first wallet and
+     * their fiat wallet are not "opened", which is how the sign-up metrics count one row per person
+     * however many extra wallets they go on to open.
+     */
+    opened: v.optional(v.boolean()),
     leverage: v.number(),
     balance: v.string(),
     status: v.union(v.literal("ACTIVE"), v.literal("BLOCKED")),
@@ -804,7 +821,9 @@ export default defineSchema({
     accountId: v.id("accounts"),
     status: kycReviewStatus,
     ...kycDetailsFields,
-    /** Legacy: the contact step was removed; only early submissions have these. */
+    /** Legacy: the contact and address steps were removed; only earlier submissions have these. */
+    addressDocType: v.optional(v.string()),
+    addressDoc: v.optional(v.id("_storage")),
     email: v.optional(v.string()),
     phone: v.optional(v.string()),
     address: v.optional(v.string()),
@@ -814,7 +833,6 @@ export default defineSchema({
     idFront: v.id("_storage"),
     /** Null for ID types with one side (PAN). */
     idBack: v.union(v.id("_storage"), v.null()),
-    addressDoc: v.id("_storage"),
     submittedAt: v.number(),
     reviewedAt: v.union(v.number(), v.null()),
     reviewedBy: v.union(v.id("admins"), v.null()),

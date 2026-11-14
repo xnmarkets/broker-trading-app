@@ -81,6 +81,7 @@ export const KYC_ID_TYPES: readonly { value: KycIdType; label: string; back: boo
   { value: 'driving_licence', label: 'Driving Licence', back: true },
 ];
 
+/** Legacy: the address step was removed; only earlier submissions carry these codes. */
 export const KYC_ADDRESS_DOCS = [
   { value: 'utility_bill', label: 'Utility bill (last 3 months)' },
   { value: 'bank_statement', label: 'Bank statement (last 3 months)' },
@@ -140,10 +141,9 @@ export interface KycDetails {
   sourceOfFunds: string;
   annualIncome: string;
   idType: KycIdType;
-  addressDocType: string;
 }
 
-export const KYC_STEPS = ['personal', 'employment', 'identity', 'address'] as const;
+export const KYC_STEPS = ['personal', 'employment', 'identity'] as const;
 export type KycStep = (typeof KYC_STEPS)[number];
 
 /** Trims and canonicalises what the user typed (the server stores this form). */
@@ -183,8 +183,6 @@ export function validateKycStep(step: KycStep, d: KycDetails, now: number): stri
       return null;
     case 'identity':
       return KYC_ID_TYPES.some((t) => t.value === d.idType) ? null : 'Select an ID type.';
-    case 'address':
-      return isKycOption(KYC_ADDRESS_DOCS, d.addressDocType) ? null : 'Select a proof of address document.';
   }
 }
 

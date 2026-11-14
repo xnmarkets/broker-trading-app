@@ -7,6 +7,7 @@ import { patchAccount } from "../lib/aggregates";
 import { maskPhone } from "../lib/ids";
 import { kycStateOf } from "../lib/kyc";
 import { kycDetailsFields, kycIdType, kycReviewStatus, kycStatus } from "../schema";
+import { patchOwned } from "../lib/owner";
 import { accountOr404, audit, invalid, requireAdmin, requireReason, type Me } from "./lib";
 import { pageV } from "./shape";
 
@@ -98,7 +99,7 @@ export const get = query({
     v.null(),
     v.object({
       row: rowV,
-      details: v.object(kycDetailsFields),
+      details: v.object({ ...kycDetailsFields, addressDocType: v.optional(v.string()) }),
       rejectReason: v.union(v.string(), v.null()),
       files: v.object({ idFront: fileV, idBack: fileV, addressDoc: fileV }),
       account: v.object({
@@ -132,12 +133,12 @@ export const get = query({
       .order("desc")
       .take(20);
     const details = {} as Record<string, unknown>;
-    for (const k of Object.keys(kycDetailsFields)) details[k] = (s as Record<string, unknown>)[k];
+    for (const k of [...Object.keys(kycDetailsFields), "addressDocType"]) details[k] = (s as Record<string, unknown>)[k];
     return {
       row: await toRow(ctx, s),
       details: details as typeof s,
       rejectReason: s.rejectReason,
-      files: { idFront: await fileOf(ctx, s.idFront), idBack: await fileOf(ctx, s.idBack), addressDoc: await fileOf(ctx, s.addressDoc) },
+      files: { idFront: await fileOf(ctx, s.idFront), idBack: await fileOf(ctx, s.idBack), addressDoc: await fileOf(ctx, s.addressDoc ?? null) },
       account: {
         number: acc.number,
         status: acc.status,
@@ -175,7 +176,8 @@ async function decide(
   const acc = await accountOr404(ctx, s.accountId);
   const now = Date.now();
   await ctx.db.patch(submissionId, { status: to, reviewedAt: now, reviewedBy: me.admin._id, rejectReason: to === "rejected" ? reason : null });
-  await patchAccount(ctx, acc._id, { kycStatus: to });
+  // The decision is about the person, so it lands on every wallet they own.
+  await patchOwned(ctx, acc, { kycStatus: to });
   const idLabel = kycLabel(KYC_ID_TYPES, s.idType);
   await audit(ctx, me, {
     action: from === "approved" ? "kyc.revoke" : to === "approved" ? "kyc.approve" : "kyc.reject",

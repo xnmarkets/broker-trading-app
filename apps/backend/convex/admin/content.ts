@@ -157,7 +157,7 @@ export const saveConfig = mutation({
     }
     if (Number(c.demoStartingBalance) > Number(c.maxVirtualBalance)) throw invalid("The starting balance can't exceed the max virtual balance.");
     const opts = [...new Set(c.leverageOptions)].sort((a, b) => a - b);
-    if (opts.length === 0 || opts.length > 12 || opts.some((x) => !Number.isInteger(x) || x < 1 || x > 1000)) throw invalid("Leverage options: 1–12 whole numbers between 1 and 1000.");
+    if (opts.length === 0 || opts.length > 12 || opts.some((x) => !Number.isInteger(x) || x < 1 || x > 2000)) throw invalid("Leverage options: 1–12 whole numbers between 1 and 2000.");
     if (!opts.includes(c.defaultLeverage)) throw invalid("The default leverage must be one of the options.");
     if (c.supportEmail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.supportEmail)) throw invalid("Support email doesn't look right.");
     for (const p of [c.supportPhone, c.supportWhatsApp]) if (p && !/^\+?\d[\d\s-]{6,16}$/.test(p)) throw invalid("Phone numbers look like +91 98765 43210.");

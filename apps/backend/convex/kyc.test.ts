@@ -18,7 +18,6 @@ const DETAILS = {
   sourceOfFunds: "salary",
   annualIncome: "10k_25k",
   idType: "aadhaar" as const,
-  addressDocType: "utility_bill",
 };
 
 /** A fresh (not KYC-approved) account for Alice. */
@@ -33,7 +32,7 @@ const store = (t: T, type = "image/jpeg", bytes = 1024) =>
   });
 
 async function files(t: T) {
-  return { idFront: await store(t), idBack: await store(t), addressDoc: await store(t, "application/pdf") };
+  return { idFront: await store(t), idBack: await store(t) };
 }
 
 async function submit(t: T, accountId: string, patch: Partial<typeof DETAILS> = {}, who = ALICE) {
@@ -100,7 +99,7 @@ describe("KYC submission and review", () => {
     const detail = (await support.as.query(api.admin.kyc.get, { submissionId: id }))!;
     expect(detail.details).toMatchObject({ fullName: "Asha Verma", country: "India" });
     expect(detail.files.idFront).toMatchObject({ contentType: "image/jpeg", size: 1024 });
-    expect(detail.files.addressDoc?.url).toBeTruthy();
+    expect(detail.files.idBack?.url).toBeTruthy();
 
     await support.as.mutation(api.admin.kyc.approve, { submissionId: id });
     await expectCode(support.as.mutation(api.admin.kyc.approve, { submissionId: id }), "INVALID");
