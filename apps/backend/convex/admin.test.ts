@@ -6,7 +6,7 @@ import type { Id } from "./_generated/dataModel";
 import { hmacSha256Hex } from "./lib/billing";
 import { createAccount } from "./lib/engine";
 import { istDay } from "./lib/ids";
-import { ALICE, BOB, asAdmin, claim, expectCode, key, seedBoard, stubAdminEnv, symbolSettings, type T } from "../test/admin";
+import { ALICE, BOB, asAdmin, claim, expectCode, key, pinMarketOpen, seedBoard, stubAdminEnv, symbolSettings, type T } from "../test/admin";
 import { setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -44,7 +44,10 @@ async function paidPayment(t: T, accountId: Id<"accounts">, opts: { amount?: num
 const positionIdOf = (res: unknown) => (res as { position: { id: string } }).position.id;
 
 describe("admin actions", () => {
-  beforeEach(() => stubAdminEnv());
+  beforeEach(() => {
+    stubAdminEnv();
+    pinMarketOpen();
+  });
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -176,8 +179,14 @@ describe("admin actions", () => {
 });
 
 describe("symbol settings in the engine", () => {
-  beforeEach(() => stubAdminEnv());
-  afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => {
+    stubAdminEnv();
+    pinMarketOpen();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
 
   it("pausing a symbol blocks new orders but still allows closing", async () => {
     const t = setupTest(modules);
@@ -250,8 +259,14 @@ describe("symbol settings in the engine", () => {
 });
 
 describe("outage: close all at the last valid price", () => {
-  beforeEach(() => stubAdminEnv());
-  afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => {
+    stubAdminEnv();
+    pinMarketOpen();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
 
   it("closes buys at the bid and sells at the ask, cancels orders, books the ledger, and is idempotent", async () => {
     const t = setupTest(modules);
@@ -470,8 +485,14 @@ describe("broadcasts", () => {
 });
 
 describe("daily stats roll-up", () => {
-  beforeEach(() => stubAdminEnv());
-  afterEach(() => vi.unstubAllEnvs());
+  beforeEach(() => {
+    stubAdminEnv();
+    pinMarketOpen();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
 
   it("counts one IST day of sign-ups, activity, trading, revenue, refunds and risk", async () => {
     const t = setupTest(modules);
@@ -534,5 +555,26 @@ describe("daily stats roll-up", () => {
     const k = await as.query(api.admin.dashboard.kpis, { from: now - DAY, to: now + 1, prevFrom: now - 2 * DAY, prevTo: now - DAY });
     expect(k.users).toMatchObject({ total: 2, signups: 2, blocked: 0, dau: 1 });
     expect(k.trading).toMatchObject({ ordersPlaced: 2, tradesClosed: 1 });
+  });
+
+  it("counts people, not wallets: extra wallets never inflate the user totals", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    // Signing up already opens two rows: the trading wallet and the fiat cash hub.
+    await claim(t, ALICE);
+    await alice.mutation(api.accounts.createWallet, { label: "Swing" });
+    await alice.mutation(api.accounts.createWallet, { label: "Scalping" });
+    const rows = await t.run(async (ctx) => ctx.db.query("accounts").collect());
+    expect(rows).toHaveLength(4);
+
+    const { as } = await asAdmin(t, "owner");
+    const now = Date.now();
+    const k = await as.query(api.admin.dashboard.kpis, { from: now - DAY, to: now + 1, prevFrom: now - 2 * DAY, prevTo: now - DAY });
+    expect(k.users).toMatchObject({ total: 1, signups: 1 });
+
+    // Blocking the person must likewise count once, however many wallets carry the flag.
+    await as.mutation(api.admin.users.block, { accountId: rows.find((r) => r.kind === "trading" && r.opened !== true)!._id, reason: "test" });
+    const after = await as.query(api.admin.dashboard.kpis, { from: now - DAY, to: now + 1, prevFrom: now - 2 * DAY, prevTo: now - DAY });
+    expect(after.users).toMatchObject({ total: 1, blocked: 1 });
   });
 });

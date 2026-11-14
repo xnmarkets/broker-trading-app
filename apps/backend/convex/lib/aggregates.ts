@@ -38,9 +38,31 @@ export const processedRefunds = new DirectAggregate<{ Key: number; Id: string }>
 
 const ACCOUNT_AGGS = [usersByCreated, usersByStatus, usersByProUntil, usersByFirstPaid];
 
+/**
+ * True for the one account row that stands for a person.
+ *
+ * A user owns several wallets: the trading wallet opened at sign-up, a fiat cash hub, and any
+ * trading wallet they open later. Only the sign-up wallet represents the person, so the user
+ * aggregates count it alone — otherwise "total users" counts wallets and a single sign-up shows
+ * up as two or more people. Per-person flags (status, Pro, first payment) are mirrored onto every
+ * wallet by `patchOwned`, so reading them off this row is correct.
+ *
+ * `admin/stats.signupsPage` applies the same rule to the daily roll-up; keep the two in step.
+ */
+export const isPersonAccount = (doc: Pick<Doc<"accounts">, "kind" | "opened">) =>
+  doc.kind !== "fiat" && doc.opened !== true;
+
+/**
+ * Registers a newly created account with the user aggregates, and removes a row that no longer
+ * counts as a person. Safe to re-run, so the backfill in `admin/migrations` doubles as the repair
+ * pass that evicts wallet rows indexed before this rule existed.
+ */
 export async function addAccount(ctx: MutationCtx, id: Id<"accounts">) {
   const doc = (await ctx.db.get(id))!;
-  for (const agg of ACCOUNT_AGGS) await agg.insertIfDoesNotExist(ctx, doc);
+  for (const agg of ACCOUNT_AGGS) {
+    if (isPersonAccount(doc)) await agg.insertIfDoesNotExist(ctx, doc);
+    else await agg.deleteIfExists(ctx, doc);
+  }
 }
 
 /** Patches an account and keeps the aggregates in step. Use for status, proUntil and firstPaidAt. */
@@ -52,7 +74,13 @@ export async function patchAccount(
   const before = (await ctx.db.get(id))!;
   await ctx.db.patch(id, patch);
   const after = (await ctx.db.get(id))!;
-  for (const agg of ACCOUNT_AGGS) await agg.replaceOrInsert(ctx, before, after);
+  const was = isPersonAccount(before);
+  const is = isPersonAccount(after);
+  for (const agg of ACCOUNT_AGGS) {
+    if (was && is) await agg.replaceOrInsert(ctx, before, after);
+    else if (is) await agg.insertIfDoesNotExist(ctx, after);
+    else if (was) await agg.deleteIfExists(ctx, before);
+  }
   return { before, after };
 }
 

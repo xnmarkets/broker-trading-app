@@ -639,7 +639,9 @@ async function creditDeposit(
     ...(fee !== undefined ? { fee } : {}),
     ...(tax !== undefined ? { tax } : {}),
   });
-  if (acc.firstPaidAt === undefined) await patchAccount(ctx, acc._id, { firstPaidAt: now });
+  // firstPaidAt is a per-person flag (paying users, conversion), so it goes on every wallet the
+  // owner has — matching the Pro path above and landing on the row the user aggregates index.
+  if (acc.firstPaidAt === undefined) await patchOwned(ctx, acc, { firstPaidAt: now });
   await recordPaidPayment(ctx, (await ctx.db.get(row._id))!);
   await ledger(ctx, acc._id, "DEPOSIT", credit, paymentId, "Deposit via Razorpay");
   for (const alert of await ctx.db

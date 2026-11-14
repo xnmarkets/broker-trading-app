@@ -12,7 +12,7 @@ import {
 import { internal } from "./_generated/api";
 import { internalMutation, type MutationCtx } from "./_generated/server";
 import { rollMinute } from "./lib/candles";
-import { marketConfig } from "./lib/config";
+import { isProdDeployment, marketConfig } from "./lib/config";
 import { processTicks } from "./lib/engine";
 import { activeClients, chooseLive, ensureBoard, exposedSymbols, loadOverrides, makeMarket, mergeSpec, type Board } from "./lib/market";
 import { mockKlines, mockPrevClose, mockTick, type RawTick } from "./lib/mock";
@@ -144,7 +144,9 @@ export const mockTickLoop = internalMutation({
   handler: async (ctx, { runnerId }) => {
     const board = await ensureBoard(ctx);
     if (board.feed.runnerId !== runnerId) return null;
-    if (marketConfig().provider !== "mock") {
+    if (marketConfig().provider !== "mock" || isProdDeployment()) {
+      // Either a real feed took over, or this is production and simulated prices are not allowed
+      // (see `ensureFeed`) — a loop scheduled before the token changed must stop here too.
       await release(ctx, runnerId);
       return null;
     }
@@ -215,8 +217,45 @@ export async function ensureFeed(ctx: MutationCtx, now: number): Promise<void> {
     },
   });
   if (cfg.provider === "mock") {
+    // The simulated feed invents prices. On production that would fill real users' orders at
+    // numbers that never existed, so refuse to start it: no runner means no quotes, `tradable()`
+    // returns NOT_STREAMING and trading stays shut until ALLTICK_TOKEN is set. Fail closed, loudly.
+    if (isProdDeployment()) {
+      await ctx.db.patch(board._id, { feed: { ...board.feed, provider: cfg.provider, plan: cfg.plan, maxLive: cfg.maxLive, runnerId: null, heartbeatAt: now, connected: false, outage: true } });
+      await raiseFeedAlert(ctx);
+      console.error("ALLTICK_TOKEN is not set on production: refusing to stream simulated prices. Trading is halted.");
+      return;
+    }
     await ctx.scheduler.runAfter(0, internal.feed.mockTickLoop, { runnerId });
   } else {
+    await resolveFeedAlert(ctx, now);
     await ctx.scheduler.runAfter(0, internal.feedRunner.run, { runnerId });
   }
+}
+
+/** Clears the "no real price feed" alert once a real provider takes over. */
+async function resolveFeedAlert(ctx: MutationCtx, now: number): Promise<void> {
+  for (const a of await ctx.db
+    .query("alerts")
+    .withIndex("by_ref", (q) => q.eq("refType", "feed").eq("refId", "provider"))
+    .take(20)) {
+    if (a.kind === "feed_simulated_on_prod" && a.resolvedAt === null) await ctx.db.patch(a._id, { resolvedAt: now });
+  }
+}
+
+/** One open alert while production has no real price feed. */
+async function raiseFeedAlert(ctx: MutationCtx): Promise<void> {
+  const open = await ctx.db
+    .query("alerts")
+    .withIndex("by_ref", (q) => q.eq("refType", "feed").eq("refId", "provider"))
+    .take(20);
+  if (open.some((a) => a.kind === "feed_simulated_on_prod" && a.resolvedAt === null)) return;
+  await ctx.db.insert("alerts", {
+    kind: "feed_simulated_on_prod",
+    message: "ALLTICK_TOKEN is not set on production, so there is no real price feed. Trading is halted rather than run on simulated prices.",
+    refType: "feed",
+    refId: "provider",
+    resolvedAt: null,
+    resolvedBy: null,
+  });
 }

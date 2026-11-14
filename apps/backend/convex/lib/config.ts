@@ -66,6 +66,17 @@ export const PRESENCE_TTL_MS = 45_000;
 /** The feed runner is considered dead if it hasn't written for this long. */
 export const RUNNER_TTL_MS = 12_000;
 
+/** The production Convex deployment. */
+export const PROD_DEPLOYMENT = "rugged-canary-552";
+
+/**
+ * True on the production deployment. Guards anything that must never touch real users'
+ * money or prices: the demo data seeder and the simulated price feed.
+ */
+export function isProdDeployment(): boolean {
+  return env.APP_ENV?.trim() === "prod" || (env.CONVEX_CLOUD_URL ?? "").includes(PROD_DEPLOYMENT);
+}
+
 /** "effervescent-roadrunner-942" from the deployment URL ("local" in tests). */
 export function deploymentName(): string {
   try {

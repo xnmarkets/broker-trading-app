@@ -192,6 +192,7 @@ export const alerts = query({
         const titles: Record<string, string> = {
           payment_not_activated: "Paid at Razorpay, Pro not activated",
           webhook_invalid_signature: "Webhook with an invalid signature",
+          feed_simulated_on_prod: "Price feed not configured — trading is halted",
           refund_failed: "Refund failed",
           webhook_error: "Webhook processing error",
         };

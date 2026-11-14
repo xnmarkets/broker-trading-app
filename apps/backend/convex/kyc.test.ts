@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { ALICE, BOB, asAdmin, expectCode, key, seedBoard, stubAdminEnv, type T } from "../test/admin";
+import { ALICE, BOB, asAdmin, expectCode, key, pinMarketOpen, seedBoard, stubAdminEnv, type T } from "../test/admin";
 import { setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -41,8 +41,14 @@ async function submit(t: T, accountId: string, patch: Partial<typeof DETAILS> = 
 
 const pendingId = (t: T) => t.run(async (ctx) => (await ctx.db.query("kycSubmissions").order("desc").first())!._id);
 
-beforeEach(() => stubAdminEnv());
-afterEach(() => vi.unstubAllEnvs());
+beforeEach(() => {
+  stubAdminEnv();
+  pinMarketOpen();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
 
 describe("KYC gate", () => {
   it("blocks opening trades and deposits until approved, but never closing", async () => {

@@ -3,7 +3,7 @@ import { dec, getSpec, toUsd } from "@protrade/shared";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "../_generated/server";
-import { usersByProUntil } from "../lib/aggregates";
+import { isPersonAccount, usersByProUntil } from "../lib/aggregates";
 import { DAY_MS, istDay, istDayStart } from "../lib/ids";
 import { readBoard } from "../lib/market";
 
@@ -22,10 +22,9 @@ export const signupsPage = internalQuery({
   returns: pageOut({ count: v.number() }),
   handler: async (ctx, { from, to, cursor }) => {
     const r = await ctx.db.query("accounts").withIndex("by_createdAt", (q) => q.gte("createdAt", from).lt("createdAt", to)).paginate({ numItems: PAGE, cursor });
-    // A sign-up is a person, not a wallet. Each person has one row that stands for them — the
-    // wallet opened when they signed up — so their fiat wallet and any wallet they opened later
-    // are left out, and they are counted once however many wallets they end up with.
-    const people = r.page.filter((a) => a.kind !== "fiat" && a.opened !== true);
+    // A sign-up is a person, not a wallet: one row stands for each person. `isPersonAccount` is
+    // the same rule the user aggregates index on, so the roll-up and the live totals agree.
+    const people = r.page.filter(isPersonAccount);
     return { count: people.length, isDone: r.isDone, cursor: r.continueCursor };
   },
 });

@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { env, internalAction, internalMutation, internalQuery } from "../_generated/server";
 import { addAccount, recordPaidPayment, recordRefund, usersByCreated, usersByFirstPaid, usersByProUntil, usersByStatus } from "../lib/aggregates";
 import { ensureAppConfig } from "../lib/appConfig";
+import { isProdDeployment } from "../lib/config";
 import { DAY_MS, istDay, maskPhone, searchTextOf } from "../lib/ids";
 import { DEFAULT_PLANS } from "../lib/plans";
 
@@ -14,7 +15,6 @@ import { DEFAULT_PLANS } from "../lib/plans";
 //   npx convex run admin/seed:demo
 // Refuses to run on production.
 
-const PROD_DEPLOYMENT = "rugged-canary-552";
 
 function rng(seed: number) {
   let a = seed >>> 0;
@@ -187,7 +187,7 @@ export const demo = internalAction({
   args: { users: v.optional(v.number()) },
   returns: v.string(),
   handler: async (ctx, { users }): Promise<string> => {
-    if (env.APP_ENV?.trim() === "prod" || (env.CONVEX_CLOUD_URL ?? "").includes(PROD_DEPLOYMENT)) {
+    if (isProdDeployment()) {
       throw new Error("admin.seed.demo refuses to run on production.");
     }
     const st: { seeded: boolean; prices: Record<string, number>; ownerId: Id<"admins"> | null; ownerEmail: string | null } = await ctx.runQuery(internal.admin.seed.status, {});

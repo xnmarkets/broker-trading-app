@@ -3,9 +3,9 @@ import { approveKyc, setupTest } from "../test/setup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dec } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
+import { WED_NOON } from "../test/admin";
 
 const modules = import.meta.glob("./**/*.*s");
-const WED_NOON = Date.UTC(2026, 8, 30, 12, 0, 0);
 const RUNNER = "test-runner";
 
 /** A test client signed in as one user. */

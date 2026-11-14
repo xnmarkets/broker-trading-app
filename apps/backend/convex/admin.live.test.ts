@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import { PRESENCE_TTL_MS } from "./lib/config";
-import { ALICE, asAdmin, claim, expectCode, stubAdminEnv } from "../test/admin";
+import { ALICE, asAdmin, claim, expectCode, pinMarketOpen, stubAdminEnv } from "../test/admin";
 import { setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -49,5 +49,53 @@ describe("admin.live.online", () => {
   it("rejects app users", async () => {
     const t = setupTest(modules);
     await expectCode(t.withIdentity(ALICE).query(api.admin.live.online, { now: Date.now() }), "FORBIDDEN");
+  });
+});
+
+describe("the simulated feed never runs on production", () => {
+  beforeEach(() => {
+    stubAdminEnv();
+    pinMarketOpen();
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  /** Without ALLTICK_TOKEN the provider is "mock", which is fine off production. */
+  it("streams simulated prices off production", async () => {
+    const t = setupTest(modules);
+    await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
+    const board = await t.run(async (ctx) => ctx.db.query("board").first());
+    expect(board!.feed.provider).toBe("mock");
+    expect(board!.feed.runnerId).not.toBeNull();
+  });
+
+  it("halts trading instead of inventing prices when production has no feed token", async () => {
+    vi.stubEnv("APP_ENV", "prod");
+    const t = setupTest(modules);
+    await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
+
+    const board = await t.run(async (ctx) => ctx.db.query("board").first());
+    // No runner, so no quotes are ever published.
+    expect(board!.feed.runnerId).toBeNull();
+    expect(board!.feed.outage).toBe(true);
+    expect(board!.quotes).toEqual({});
+
+    // And it is visible to the admins rather than failing silently.
+    const alerts = await t.run(async (ctx) => ctx.db.query("alerts").collect());
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ kind: "feed_simulated_on_prod", resolvedAt: null });
+
+    // Trading is refused outright.
+    const accountId = await claim(t);
+    const res = await t.withIdentity(ALICE).mutation(api.trading.placeOrder, {
+      accountId,
+      symbol: "EURUSD",
+      type: "buy",
+      lots: "0.1",
+      idempotencyKey: "prod-feed-guard",
+    });
+    expect(res).toMatchObject({ ok: false });
   });
 });

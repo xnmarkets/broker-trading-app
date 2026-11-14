@@ -112,3 +112,16 @@ export function symbolSettings(symbol: string, patch: Partial<SymbolSettings> = 
 type SymbolSettings = FunctionArgs<typeof api.admin.markets.updateSymbol>["settings"];
 
 export const key = () => `test-key-${Date.now()}-${++k}`;
+
+/**
+ * A fixed instant when every symbol's session is open (Wednesday 12:00 UTC).
+ *
+ * Trading is gated on real market hours, so any suite that places orders must pin the
+ * clock here — otherwise it passes on a weekday and fails on weekends and overnight.
+ */
+export const WED_NOON = Date.UTC(2026, 8, 30, 12, 0, 0);
+
+/** Pins the clock to {@link WED_NOON} for the current test. Pair with `vi.useRealTimers()`. */
+export function pinMarketOpen() {
+  vi.setSystemTime(WED_NOON);
+}

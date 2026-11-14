@@ -134,6 +134,7 @@ export const alertKind = v.union(
   v.literal("webhook_invalid_signature"),
   v.literal("refund_failed"),
   v.literal("webhook_error"),
+  v.literal("feed_simulated_on_prod"),
 );
 export const activityKind = v.union(
   v.literal("signup"),

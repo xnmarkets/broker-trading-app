@@ -11,3 +11,7 @@ mobile/*/**
 graphify-out
 .claude
 CLAUDE.md
+# Local service keys — never commit. Convex/Expo read these from deployment env vars.
+.env
+!apps/mobile/.env
+!apps/mobile/.env.production
