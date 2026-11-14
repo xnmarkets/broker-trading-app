@@ -173,6 +173,34 @@ export interface LedgerEntry {
   createdAt: number;
 }
 
+/**
+ * A deposit or withdrawal on the user's account, as shown in Wallet → History. Successful movements
+ * come from the ledger; a deposit that is still being paid for, or whose payment failed, has no
+ * ledger entry and is read from the payment itself, so the user sees it with its real status.
+ */
+export interface FundingItem {
+  id: string;
+  kind: 'deposit' | 'withdrawal';
+  status: FundingStatus;
+  /** Always positive: `kind` says which way the money went. */
+  amount: string;
+  /** The wallet it moved through, for the subtitle. */
+  walletNumber: string;
+  /** How it was paid, when the provider told us ("upi", "card", ...). */
+  method: string | null;
+  note: string | null;
+  createdAt: number;
+}
+
+export type FundingStatus = 'successful' | 'pending' | 'failed';
+
+/** Wallet → History: every deposit and withdrawal on the account, with what they add up to. */
+export interface FundingHistory {
+  /** Successful movements only, summed across every wallet the user owns. */
+  totals: { deposits: string; withdrawals: string };
+  items: FundingItem[];
+}
+
 export interface AccountSnapshot {
   id: string;
   number: string;

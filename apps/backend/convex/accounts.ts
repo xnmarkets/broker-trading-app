@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { ConvexError } from "convex/values";
 import {
@@ -17,7 +17,8 @@ import {
 } from "./lib/engine";
 import { isAdminToken, ownedAccount, viewerId } from "./lib/auth";
 import { getAppConfig } from "./lib/appConfig";
-import { MAX_TRADING_WALLETS } from "@protrade/shared";
+import { DEPOSIT_PAISE_PER_USD, FUNDS_PLAN } from "./billing";
+import { MAX_TRADING_WALLETS, dec, money } from "@protrade/shared";
 import { maskPhone, searchTextOf } from "./lib/ids";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
@@ -363,6 +364,100 @@ export const ledger = query({
       note: r.note,
       createdAt: Math.floor(r._creationTime),
     }));
+  },
+});
+
+const fundingStatus = v.union(v.literal("successful"), v.literal("pending"), v.literal("failed"));
+
+const fundingItemV = v.object({
+  id: v.string(),
+  kind: v.union(v.literal("deposit"), v.literal("withdrawal")),
+  status: fundingStatus,
+  /** Always positive; `kind` carries the direction. */
+  amount: v.string(),
+  walletNumber: v.string(),
+  method: v.union(v.string(), v.null()),
+  note: v.union(v.string(), v.null()),
+  createdAt: v.number(),
+});
+
+/** Ledger rows per wallet read for the funding history. Deep enough to cover a long-lived account. */
+const FUNDING_SCAN = 300;
+
+/**
+ * Wallet → History: every deposit and withdrawal across the user's wallets, newest first, with what
+ * the successful ones add up to.
+ *
+ * Money that actually moved is in the ledger, so that is where the successful rows and both totals
+ * come from. A deposit still being paid for, or one whose payment failed, never reaches the ledger;
+ * those are read from the payments table so the user can tell a pending deposit from a lost one.
+ */
+export const funding = query({
+  args: {},
+  returns: v.object({
+    totals: v.object({ deposits: v.string(), withdrawals: v.string() }),
+    items: v.array(fundingItemV),
+  }),
+  handler: async (ctx) => {
+    const owner = await viewerId(ctx);
+    const empty = { totals: { deposits: "0.00", withdrawals: "0.00" }, items: [] };
+    if (!owner) return empty;
+    const wallets = await myWallets(ctx, owner);
+    if (wallets.length === 0) return empty;
+
+    let deposits = dec(0);
+    let withdrawals = dec(0);
+    const items: Infer<typeof fundingItemV>[] = [];
+
+    for (const acc of wallets) {
+      const rows = await ctx.db
+        .query("ledger")
+        .withIndex("by_account", (q) => q.eq("accountId", acc._id))
+        .order("desc")
+        .take(FUNDING_SCAN);
+      for (const r of rows) {
+        if (r.type !== "DEPOSIT" && r.type !== "WITHDRAWAL") continue;
+        // Withdrawals are stored negative; the screen shows the size and the direction separately.
+        const amount = money(dec(r.amount).abs());
+        if (r.type === "DEPOSIT") deposits = deposits.plus(amount);
+        else withdrawals = withdrawals.plus(amount);
+        items.push({
+          id: r._id,
+          kind: r.type === "DEPOSIT" ? ("deposit" as const) : ("withdrawal" as const),
+          status: "successful" as const,
+          amount,
+          walletNumber: acc.number,
+          method: null,
+          note: r.note,
+          createdAt: Math.floor(r.at ?? r._creationTime),
+        });
+      }
+
+      // Deposits that haven't been credited: still paying (created) or the payment failed. A paid
+      // one is already in the ledger above, so taking it here too would show it twice.
+      const payments = await ctx.db
+        .query("payments")
+        .withIndex("by_account", (q) => q.eq("accountId", acc._id))
+        .order("desc")
+        .take(FUNDING_SCAN);
+      for (const p of payments) {
+        if (p.plan !== FUNDS_PLAN) continue;
+        if (p.status !== "created" && p.status !== "failed") continue;
+        items.push({
+          id: p._id,
+          kind: "deposit" as const,
+          status: p.status === "created" ? ("pending" as const) : ("failed" as const),
+          amount: money(p.credit ?? dec(p.amount).div(DEPOSIT_PAISE_PER_USD)),
+          walletNumber: acc.number,
+          method: p.method,
+          note: p.status === "created" ? "Payment in progress" : "Payment failed",
+          createdAt: Math.floor(p.createdAt ?? p._creationTime),
+        });
+      }
+    }
+
+    items.sort((a, b) => b.createdAt - a.createdAt);
+    return { totals: { deposits: money(deposits), withdrawals: money(withdrawals) }, items };
   },
 });
 

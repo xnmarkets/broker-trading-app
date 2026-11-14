@@ -104,7 +104,8 @@ const CHART_SCRIPT = String.raw`
       if (!r || loadingMore || exhausted || candles.length === 0) return;
       if (r.from < 20) { loadingMore = true; post({ type: 'needMore', before: candles[0].time }); }
     });
-    bindDoubleTapReset();
+    bindGestures();
+    priceUnlocked = false; unlockedByTouch = false;
     loadingMore = false; exhausted = false;
     candles = []; liveBar = null;
     renderLegend(null, null);
@@ -114,19 +115,58 @@ const CHART_SCRIPT = String.raw`
   var tapBound = false, lastTap = 0;
   function resetView() {
     if (!chart) return;
+    priceUnlocked = false;
     chart.priceScale('right').applyOptions({ autoScale: true });
     chart.timeScale().applyOptions({ barSpacing: 7, rightOffset: 8 });
     chart.timeScale().scrollToRealTime();
   }
-  function bindDoubleTapReset() {
+  /**
+   * Free movement in every direction. The chart pans vertically only while the price scale isn't
+   * auto-scaling — the library ignores a vertical drag otherwise — so the scale is unlocked the
+   * moment a finger lands, before the library sees the same touch, and the drag then carries price
+   * and time together. A tap that never moved re-locks it, so only a real drag gives up auto-scale,
+   * and nothing jumps: the range it unlocks at is the one that was on screen.
+   */
+  var priceUnlocked = false, unlockedByTouch = false, dragged = false, startX = 0, startY = 0;
+  var DRAG_SLOP = 6;
+  function bindGestures() {
     if (tapBound) return;
     tapBound = true;
     var el = document.getElementById('chart');
+
+    el.addEventListener('touchstart', function (e) {
+      if (!chart || !e.touches || e.touches.length !== 1) { unlockedByTouch = false; return; }
+      startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+      dragged = false;
+      unlockedByTouch = !priceUnlocked;
+      if (unlockedByTouch) chart.priceScale('right').applyOptions({ autoScale: false });
+    }, { passive: true, capture: true });
+
+    el.addEventListener('touchmove', function (e) {
+      if (dragged) return;
+      // A second finger is a pinch, not a pan, but it still means the view was touched for real.
+      if (!e.touches || e.touches.length !== 1) { dragged = true; priceUnlocked = true; return; }
+      if (Math.abs(e.touches[0].clientX - startX) > DRAG_SLOP || Math.abs(e.touches[0].clientY - startY) > DRAG_SLOP) {
+        dragged = true;
+        priceUnlocked = true;
+      }
+    }, { passive: true, capture: true });
+
     el.addEventListener('touchend', function (e) {
       if (e.touches && e.touches.length) return;
+      if (!dragged && unlockedByTouch && chart) {
+        chart.priceScale('right').applyOptions({ autoScale: true });
+        priceUnlocked = false;
+      }
+      unlockedByTouch = false;
       var now = Date.now();
-      if (now - lastTap < 300) { lastTap = 0; resetView(); } else lastTap = now;
-    }, { passive: true });
+      if (!dragged && now - lastTap < 300) { lastTap = 0; resetView(); } else lastTap = now;
+    }, { passive: true, capture: true });
+
+    // Desktop / dev: dragging with the mouse unlocks the price scale the same way.
+    el.addEventListener('mousedown', function () {
+      if (chart && !priceUnlocked) { priceUnlocked = true; chart.priceScale('right').applyOptions({ autoScale: false }); }
+    }, { capture: true });
     el.addEventListener('dblclick', resetView);
   }
 

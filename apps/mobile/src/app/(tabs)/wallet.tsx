@@ -244,11 +244,13 @@ export default function Wallet() {
           {money(total)}
         </Txt>
 
+        {/* The same shortcuts as Home, plus Transfer, which only the wallet page offers. */}
         <View style={styles.actions}>
-          <Action icon="arrow-down" label="Deposit" onPress={() => open('deposit')} />
-          <Action icon="arrow-up" label="Withdraw" onPress={() => open('withdraw')} />
+          <Action icon="arrow-down-circle-outline" label="Deposit" onPress={() => open('deposit')} />
+          <Action icon="arrow-up-circle-outline" label="Withdraw" onPress={() => open('withdraw')} />
           <Action icon="swap-horizontal" label="Transfer" onPress={() => open('transfer')} />
-          <Action icon="receipt-outline" label="History" onPress={() => router.push('/history')} />
+          <Action icon="time-outline" label="History" onPress={() => router.push('/history')} />
+          <Action icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
         </View>
 
         {fiat ? (
@@ -549,12 +551,12 @@ const styles = StyleSheet.create({
     marginTop: 6,
     paddingHorizontal: space.lg,
   },
-  actions: { flexDirection: 'row', justifyContent: 'space-around', marginTop: space.xl, paddingHorizontal: space.lg },
+  actions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xl, paddingHorizontal: space.md },
   action: { alignItems: 'center', flex: 1 },
   actionIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.surface2,

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_TRADING_WALLETS } from "@protrade/shared";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { ALICE, BOB, key, seedBoard, stubAdminEnv, type T } from "../test/admin";
 import { approveKyc, setupTest } from "../test/setup";
 
@@ -198,5 +198,74 @@ describe("transfers between a user's own wallets", () => {
     expect(
       await t.withIdentity(ALICE).mutation(api.trading.placeOrder, { accountId: fiat.id, symbol: "BTCUSD", type: "buy", lots: "0.1", idempotencyKey: key() }),
     ).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+  });
+});
+
+describe("wallet transaction history", () => {
+  /** A Razorpay order that never completed, so it exists only as a payment row. */
+  const stubDeposit = async (t: T, accountId: string, status: "created" | "failed", credit: string) =>
+    await t.run(async (ctx) => {
+      await ctx.db.insert("payments", {
+        accountId: accountId as never,
+        plan: "funds",
+        amount: Number(credit),
+        currency: "INR",
+        orderId: `order_${status}_${credit}`,
+        status,
+        paymentId: null,
+        method: status === "failed" ? "upi" : null,
+        paidAt: null,
+        credit,
+      });
+    });
+
+  it("lists every deposit and withdrawal across the user's wallets, with what they add up to", async () => {
+    const t = setupTest(modules);
+    const trading = await signIn(t);
+    const alice = t.withIdentity(ALICE);
+    const fiat = (await walletsOf(t)).find((w) => w.kind === "fiat")!;
+
+    // Money in: the starting balance on the trading wallet, then a credit on the fiat wallet.
+    await t.mutation(internal.accounts.addFunds, { accountId: fiat.id, amount: "400" });
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: fiat.id, amount: "150" })).toEqual({ ok: true });
+
+    const history = await alice.query(api.accounts.funding, {});
+    expect(history.totals).toEqual({ deposits: "10400.00", withdrawals: "150.00" });
+    expect(history.items.map((e) => [e.kind, e.amount, e.status])).toEqual([
+      ["withdrawal", "150.00", "successful"],
+      ["deposit", "400.00", "successful"],
+      ["deposit", "10000.00", "successful"],
+    ]);
+    // Newest first, and each row says which wallet it moved through.
+    expect(history.items[0]!.walletNumber).toBe(fiat.number);
+    expect(history.items.at(-1)!.walletNumber).toBe((await walletsOf(t)).find((w) => w.id === trading)!.number);
+  });
+
+  it("shows a deposit that is still being paid for, and one whose payment failed, without counting either", async () => {
+    const t = setupTest(modules);
+    await signIn(t);
+    const fiat = (await walletsOf(t)).find((w) => w.kind === "fiat")!;
+    await stubDeposit(t, fiat.id, "created", "500");
+    await stubDeposit(t, fiat.id, "failed", "250");
+
+    const history = await t.withIdentity(ALICE).query(api.accounts.funding, {});
+    const byStatus = Object.fromEntries(history.items.map((e) => [e.status, e]));
+    expect(byStatus.pending).toMatchObject({ kind: "deposit", amount: "500.00" });
+    expect(byStatus.failed).toMatchObject({ kind: "deposit", amount: "250.00", method: "upi" });
+    // Neither one moved any money, so neither counts towards the total.
+    expect(history.totals.deposits).toBe("10000.00");
+  });
+
+  it("never shows another user's transactions, and shows nothing when signed out", async () => {
+    const t = setupTest(modules);
+    await signIn(t, ALICE);
+    await signIn(t, BOB);
+    const bobFiat = (await walletsOf(t, BOB)).find((w) => w.kind === "fiat")!;
+    await t.mutation(internal.accounts.addFunds, { accountId: bobFiat.id, amount: "777" });
+
+    const alice = await t.withIdentity(ALICE).query(api.accounts.funding, {});
+    expect(alice.items.some((e) => e.amount === "777.00")).toBe(false);
+    expect(alice.items.every((e) => e.walletNumber !== bobFiat.number)).toBe(true);
+    expect(await t.query(api.accounts.funding, {})).toEqual({ totals: { deposits: "0.00", withdrawals: "0.00" }, items: [] });
   });
 });
