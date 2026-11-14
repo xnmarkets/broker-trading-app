@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { ConvexError } from "convex/values";
 import {
@@ -17,6 +18,7 @@ import {
 } from "./lib/engine";
 import { isAdminToken, ownedAccount, viewerId } from "./lib/auth";
 import { getAppConfig } from "./lib/appConfig";
+import type { KycState } from "./lib/kyc";
 import { DEPOSIT_PAISE_PER_USD, FUNDS_PLAN } from "./billing";
 import { MAX_TRADING_WALLETS, dec, money } from "@protrade/shared";
 import { maskPhone, searchTextOf } from "./lib/ids";
@@ -54,7 +56,7 @@ export const claim = mutation({
       // Users from before wallets existed have no fiat wallet; open their cash hub on this sign-in.
       if (!mine.some((a) => a.kind === "fiat")) {
         const signedUpAt = Math.min(...mine.map((a) => a.createdAt ?? a._creationTime));
-        await openFiatWallet(ctx, owner, phone, signedUpAt);
+        await openFiatWallet(ctx, owner, phone, signedUpAt, mine);
       }
       return { id: existing._id };
     }
@@ -62,7 +64,7 @@ export const claim = mutation({
     const id = legacy && legacy.owner === undefined ? legacy._id : await createAccount(ctx);
     const acc = (await ctx.db.get(id))!;
     await ctx.db.patch(id, { owner, kind: "trading", ...phone, search: searchTextOf({ number: acc.number, owner, ...phone }) });
-    await openFiatWallet(ctx, owner, phone);
+    await openFiatWallet(ctx, owner, phone, undefined, [(await ctx.db.get(id))!]);
     await ctx.db.insert("activity", {
       kind: "signup",
       accountId: id,
@@ -78,16 +80,36 @@ export const claim = mutation({
  * it to when the person actually signed up, which matters for users who predate wallets and get
  * theirs opened on a later sign-in — the sign-up metrics count one fiat wallet per person.
  */
-async function openFiatWallet(ctx: MutationCtx, owner: string, phone: { phone?: string }, signedUpAt?: number) {
+async function openFiatWallet(
+  ctx: MutationCtx,
+  owner: string,
+  phone: { phone?: string },
+  signedUpAt?: number,
+  siblings: Doc<"accounts">[] = [],
+) {
   const id = await createAccount(ctx, { kind: "fiat", label: "Fiat Wallet", funded: false });
   const acc = (await ctx.db.get(id))!;
   await ctx.db.patch(id, {
     owner,
     ...phone,
     ...(signedUpAt === undefined ? {} : { createdAt: signedUpAt }),
+    // Verification and Pro are the user's, not the wallet's: the cash hub starts where they are.
+    ...ownerStanding(siblings),
     search: searchTextOf({ number: acc.number, owner, ...phone }),
   });
   return id;
+}
+
+/** The per-person flags a newly opened wallet inherits, read across the wallets the owner has. */
+function ownerStanding(mine: Doc<"accounts">[]): { kycStatus?: KycState; proUntil?: number } {
+  // The owner's standing: approved beats a review in progress.
+  const kycStatus =
+    mine.find((a) => a.kycStatus === "approved")?.kycStatus ?? mine.find((a) => a.kycStatus !== undefined && a.kycStatus !== "none")?.kycStatus;
+  const proUntil = mine.reduce<number | undefined>(
+    (best, a) => (a.proUntil === undefined ? best : best === undefined ? a.proUntil : Math.max(best, a.proUntil)),
+    undefined,
+  );
+  return { ...(kycStatus ? { kycStatus } : {}), ...(proUntil === undefined ? {} : { proUntil }) };
 }
 
 /** Every wallet the signed-in user owns, fiat first and then trading wallets oldest-first. */
@@ -163,14 +185,7 @@ export const createWallet = mutation({
     }
     const name = label?.trim();
     if (name !== undefined && name.length > 40) return reject("INVALID_REQUEST", "name is too long");
-    // The owner's standing, read across their wallets: approved beats a review in progress.
-    const kyc =
-      mine.find((a) => a.kycStatus === "approved")?.kycStatus ??
-      mine.find((a) => a.kycStatus !== undefined && a.kycStatus !== "none")?.kycStatus;
-    const proUntil = mine.reduce<number | undefined>(
-      (best, a) => (a.proUntil === undefined ? best : best === undefined ? a.proUntil : Math.max(best, a.proUntil)),
-      undefined,
-    );
+    const standing = ownerStanding(mine);
     const id = await createAccount(ctx, {
       kind: "trading",
       funded: false,
@@ -184,8 +199,7 @@ export const createWallet = mutation({
       ...phone,
       ...(type ? { accountType: type } : {}),
       // Verification and Pro are the user's, not the wallet's: a new wallet starts where they are.
-      ...(kyc ? { kycStatus: kyc } : {}),
-      ...(proUntil === undefined ? {} : { proUntil }),
+      ...standing,
       search: searchTextOf({ number: acc.number, owner, ...phone }),
     });
     return { ok: true as const, id };

@@ -185,4 +185,32 @@ describe("KYC submission and review", () => {
     // A mobile user's token is never an admin.
     await expectCode(t.withIdentity(ALICE).query(api.admin.kyc.counts, {}), "FORBIDDEN");
   });
+
+  it("verifies the person, not the wallet: an approved user deposits from a later-opened cash hub", async () => {
+    const t = setupTest(modules);
+    const acc = await newAccount(t);
+    await submit(t, acc);
+    const a = await asAdmin(t, "admin");
+    await a.as.mutation(api.admin.kyc.approve, { submissionId: await pendingId(t) });
+
+    // Users who predate wallets get their fiat cash hub opened on a later sign-in. It must not
+    // reset their verification: deposits run against that wallet, so a fresh row would lock them
+    // out with no way forward in the app (the app reads KYC off their trading wallet: approved).
+    const fiat = await t.run(async (ctx) => (await ctx.db.query("accounts").filter((q) => q.eq(q.field("kind"), "fiat")).first())!);
+    await t.run(async (ctx) => await ctx.db.delete(fiat._id));
+    const reopened = (await t.withIdentity(ALICE).mutation(api.accounts.claim, {})).id;
+    expect(reopened).toBe(acc);
+
+    const hub = await t.run(async (ctx) => (await ctx.db.query("accounts").filter((q) => q.eq(q.field("kind"), "fiat")).first())!);
+    expect(hub.kycStatus).toBe("approved");
+    expect(await t.withIdentity(ALICE).query(api.kyc.status, { accountId: hub._id }))
+      .toMatchObject({ status: "approved" });
+
+    // Even with no status on the row at all, the owner's standing is what counts.
+    await t.run(async (ctx) => await ctx.db.patch(hub._id, { kycStatus: undefined }));
+    expect(await t.withIdentity(ALICE).query(api.kyc.status, { accountId: hub._id }))
+      .toMatchObject({ status: "approved" });
+    const order = await t.withIdentity(ALICE).action(api.billing.createDepositOrder, { accountId: hub._id, amount: "5000" });
+    expect(order).not.toMatchObject({ message: "Verify your identity (KYC) before you deposit." });
+  });
 });

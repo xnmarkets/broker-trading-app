@@ -5,7 +5,7 @@ import { KYC_FILE_TYPES, KYC_ID_TYPES, KYC_MAX_FILE_BYTES, normalizeKycDetails, 
 import { getAppConfig } from "./lib/appConfig";
 import { ownedAccount } from "./lib/auth";
 import { maskPhone } from "./lib/ids";
-import { kycStateOf } from "./lib/kyc";
+import { ownerKycState } from "./lib/kyc";
 import { rateLimiter } from "./lib/limits";
 import { kycDetailsFields, kycStatus } from "./schema";
 import { patchOwned } from "./lib/owner";
@@ -41,7 +41,7 @@ export const status = query({
       .withIndex("by_account", (q) => q.eq("accountId", acc._id))
       .order("desc")
       .first();
-    const state = kycStateOf(acc);
+    const state = await ownerKycState(ctx, acc);
     return {
       status: state,
       required: (await getAppConfig(ctx)).kycRequired,
@@ -60,7 +60,7 @@ export const generateUploadUrl = mutation({
   handler: async (ctx, { accountId }) => {
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return fail("Account not found.");
-    const state = kycStateOf(acc);
+    const state = await ownerKycState(ctx, acc);
     if (state === "pending") return fail("Your documents are already under review.");
     if (state === "approved") return fail("Your identity is already verified.");
     const limit = await rateLimiter.limit(ctx, "kycUpload", { key: acc._id });
@@ -82,7 +82,7 @@ export const submit = mutation({
   handler: async (ctx, { accountId, details, idFront, idBack, confirmed }) => {
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return fail("Account not found.");
-    const state = kycStateOf(acc);
+    const state = await ownerKycState(ctx, acc);
     if (state === "pending") return fail("Your documents are already under review.");
     if (state === "approved") return fail("Your identity is already verified.");
     if (!confirmed) return fail("Confirm that the information and documents are yours.");
