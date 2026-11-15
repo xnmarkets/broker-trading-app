@@ -7,7 +7,7 @@ import {
   closePriceFor,
   commissionSides,
   dec,
-  minWithdrawalFor,
+  minDepositFor,
   money,
   openPriceFor,
   pendingSide,
@@ -177,6 +177,11 @@ export async function addFunds(ctx: MutationCtx, accountId: string, amount: stri
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
   if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
+  const min = dec(minDepositFor(acc.accountType));
+  if (min.gt(0) && dec(amount).lt(min)) {
+    const name = ACCOUNT_TYPE_INFO[acc.accountType!].name;
+    return reject("INVALID_REQUEST", `minimum deposit on a ${name} account is $${money(min)}`);
+  }
   const cap = (await getAppConfig(ctx)).maxVirtualBalance;
   if (dec(acc.balance).plus(amount).gt(cap)) {
     return reject("INVALID_REQUEST", `balance is capped at $${Number(cap).toLocaleString("en-US")}`);
@@ -216,6 +221,11 @@ export async function transferFunds(
   if (from._id === to._id) return reject("INVALID_REQUEST", "pick two different wallets");
   if (from.status === "BLOCKED" || to.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
   if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
+  const minIn = dec(minDepositFor(to.accountType));
+  if (minIn.gt(0) && dec(amount).lt(minIn)) {
+    const name = ACCOUNT_TYPE_INFO[to.accountType!].name;
+    return reject("INVALID_REQUEST", `minimum deposit into a ${name} wallet is $${money(minIn)}`);
+  }
   const available = await availableOf(ctx, market, from);
   if (dec(amount).gt(available)) {
     return reject("NOT_ENOUGH_MONEY", `available to transfer $${money(available)}`);
@@ -245,11 +255,6 @@ export async function withdrawFunds(
   if (!acc) return reject("NOT_FOUND");
   if (acc.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
   if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
-  const min = dec(minWithdrawalFor(acc.accountType));
-  if (min.gt(0) && dec(amount).lt(min)) {
-    const name = ACCOUNT_TYPE_INFO[acc.accountType!].name;
-    return reject("INVALID_REQUEST", `minimum withdrawal on a ${name} account is $${money(min)}`);
-  }
   const available = await availableOf(ctx, market, acc);
   if (dec(amount).gt(available)) {
     return reject("NOT_ENOUGH_MONEY", `available to withdraw $${money(available)}`);

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { D, dec, type LedgerEntry, type WalletSummary } from '@protrade/shared';
+import { D, dec, minDepositFor, type LedgerEntry, type WalletSummary } from '@protrade/shared';
 import { api, convex } from '@/lib/convex';
 import { dateTime, usd } from '@/lib/format';
 import { useApp } from '@/lib/store';
@@ -216,7 +216,10 @@ export function TransferSheet({ visible, onClose, wallets }: { visible: boolean;
   const max = from?.available ?? '0.00';
   const isAmount = /^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
   const over = isAmount && dec(amount).gt(max);
-  const valid = isAmount && !over && from !== null && to !== null && from.id !== to.id;
+  // Funding a Zero Spread wallet is a deposit into it, so it carries that type's minimum.
+  const minIn = dec(minDepositFor(to?.accountType ?? null));
+  const under = isAmount && minIn.gt(0) && dec(amount).lt(minIn);
+  const valid = isAmount && !over && !under && from !== null && to !== null && from.id !== to.id;
 
   const presets = useMemo(() => {
     const avail = dec(max);
@@ -258,7 +261,9 @@ export function TransferSheet({ visible, onClose, wallets }: { visible: boolean;
         subtitle="Move funds between your own wallets"
         footer={
           <Button
-            title={valid ? `Transfer ${usd(amount)}` : over ? 'Amount exceeds available' : 'Enter an amount'}
+            title={
+              valid ? `Transfer ${usd(amount)}` : over ? 'Amount exceeds available' : under ? `Minimum ${usd(minIn.toFixed(2))}` : 'Enter an amount'
+            }
             size="lg"
             disabled={!valid}
             loading={busy}

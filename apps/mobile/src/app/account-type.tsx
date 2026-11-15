@@ -4,7 +4,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ACCOUNT_TYPES, ACCOUNT_TYPE_INFO, dec, minWithdrawalFor, pointsToPrice, priceToPips, type AccountType } from '@protrade/shared';
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_INFO, dec, minDepositFor, pointsToPrice, priceToPips, type AccountType } from '@protrade/shared';
 import { Button, IconButton, Tag, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
 import { goBack } from '@/lib/nav';
@@ -92,9 +92,9 @@ export default function AccountTypeScreen() {
                 <Stat label="Execution" value={info.execution} />
                 <Stat label="Suitable for" value={info.suitableFor} />
               </View>
-              {dec(minWithdrawalFor(t)).gt(0) ? (
+              {dec(minDepositFor(t)).gt(0) ? (
                 <View style={styles.stats}>
-                  <Stat label="Min. withdrawal" value={`$${Number(minWithdrawalFor(t)).toLocaleString('en-US')}`} />
+                  <Stat label="Min. deposit" value={`$${Number(minDepositFor(t)).toLocaleString('en-US')}`} />
                   <View style={{ flex: 1 }} />
                 </View>
               ) : null}
@@ -105,7 +105,7 @@ export default function AccountTypeScreen() {
         <Txt v="small" style={{ marginTop: space.lg, fontSize: 11.5, lineHeight: 16 }}>
           Spreads float with the market and widen around high-impact news and the daily rollover. Commission is charged per lot when a trade opens and again
           when it closes. Pricing for {REF} shown; gold, oil and other symbols have their own rates (tap ⓘ on any symbol). Zero Spread is a funded account:
-          each withdrawal from it must be at least ${Number(minWithdrawalFor('zero')).toLocaleString('en-US')}.
+          each deposit into it must be at least ${Number(minDepositFor('zero')).toLocaleString('en-US')}.
         </Txt>
         {open > 0 && picked !== current ? (
           <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>

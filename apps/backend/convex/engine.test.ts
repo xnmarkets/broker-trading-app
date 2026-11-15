@@ -114,17 +114,19 @@ describe("accounts", () => {
     expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "1000" })).ok).toBe(true);
   });
 
-  it("holds Zero Spread withdrawals to the $1,000 minimum", async () => {
+  it("holds Zero Spread deposits to the $1,000 minimum", async () => {
     await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "zero" });
-    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "999.99" })).toMatchObject({
+    expect(await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "999.99" })).toMatchObject({
       ok: false,
       code: "INVALID_REQUEST",
     });
-    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "1000" })).ok).toBe(true);
-    expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("9000.00");
-    // Standard and Raw have no floor.
-    await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "standard" });
+    expect((await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "1000" })).ok).toBe(true);
+    expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("11000.00");
+    // Withdrawals have no account-type floor.
     expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "10" })).ok).toBe(true);
+    // Standard and Raw have no deposit floor either.
+    await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "standard" });
+    expect((await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "10" })).ok).toBe(true);
   });
 });
 

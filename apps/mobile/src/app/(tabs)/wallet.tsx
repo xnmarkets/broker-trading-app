@@ -5,7 +5,16 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ACCOUNT_TYPE_INFO, MAX_TRADING_WALLETS, dec, minWithdrawalFor, type Dec, type LivePosition, type PendingOrder } from '@protrade/shared';
+import {
+  ACCOUNT_TYPES,
+  ACCOUNT_TYPE_INFO,
+  MAX_TRADING_WALLETS,
+  dec,
+  type AccountType,
+  type Dec,
+  type LivePosition,
+  type PendingOrder,
+} from '@protrade/shared';
 import { ConnectionBanner } from '@/components/chrome';
 import { KycNotice } from '@/components/KycNotice';
 import { ManageOrderSheet, ManagePositionSheet, OrderCard, PositionCard } from '@/components/positions';
@@ -29,10 +38,6 @@ import { colors, font, pnlColor, radius, space } from '@/theme';
 const FUND_PRESETS = ['1000', '5000', '10000', '25000'];
 const WITHDRAW_PRESETS = ['100', '500', '1000', '5000'];
 /** Presets below the account's minimum would always be rejected, so they are dropped. */
-const withdrawPresets = (min: Dec) => {
-  const kept = WITHDRAW_PRESETS.filter((p) => dec(p).gte(min));
-  return kept.length > 0 ? kept : [min.toFixed(2)];
-};
 const RESET_PRESETS = ['1000', '10000', '50000', '100000'];
 
 const NO_POSITIONS: LivePosition[] = [];
@@ -79,6 +84,8 @@ export default function Wallet() {
   const [order, setOrder] = useState<CheckoutOrder | null>(null);
   const [managePos, setManagePos] = useState<string | null>(null);
   const [manageOrder, setManageOrder] = useState<string | null>(null);
+  /** The type the next wallet opens as; the sheet resets it to Standard each time it opens. */
+  const [newType, setNewType] = useState<AccountType>('standard');
   const depositInfo = useQuery(api.billing.depositInfo);
   const kyc = useKyc();
   const kycBlocked = kyc?.blocked === true;
@@ -99,6 +106,8 @@ export default function Wallet() {
   const open = (s: Sheets) => {
     setError(null);
     if (s === 'withdraw') setWithdrawAmount('');
+    // Opening a wallet starts from the default type each time, rather than the last one picked.
+    if (s === 'newWallet') setNewType('standard');
     setSheet(s);
   };
 
@@ -175,10 +184,7 @@ export default function Wallet() {
   // Withdrawals leave the fiat wallet, so what's available is simply what's sitting in it.
   const maxWithdraw = fiat?.available ?? '0.00';
   const overWithdraw = isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
-  // Zero Spread accounts have a floor on every withdrawal (shared MIN_WITHDRAWAL).
-  const minWithdraw = dec(minWithdrawalFor(account?.accountType ?? null));
-  const underWithdraw = isAmount(withdrawAmount) && minWithdraw.gt(0) && dec(withdrawAmount).lt(minWithdraw);
-  const validWithdraw = isAmount(withdrawAmount) && !overWithdraw && !underWithdraw;
+  const validWithdraw = isAmount(withdrawAmount) && !overWithdraw;
 
   /** Everything the user holds: the cash in their fiat wallet plus the equity of every trading wallet. */
   const total = useMemo(
@@ -213,7 +219,7 @@ export default function Wallet() {
     setBusy(true);
     setError(null);
     try {
-      const res = await convex.mutation(api.accounts.createWallet, {});
+      const res = await convex.mutation(api.accounts.createWallet, { type: newType });
       if (!res.ok) throw new Error(res.message);
       await switchWallet(res.id);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -437,8 +443,6 @@ export default function Wallet() {
                 ? `Withdraw ${usd(withdrawAmount)}`
                 : overWithdraw
                   ? 'Amount exceeds available'
-                  : underWithdraw
-                    ? `Minimum ${usd(minWithdraw.toFixed(2))}`
                     : 'Enter an amount'
             }
             size="lg"
@@ -453,12 +457,7 @@ export default function Wallet() {
           <Txt v="small">Available to withdraw</Txt>
           <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{usd(maxWithdraw)}</Txt>
         </View>
-        <AmountPicker presets={withdrawPresets(minWithdraw)} value={withdrawAmount} onChange={setWithdrawAmount} max={maxWithdraw} />
-        {minWithdraw.gt(0) && account?.accountType ? (
-          <Txt v="small" color={underWithdraw ? colors.warn : undefined} style={{ marginTop: space.md, fontSize: 12, lineHeight: 17 }}>
-            Your {ACCOUNT_TYPE_INFO[account.accountType].name} account has a minimum withdrawal of {usd(minWithdraw.toFixed(2))}.
-          </Txt>
-        ) : null}
+        <AmountPicker presets={WITHDRAW_PRESETS} value={withdrawAmount} onChange={setWithdrawAmount} max={maxWithdraw} />
         <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
           Only what’s in your Fiat Wallet can be withdrawn. Transfer funds back from a trading wallet first. Nothing is paid out to your bank.
         </Txt>
@@ -521,8 +520,24 @@ export default function Wallet() {
         onClose={() => setSheet(null)}
         title="Open a wallet"
         subtitle={`You can have up to ${MAX_TRADING_WALLETS} trading wallets`}
-        footer={<Button title="Open wallet" size="lg" loading={busy} disabled={!canOpenWallet(wallets)} onPress={createWallet} />}>
-        <Txt v="small" style={{ lineHeight: 18 }}>
+        footer={
+          <Button
+            title={`Open ${ACCOUNT_TYPE_INFO[newType].name} wallet`}
+            size="lg"
+            loading={busy}
+            disabled={!canOpenWallet(wallets)}
+            onPress={createWallet}
+          />
+        }>
+        <Txt v="caption" style={{ marginBottom: space.sm }}>
+          Wallet type
+        </Txt>
+        <View style={{ gap: space.sm }}>
+          {ACCOUNT_TYPES.map((t) => (
+            <AccountTypeOption key={t} type={t} selected={t === newType} onPress={() => setNewType(t)} />
+          ))}
+        </View>
+        <Txt v="small" style={{ marginTop: space.lg, lineHeight: 18 }}>
           A new wallet starts empty and trades on its own. Transfer funds into it from your Fiat Wallet, and its positions and history stay separate from
           your other wallets.
         </Txt>
@@ -537,6 +552,31 @@ export default function Wallet() {
       <ManageOrderSheet orderId={manageOrder} onClose={() => setManageOrder(null)} />
       <RazorpayCheckout order={order} onResult={onCheckout} />
     </View>
+  );
+}
+
+/** One wallet type to pick from when opening a wallet, with what it costs to trade on. */
+function AccountTypeOption({ type, selected, onPress }: { type: AccountType; selected: boolean; onPress: () => void }) {
+  const info = ACCOUNT_TYPE_INFO[type];
+  return (
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      style={[styles.typeOption, selected && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
+      <View style={{ flex: 1 }}>
+        <Txt style={{ fontFamily: font.semibold, fontSize: 14.5, color: colors.text }}>{info.name}</Txt>
+        <Txt v="small" style={{ marginTop: 3, fontSize: 12 }}>
+          Spread from {info.spreadFrom} · {info.commission}
+        </Txt>
+        <Txt v="small" style={{ marginTop: 2, fontSize: 11.5 }}>
+          {info.suitableFor}
+          {info.minDeposit ? ` · ${info.minDeposit}` : ''}
+        </Txt>
+      </View>
+      <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={selected ? colors.accent : colors.textMute} />
+    </Pressable>
   );
 }
 
@@ -606,6 +646,16 @@ const styles = StyleSheet.create({
     padding: space.md,
     borderRadius: radius.md,
     backgroundColor: colors.accentDim,
+  },
+  typeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    padding: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
   availRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
 });

@@ -7,7 +7,7 @@ export const ACCOUNT_TYPES: readonly AccountType[] = ['standard', 'zero', 'raw']
 
 export const ACCOUNT_TYPE_INFO: Record<
   AccountType,
-  { name: string; spreadFrom: string; commission: string; execution: string; suitableFor: string; minWithdrawal?: string }
+  { name: string; spreadFrom: string; commission: string; execution: string; suitableFor: string; minDeposit?: string }
 > = {
   standard: { name: 'Standard', spreadFrom: '1.0 pips', commission: 'No commission', execution: 'Market', suitableFor: 'Beginners' },
   zero: {
@@ -16,21 +16,21 @@ export const ACCOUNT_TYPE_INFO: Record<
     commission: 'From $3.50 per lot per side',
     execution: 'Market',
     suitableFor: 'Scalping / low cost',
-    minWithdrawal: 'From $1,000 per withdrawal',
+    minDeposit: 'From $1,000 per deposit',
   },
   raw: { name: 'Raw Spread', spreadFrom: '0.0 pips', commission: 'Lower commission, from $2.50 per lot per side', execution: 'Market', suitableFor: 'Advanced traders' },
 };
 
 /**
- * Minimum a single withdrawal must be, per account type ('0' = no minimum). Zero Spread trades at
+ * Minimum a single deposit must be, per account type ('0' = no minimum). Zero Spread trades at
  * 0.0 pips with commission instead, so it is offered as a funded account with a $1,000 floor on
- * every withdrawal.
+ * every deposit into it.
  */
-export const MIN_WITHDRAWAL: Record<AccountType, string> = { standard: '0', zero: '1000', raw: '0' };
+export const MIN_DEPOSIT: Record<AccountType, string> = { standard: '0', zero: '1000', raw: '0' };
 
-/** The withdrawal floor for an account; a type that has not been picked yet is priced as Standard. */
-export function minWithdrawalFor(type: AccountType | null | undefined): string {
-  return type ? MIN_WITHDRAWAL[type] : MIN_WITHDRAWAL.standard;
+/** The deposit floor for an account; a type that has not been picked yet is priced as Standard. */
+export function minDepositFor(type: AccountType | null | undefined): string {
+  return type ? MIN_DEPOSIT[type] : MIN_DEPOSIT.standard;
 }
 
 /**
