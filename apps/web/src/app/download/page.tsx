@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Phone } from "@/components/phone";
-import { Button, DownloadIcon, PracticeBadge, Section } from "@/components/ui";
+import { Button, DownloadIcon, Section } from "@/components/ui";
 import { screens, site } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -24,7 +24,6 @@ export default function DownloadPage() {
         <div className="iris-glow pointer-events-none absolute top-10 right-0 h-[480px] w-[560px]" />
         <div className="relative mx-auto grid w-full max-w-6xl items-center gap-14 px-5 py-16 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
           <div>
-            <PracticeBadge />
             <h1 className="mt-6 text-4xl font-semibold tracking-tight text-balance sm:text-6xl">Get XN Markets for Android.</h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-fg-dim">
               Free to install, free to trade. Your practice account comes with a virtual {site.startingBalance} the moment you sign in.

@@ -73,17 +73,7 @@ export function SectionHead({
   );
 }
 
-/** The simulator disclosure, shown wherever the site talks about balances or trading. */
-export function PracticeBadge({ className = "" }: { className?: string }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-2 rounded-full border border-line-strong bg-surface px-3 py-1 text-xs text-fg-dim ${className}`}
-    >
-      <span className="h-1.5 w-1.5 rounded-full bg-up" />
-      Practice trading · virtual funds only
-    </span>
-  );
-}
+
 
 export function Check() {
   return (
