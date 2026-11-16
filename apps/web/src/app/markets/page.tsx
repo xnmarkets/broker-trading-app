@@ -1,70 +1,60 @@
 import type { Metadata } from "next";
-import { Button, Card, Eyebrow, Heading, Section } from "@/components/ui";
-import { categories, instruments } from "@/lib/site";
+import { PageHero } from "@/components/page-hero";
+import { Phone } from "@/components/phone";
+import { Button, DownloadIcon, Section } from "@/components/ui";
+import { categories, instruments, screens } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Markets",
-  description:
-    "Every instrument available in the XN Markets app: forex majors and crosses, gold and silver, WTI crude oil, Bitcoin and Ethereum.",
+  description: "The 14 markets you can practise on in XN Markets: forex majors and crosses, gold, silver, WTI crude, Bitcoin and Ethereum.",
 };
 
 export default function MarketsPage() {
   return (
     <>
-      <Section className="pb-8">
-        <Eyebrow>Markets</Eyebrow>
-        <Heading sub="One account, four asset classes. Every instrument below trades with floating spreads, lot sizes from 0.01 and the same order tools.">
-          What You Can Trade
-        </Heading>
-      </Section>
+      <PageHero
+        eyebrow="Markets"
+        title="Fourteen markets across four asset classes."
+        sub="Every market streams live prices and uses the same order ticket, lot sizes from 0.01, and floating spreads that widen around news and the daily rollover."
+      />
 
-      <Section className="pt-0 pb-10">
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <Section className="grid gap-14 lg:grid-cols-[1fr_300px]">
+        <div className="space-y-12">
           {categories.map((c) => (
-            <Card key={c.name}>
-              <p className="font-mono text-xs tracking-wide text-gold">{c.count}</p>
-              <h3 className="mt-3 text-lg font-semibold">{c.name}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-fg-dim">{c.blurb}</p>
-            </Card>
+            <div key={c.name}>
+              <div className="flex items-baseline justify-between gap-4 border-b border-line pb-3">
+                <h2 className="text-xl font-semibold">{c.name}</h2>
+                <p className="font-mono text-xs text-fg-mute">{c.detail}</p>
+              </div>
+              <ul>
+                {instruments
+                  .filter((i) => i.category === c.name)
+                  .map((i) => (
+                    <li key={i.symbol} className="grid grid-cols-[96px_1fr_auto] items-baseline gap-4 border-b border-line/60 py-3.5">
+                      <span className="font-mono text-sm font-medium">{i.symbol}</span>
+                      <span className="truncate text-sm text-fg-dim">{i.name}</span>
+                      <span className="font-mono text-xs text-fg-mute">up to {i.leverage}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
           ))}
-        </div>
-      </Section>
-
-      <Section className="pt-0">
-        <div className="card overflow-hidden">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-line text-xs tracking-wide text-fg-mute uppercase">
-              <tr>
-                <th className="px-5 py-4 font-medium">Symbol</th>
-                <th className="px-5 py-4 font-medium">Instrument</th>
-                <th className="px-5 py-4 font-medium">Class</th>
-                <th className="px-5 py-4 font-medium">Max leverage</th>
-                <th className="hidden px-5 py-4 font-medium sm:table-cell">Min lot</th>
-              </tr>
-            </thead>
-            <tbody>
-              {instruments.map((i) => (
-                <tr key={i.symbol} className="border-b border-line/60 last:border-0">
-                  <td className="px-5 py-4 font-mono text-gold">{i.symbol}</td>
-                  <td className="px-5 py-4 text-fg-dim">{i.name}</td>
-                  <td className="px-5 py-4 text-fg-dim">{i.category}</td>
-                  <td className="px-5 py-4 font-mono text-fg-dim">{i.leverage}</td>
-                  <td className="hidden px-5 py-4 font-mono text-fg-dim sm:table-cell">{i.minLot}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <p className="text-xs leading-relaxed text-fg-mute">
+            Leverage is the maximum for each market. You choose your own leverage in the app, and the cap per market still applies.
+            Spreads and commission depend on your account type; overnight positions may be charged swap.
+          </p>
         </div>
 
-        <p className="mt-5 text-xs leading-relaxed text-fg-mute">
-          Leverage shown is the maximum available and may be lower depending on your account type,
-          your jurisdiction and current market conditions. Spreads are floating and widen around
-          news events and at the daily rollover. Positions held overnight may be charged swap.
-        </p>
-
-        <div className="mt-10">
-          <Button href="/download">Get the App</Button>
-        </div>
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <Phone {...screens.markets} className="mx-auto w-[260px] lg:w-full" />
+          <p className="mt-4 text-center text-xs text-fg-mute">The Markets tab in the app</p>
+          <div className="mt-6 flex justify-center">
+            <Button href="/download">
+              <DownloadIcon />
+              Get the app
+            </Button>
+          </div>
+        </aside>
       </Section>
     </>
   );

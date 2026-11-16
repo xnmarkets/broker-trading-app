@@ -1,95 +1,84 @@
 import type { Metadata } from "next";
-import { Button, Card, Eyebrow, Heading, Section } from "@/components/ui";
-import { PhoneMock } from "@/components/phone-mock";
-import { site } from "@/lib/site";
+import Link from "next/link";
+import { Phone } from "@/components/phone";
+import { Button, DownloadIcon, PracticeBadge, Section } from "@/components/ui";
+import { screens, site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Download",
-  description: `Download the ${site.name} Android app (APK) and start trading forex, metals, energies and crypto from your phone.`,
+  description: `Download the ${site.name} Android app and start practising with a virtual ${site.startingBalance}.`,
 };
 
 const installSteps = [
-  "Tap the download button on your Android phone to get the APK.",
-  "Open the file from your notifications or your Downloads folder.",
-  "If Android asks, allow installs from your browser for this one file.",
-  "Tap Install, then open XN Markets and create your account.",
+  { title: "Download the APK", body: "Tap the button on your Android phone. The file is about 120 MB." },
+  { title: "Open the file", body: "Find it in your notifications or in the Downloads folder." },
+  { title: "Allow the install", body: "If Android asks, allow installs from your browser for this file." },
+  { title: "Sign in", body: "Open XN Markets and sign in with your phone number." },
 ];
 
 export default function DownloadPage() {
   return (
     <>
       <div className="relative overflow-hidden border-b border-line">
-        <div className="absolute inset-0 glow" />
-        <div className="relative mx-auto grid w-full max-w-6xl items-center gap-12 px-5 py-16 lg:grid-cols-2">
+        <div className="grid-bg pointer-events-none absolute inset-0" />
+        <div className="iris-glow pointer-events-none absolute top-10 right-0 h-[480px] w-[560px]" />
+        <div className="relative mx-auto grid w-full max-w-6xl items-center gap-14 px-5 py-16 sm:py-24 lg:grid-cols-[1.2fr_1fr]">
           <div>
-            <Eyebrow>Download</Eyebrow>
-            <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">
-              Get <span className="gold-text">{site.name}</span> on your phone
-            </h1>
-            <p className="mt-6 max-w-xl text-base leading-relaxed text-fg-dim">
-              Install the Android build directly from this page. It is the same app we ship to the
-              store, signed by us, and it updates in place when you install a newer build.
+            <PracticeBadge />
+            <h1 className="mt-6 text-4xl font-semibold tracking-tight text-balance sm:text-6xl">Get XN Markets for Android.</h1>
+            <p className="mt-6 max-w-lg text-lg leading-relaxed text-fg-dim">
+              Free to install, free to trade. Your practice account comes with a virtual {site.startingBalance} the moment you sign in.
             </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button href={site.apkUrl}>Download APK &middot; v{site.apkVersion}</Button>
+            <div className="mt-9 flex flex-wrap items-center gap-3">
+              <Button href={site.apkUrl} className="px-6 py-3.5 text-base">
+                <DownloadIcon className="h-5 w-5" />
+                Download APK
+              </Button>
               {site.playStoreUrl ? (
-                <Button href={site.playStoreUrl} variant="ghost">
+                <Button href={site.playStoreUrl} variant="secondary" className="py-3.5">
                   Google Play
                 </Button>
               ) : null}
-              {site.appStoreUrl ? (
-                <Button href={site.appStoreUrl} variant="ghost">
-                  App Store
-                </Button>
-              ) : null}
             </div>
-            <p className="mt-4 text-xs text-fg-mute">
-              Android 8.0 or newer. iOS is available through the App Store listing when it is live.
-            </p>
+            <p className="mt-4 font-mono text-xs text-fg-mute">v{site.apkVersion} · Android 8.0 or newer</p>
           </div>
-          <PhoneMock className="lg:justify-self-end" />
+          <div className="mx-auto w-[250px] sm:w-[280px]">
+            <Phone {...screens.home} priority />
+          </div>
         </div>
       </div>
 
-      <Section>
-        <div className="grid gap-10 lg:grid-cols-2">
-          <div>
-            <Heading sub="It takes about a minute.">Installing the APK</Heading>
-            <ol className="mt-8 space-y-5">
-              {installSteps.map((s, i) => (
-                <li key={s} className="flex gap-4">
-                  <span className="font-mono text-sm text-gold">{String(i + 1).padStart(2, "0")}</span>
-                  <span className="text-sm leading-relaxed text-fg-dim">{s}</span>
-                </li>
-              ))}
-            </ol>
-          </div>
+      <Section className="grid gap-14 lg:grid-cols-[1.3fr_1fr]">
+        <div>
+          <h2 className="text-2xl font-semibold tracking-tight">Installing takes about a minute</h2>
+          <ol className="mt-8 space-y-px overflow-hidden rounded-[1.25rem] border border-line bg-line">
+            {installSteps.map((s, i) => (
+              <li key={s.title} className="flex gap-5 bg-ink p-5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent-dim font-mono text-sm text-accent">
+                  {i + 1}
+                </span>
+                <div>
+                  <p className="font-medium">{s.title}</p>
+                  <p className="mt-1 text-sm text-fg-dim">{s.body}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </div>
 
-          <Card>
-            <h3 className="text-base font-semibold">Before you install</h3>
-            <ul className="mt-4 space-y-3 text-sm leading-relaxed text-fg-dim">
-              <li>
-                Only download {site.name} from this site or an official app store. An APK from
-                anywhere else is not ours and may be tampered with.
-              </li>
-              <li>
-                You will need to verify your identity in the app before you can fund an account and
-                trade.
-              </li>
-              <li>
-                Trading leveraged products can cost you more than you deposit. Read the risk
-                disclosure before you start.
-              </li>
-            </ul>
-            <div className="mt-6 flex flex-wrap gap-3">
-              <Button href="/legal/risk" variant="ghost">
-                Risk Disclosure
-              </Button>
-              <Button href="/help" variant="ghost">
-                Need Help?
-              </Button>
-            </div>
-          </Card>
+        <div className="panel h-fit p-7">
+          <p className="font-medium">Before you install</p>
+          <ul className="mt-5 space-y-4 text-sm leading-relaxed text-fg-dim">
+            <li>Only install XN Markets from this site. An APK from anywhere else isn&apos;t ours and may have been tampered with.</li>
+            <li>A newer version installs over the old one and keeps you signed in.</li>
+            <li>
+              XN Markets is a simulator. Balances are virtual and can&apos;t be withdrawn.{" "}
+              <Link href="/legal/practice-trading" className="text-accent hover:text-fg">
+                Read the notice
+              </Link>
+              .
+            </li>
+          </ul>
         </div>
       </Section>
     </>

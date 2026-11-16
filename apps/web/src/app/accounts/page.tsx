@@ -1,74 +1,72 @@
 import type { Metadata } from "next";
-import { Button, Card, Eyebrow, Heading, Section } from "@/components/ui";
-import { accountTypes, steps } from "@/lib/site";
+import { PageHero } from "@/components/page-hero";
+import { Phone } from "@/components/phone";
+import { Section } from "@/components/ui";
+import { accountTypes, screens } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Accounts",
-  description:
-    "XN Markets account types: Standard with spread-only pricing, and Raw with raw spreads plus a fixed commission per side.",
+  title: "Account types",
+  description: "Standard, Zero Spread and Raw Spread: the three pricing models you can practise with in XN Markets.",
 };
+
+const rows = [
+  { label: "Spread from", key: "spread" },
+  { label: "Commission", key: "commission" },
+  { label: "Suited to", key: "forWho" },
+] as const;
 
 export default function AccountsPage() {
   return (
     <>
-      <Section className="pb-8">
-        <Eyebrow>Accounts</Eyebrow>
-        <Heading sub="Two ways to pay for a trade. Pick the one that matches how often you trade — you choose your account type when you sign up in the app.">
-          Choose How You Pay
-        </Heading>
-      </Section>
+      <PageHero
+        eyebrow="Account types"
+        title="Three ways to price a trade."
+        sub="Each account type prices trades differently, the way brokers do. All three use market execution with no requotes, and you can switch between them in the app."
+      />
 
-      <Section className="pt-0">
-        <div className="grid gap-5 md:grid-cols-2">
-          {accountTypes.map((a) => (
-            <Card
-              key={a.name}
-              className={a.highlight ? "ring-1 ring-gold/40" : ""}
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-xl font-semibold">{a.name}</h3>
-                {a.highlight ? (
-                  <span className="rounded-full bg-gold/15 px-3 py-1 text-xs font-semibold text-gold">
-                    For active traders
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-1 text-sm text-fg-dim">{a.tagline}</p>
-              <ul className="mt-6 space-y-3">
-                {a.points.map((p) => (
-                  <li key={p} className="flex gap-3 text-sm text-fg-dim">
-                    <span className="text-gold">&#10003;</span>
-                    {p}
-                  </li>
+      <Section>
+        <div className="grid gap-4 md:grid-cols-3">
+          {accountTypes.map((a, i) => (
+            <div key={a.name} className={`panel flex flex-col p-7 ${i === 1 ? "border-accent/50 bg-[#141228]" : ""}`}>
+              <p className="text-lg font-semibold">{a.name}</p>
+              <p className="mt-6 font-mono text-4xl font-semibold tracking-tight">{a.spread}</p>
+              <p className="mt-1 text-xs text-fg-mute">spread from, on EURUSD</p>
+              <dl className="mt-8 space-y-4 border-t border-line pt-6">
+                {rows.slice(1).map((r) => (
+                  <div key={r.key}>
+                    <dt className="text-xs tracking-wide text-fg-mute uppercase">{r.label}</dt>
+                    <dd className="mt-1 text-sm">{a[r.key]}</dd>
+                  </div>
                 ))}
-              </ul>
-            </Card>
+                {a.note ? (
+                  <div>
+                    <dt className="text-xs tracking-wide text-fg-mute uppercase">Note</dt>
+                    <dd className="mt-1 text-sm">{a.note}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </div>
           ))}
         </div>
 
-        <p className="mt-6 text-xs leading-relaxed text-fg-mute">
-          Exact spreads, commission rates and swap charges per instrument are shown in the app
-          before you place a trade, and can change with market conditions.
+        <p className="mt-8 max-w-3xl text-sm leading-relaxed text-fg-dim">
+          Spreads float with the market and widen around high-impact news and the daily rollover. Commission is charged per lot when
+          a trade opens and again when it closes. The figures above are for EURUSD; gold, oil and other markets have their own rates,
+          which the app shows on each symbol. All balances are virtual.
         </p>
       </Section>
 
-      <div className="border-t border-line bg-ink-2">
-        <Section>
-          <Eyebrow>Opening an account</Eyebrow>
-          <Heading sub="Everything happens in the app — this site is information only.">
-            How To Get Started
-          </Heading>
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {steps.map((s) => (
-              <div key={s.step}>
-                <span className="font-mono text-sm text-gold">{s.step}</span>
-                <h3 className="mt-3 text-base font-semibold">{s.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-fg-dim">{s.body}</p>
-              </div>
-            ))}
+      <div className="border-t border-line bg-surface/40">
+        <Section className="grid items-center gap-12 md:grid-cols-2">
+          <div>
+            <h2 className="text-3xl font-semibold tracking-tight">Not sure which to pick?</h2>
+            <p className="mt-4 max-w-md text-base leading-relaxed text-fg-dim">
+              Start on Standard. There&apos;s no commission to work out, so the only cost of a trade is the spread you can see on the
+              ticket. Once you trade often, switch to Raw Spread and compare what the same trades cost you.
+            </p>
           </div>
-          <div className="mt-10">
-            <Button href="/download">Download the App</Button>
+          <div className="mx-auto w-[260px]">
+            <Phone {...screens.accounts} />
           </div>
         </Section>
       </div>

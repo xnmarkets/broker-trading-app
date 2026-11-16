@@ -1,194 +1,153 @@
 /**
- * All copy and data the marketing site renders. This site is informational only: no auth,
- * no Convex, no live prices. Numbers here mirror the specs in `@protrade/shared/symbols`.
+ * All copy and data the marketing site renders. Informational only: no auth, no Convex, no live
+ * prices. Facts here mirror the app — keep them in sync with:
+ *   - instruments / leverage / account types → packages/shared/src/symbols.ts
+ *   - Pro pricing                             → apps/backend/convex/lib/billing.ts
+ *   - starting balance                        → DEMO_STARTING_BALANCE (default 10000)
+ *
+ * XN Markets is a trading SIMULATOR (Schedule C of the development agreement): balances are
+ * virtual and have no monetary value. Never write copy that implies real-money trading,
+ * withdrawals, client funds or regulation.
  */
 
 export const site = {
   name: "XN Markets",
-  tagline: "Trade Global Markets, Anytime, Anywhere",
+  tagline: "Practice trading on real market prices",
   description:
-    "XN Markets is an all-in-one mobile trading app for forex, metals, energies and crypto — live market prices, tight spreads and fast execution on your phone.",
+    "XN Markets is a trading simulator for Android. Practise forex, gold, oil and crypto on live market prices with a virtual $10,000 — real charts, real order types, no real money at risk.",
   url: "https://xnmarkets.app",
   email: "support@xnmarkets.app",
+  startingBalance: "$10,000",
   /** Set NEXT_PUBLIC_APK_URL on Vercel to point at the hosted build from `pnpm get-apk`. */
   apkUrl: process.env.NEXT_PUBLIC_APK_URL ?? "/downloads/xn-markets.apk",
   apkVersion: process.env.NEXT_PUBLIC_APK_VERSION ?? "1.0.0",
   playStoreUrl: process.env.NEXT_PUBLIC_PLAY_STORE_URL ?? "",
-  appStoreUrl: process.env.NEXT_PUBLIC_APP_STORE_URL ?? "",
 } as const;
 
 export const nav = [
-  { href: "/", label: "Home" },
   { href: "/markets", label: "Markets" },
   { href: "/platform", label: "Platform" },
   { href: "/accounts", label: "Accounts" },
-  { href: "/about", label: "About Us" },
+  { href: "/pro", label: "Pro" },
   { href: "/help", label: "Help" },
 ] as const;
 
-export type Instrument = {
-  symbol: string;
-  name: string;
-  category: "Forex" | "Metals" | "Energies" | "Crypto";
-  leverage: string;
-  minLot: string;
-};
+/** Real screenshots from the app, captured on a Pixel 9 Pro emulator. */
+export const screens = {
+  home: { src: "/screens/home.webp", alt: "XN Markets home screen with equity, quick actions and watchlist" },
+  markets: { src: "/screens/markets.webp", alt: "Markets list with bid, ask and daily change for every instrument" },
+  wallet: { src: "/screens/wallet.webp", alt: "Wallet screen showing the account balance and actions" },
+  accounts: { src: "/screens/accounts.webp", alt: "Choosing between Standard, Zero Spread and Raw Spread accounts" },
+  chart: { src: "/screens/chart.webp", alt: "BTCUSD one-hour candlestick chart in the app" },
+  pro: { src: "/screens/pro.webp", alt: "XN Markets Pro: performance analytics, equity curve and results by market" },
+} as const;
+
+export const SIMULATOR_NOTICE =
+  "XN Markets is a trading simulator for learning. All balances are virtual and have no monetary value. They cannot be withdrawn, transferred, or exchanged for money, prizes or anything else of value. Prices and charts come from a third-party data provider and may be delayed or inaccurate. Nothing in the app or on this site is investment advice or an offer to trade real financial instruments.";
+
+export type Category = "Forex" | "Metals" | "Energies" | "Crypto";
+
+export type Instrument = { symbol: string; name: string; category: Category; leverage: string };
 
 export const instruments: Instrument[] = [
-  { symbol: "EURUSD", name: "Euro vs US Dollar", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "GBPUSD", name: "British Pound vs US Dollar", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "USDJPY", name: "US Dollar vs Japanese Yen", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "AUDUSD", name: "Australian Dollar vs US Dollar", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "USDCAD", name: "US Dollar vs Canadian Dollar", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "USDCHF", name: "US Dollar vs Swiss Franc", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "NZDUSD", name: "New Zealand Dollar vs US Dollar", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "EURJPY", name: "Euro vs Japanese Yen", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "GBPJPY", name: "British Pound vs Japanese Yen", category: "Forex", leverage: "1:500", minLot: "0.01" },
-  { symbol: "XAUUSD", name: "Gold vs US Dollar", category: "Metals", leverage: "1:500", minLot: "0.01" },
-  { symbol: "XAGUSD", name: "Silver vs US Dollar", category: "Metals", leverage: "1:500", minLot: "0.01" },
-  { symbol: "USOIL", name: "US Crude Oil (WTI)", category: "Energies", leverage: "1:200", minLot: "0.01" },
-  { symbol: "BTCUSD", name: "Bitcoin vs US Dollar", category: "Crypto", leverage: "1:100", minLot: "0.01" },
-  { symbol: "ETHUSD", name: "Ethereum vs US Dollar", category: "Crypto", leverage: "1:100", minLot: "0.01" },
+  { symbol: "EURUSD", name: "Euro vs US Dollar", category: "Forex", leverage: "1:500" },
+  { symbol: "GBPUSD", name: "British Pound vs US Dollar", category: "Forex", leverage: "1:500" },
+  { symbol: "USDJPY", name: "US Dollar vs Japanese Yen", category: "Forex", leverage: "1:500" },
+  { symbol: "AUDUSD", name: "Australian Dollar vs US Dollar", category: "Forex", leverage: "1:500" },
+  { symbol: "USDCAD", name: "US Dollar vs Canadian Dollar", category: "Forex", leverage: "1:500" },
+  { symbol: "USDCHF", name: "US Dollar vs Swiss Franc", category: "Forex", leverage: "1:500" },
+  { symbol: "NZDUSD", name: "New Zealand Dollar vs US Dollar", category: "Forex", leverage: "1:500" },
+  { symbol: "EURJPY", name: "Euro vs Japanese Yen", category: "Forex", leverage: "1:500" },
+  { symbol: "GBPJPY", name: "British Pound vs Japanese Yen", category: "Forex", leverage: "1:500" },
+  { symbol: "XAUUSD", name: "Gold vs US Dollar", category: "Metals", leverage: "1:200" },
+  { symbol: "XAGUSD", name: "Silver vs US Dollar", category: "Metals", leverage: "1:100" },
+  { symbol: "USOIL", name: "US Crude Oil (WTI)", category: "Energies", leverage: "1:100" },
+  { symbol: "BTCUSD", name: "Bitcoin vs US Dollar", category: "Crypto", leverage: "1:20" },
+  { symbol: "ETHUSD", name: "Ethereum vs US Dollar", category: "Crypto", leverage: "1:20" },
 ];
 
-export const categories = [
-  {
-    name: "Forex",
-    blurb: "Majors and crosses priced live, with floating spreads and leverage up to 1:500.",
-    count: "9 currency pairs",
-    icon: "forex" as const,
-  },
-  {
-    name: "Metals",
-    blurb: "Trade gold and silver against the US Dollar around the clock on weekdays.",
-    count: "Gold & Silver",
-    icon: "metals" as const,
-  },
-  {
-    name: "Energies",
-    blurb: "Take a position on WTI crude oil with the same order tools as every other market.",
-    count: "US Crude (WTI)",
-    icon: "energies" as const,
-  },
-  {
-    name: "Crypto",
-    blurb: "Bitcoin and Ethereum CFDs, tradable long or short without holding a wallet.",
-    count: "BTC & ETH",
-    icon: "crypto" as const,
-  },
+export const categories: { name: Category; blurb: string; detail: string }[] = [
+  { name: "Forex", detail: "9 pairs · up to 1:500", blurb: "Majors and yen crosses, from EURUSD to GBPJPY." },
+  { name: "Metals", detail: "Gold & silver · up to 1:200", blurb: "XAUUSD and XAGUSD, the two most-watched metals." },
+  { name: "Energies", detail: "WTI crude · up to 1:100", blurb: "US crude oil, with the same tools as every other market." },
+  { name: "Crypto", detail: "BTC & ETH · up to 1:20", blurb: "Bitcoin and Ethereum, long or short, around the clock." },
 ];
 
 export const features = [
-  {
-    title: "Live market pricing",
-    body: "Streaming bid and ask on every instrument, with spreads that widen and tighten with the real market rather than a fixed markup.",
-  },
-  {
-    title: "Full order toolkit",
-    body: "Market and pending orders, stop loss, take profit and partial closes — with margin and P&L recalculated as the price moves.",
-  },
-  {
-    title: "Professional charts",
-    body: "Candlestick charts across multiple timeframes, built for a phone screen and readable in a glance.",
-  },
-  {
-    title: "Positions and history",
-    body: "Open positions, pending orders and a complete closed-trade history with per-trade P&L, swap and commission.",
-  },
-  {
-    title: "Wallet and transfers",
-    body: "Deposit, withdraw and track every balance movement in one ledger you can audit line by line.",
-  },
-  {
-    title: "Guided verification",
-    body: "Upload your ID and proof of address from the app's camera and follow your KYC status without leaving it.",
-  },
-  {
-    title: "In-app support",
-    body: "Open a ticket, attach a screenshot and keep the whole conversation in a thread inside the app.",
-  },
-  {
-    title: "Built for dark rooms",
-    body: "An all-dark interface with green for profit and red for loss, so the numbers that matter read instantly.",
-  },
+  { icon: "pulse" as const, title: "Live market prices", body: "Streaming bid and ask from a market data provider, with floating spreads that move like a broker's." },
+  { icon: "candles" as const, title: "Real candlestick charts", body: "Seven timeframes from 1 minute to 1 day, built for a phone and readable at a glance." },
+  { icon: "orders" as const, title: "Every order type", body: "Market and pending orders with stop loss, take profit and partial closes." },
+  { icon: "gauge" as const, title: "Margin & leverage", body: "Pick your leverage and watch equity, free margin and margin level update with every tick." },
+  { icon: "layers" as const, title: "Positions & history", body: "Live floating P/L on open trades, and a full closed-trade log with swap and commission." },
+  { icon: "chat" as const, title: "Help in the app", body: "Open a support ticket, attach a screenshot and keep the thread in one place." },
 ];
 
 export const accountTypes = [
-  {
-    name: "Standard",
-    tagline: "Spread-only pricing",
-    points: [
-      "No commission per trade",
-      "Floating spread built into the price",
-      "Leverage up to 1:500",
-      "Minimum trade size 0.01 lots",
-      "Best for occasional and swing traders",
-    ],
-  },
-  {
-    name: "Raw",
-    tagline: "Raw spread plus commission",
-    highlight: true,
-    points: [
-      "Raw interbank spread, no markup",
-      "Fixed commission per side",
-      "Leverage up to 1:500",
-      "Minimum trade size 0.01 lots",
-      "Best for scalpers and high-volume traders",
-    ],
-  },
+  { name: "Standard", spread: "1.0 pips", commission: "No commission", forWho: "Beginners", note: "" },
+  { name: "Zero Spread", spread: "0.0 pips", commission: "$3.50 / lot per side", forWho: "Scalping / low cost", note: "Virtual $1,000 minimum per top-up" },
+  { name: "Raw Spread", spread: "0.0 pips", commission: "$2.50 / lot per side", forWho: "Advanced traders", note: "" },
 ];
 
+export const pro = {
+  plans: [
+    { name: "1 month", price: "₹199", note: "Billed once, no auto-renewal" },
+    { name: "12 months", price: "₹1,499", note: "≈ ₹125 a month · save 37%", best: true },
+  ],
+  features: [
+    { title: "Performance analytics", body: "Win rate, profit factor, average win and loss, best and worst trades." },
+    { title: "Equity curve", body: "Your closed-trade results over time, for any period you choose." },
+    { title: "Results by market", body: "Net P/L and win rate per symbol and per direction, so you see where your edge is." },
+  ],
+};
+
 export const stats = [
-  { value: "14", label: "Tradable instruments" },
+  { value: "$10,000", label: "Virtual starting balance" },
+  { value: "14", label: "Markets to practise on" },
   { value: "1:500", label: "Maximum leverage" },
-  { value: "0.01", label: "Minimum lot size" },
-  { value: "24/5", label: "Market coverage" },
+  { value: "₹0", label: "To download and trade" },
 ];
 
 export const steps = [
-  { step: "01", title: "Download the app", body: "Install the Android APK from this site, or get XN Markets from your app store." },
-  { step: "02", title: "Create your account", body: "Sign up with your email and pick the account type that matches how you trade." },
-  { step: "03", title: "Verify your identity", body: "Photograph your ID and proof of address in the app and track the review status." },
-  { step: "04", title: "Fund and trade", body: "Deposit into your wallet, then open your first position on any of the 14 markets." },
+  { title: "Install the app", body: "Download the Android APK from this site and open it." },
+  { title: "Sign in with your phone", body: "Enter your number and the one-time code. No password to remember." },
+  { title: "Get $10,000 virtual", body: "Your practice account is funded the moment you sign in." },
+  { title: "Place your first trade", body: "Pick a market, set your stops, and learn from every result." },
 ];
 
 export const faqs = [
   {
-    q: "What is XN Markets?",
-    a: "XN Markets is a mobile trading app for forex, metals, energies and crypto. You trade from a single account on live market prices, with charts, orders, positions and your wallet all in one place.",
+    q: "Is this real money?",
+    a: `No. XN Markets is a trading simulator. You start with ${site.startingBalance} of virtual funds that have no monetary value and can't be withdrawn or exchanged for anything. It's for learning how trading works without risking your own money.`,
   },
   {
-    q: "Which devices are supported?",
-    a: "XN Markets runs on Android and iOS. The Android build can be installed directly from the APK on this site; store builds are listed on the download page when they are live.",
+    q: "Are the prices real?",
+    a: "Prices and charts come from a third-party market data provider, so they follow the real market. They can occasionally be delayed or inaccurate, and the app tells you when quotes are delayed.",
+  },
+  {
+    q: "What does it cost?",
+    a: "Downloading the app and trading with your virtual balance is free. XN Markets Pro is an optional pass (₹199 for a month or ₹1,499 for a year) that unlocks performance analytics. Pro never adds virtual funds.",
   },
   {
     q: "How do I install the APK?",
-    a: "Download the file on your Android phone, open it, and allow installs from your browser if Android asks. The app updates in place when you install a newer build.",
+    a: "Download the file on your Android phone, open it, and allow installs from your browser if Android asks. A newer build installs over the old one and keeps you signed in.",
   },
   {
-    q: "What does it cost to trade?",
-    a: "A Standard account pays no commission and the cost sits in the floating spread. A Raw account trades the raw spread and pays a fixed commission per side. Swap may apply on positions held overnight.",
+    q: "Which account type should I pick?",
+    a: "Standard has no commission and a wider spread, which is simplest when you're starting out. Zero Spread and Raw Spread trade from 0.0 pips and charge commission per lot instead, the way many professional accounts work. You can switch in the app.",
   },
   {
-    q: "Do I need to verify my identity?",
-    a: "Yes. Verification is a regulatory requirement before you can fund an account and trade. You can complete it inside the app in a few minutes.",
-  },
-  {
-    q: "Is my money held separately?",
-    a: "Client funds are held separately from operating funds, and every deposit, withdrawal and trade is recorded in a wallet ledger you can review at any time.",
+    q: "Can I get a refund on Pro?",
+    a: "If something went wrong with a purchase, contact us within 7 days and we'll review it. Approved refunds go back to the original payment method through Razorpay, usually within 5–7 working days.",
   },
   {
     q: "How do I get help?",
-    a: `Open a support ticket inside the app, or email ${site.email}. Tickets keep the whole conversation in one thread, attachments included.`,
+    a: `Open a ticket from Help & feedback inside the app, or email ${site.email}.`,
   },
 ];
 
 export const legalPages = [
-  { slug: "terms", title: "Terms & Conditions" },
-  { slug: "privacy", title: "Privacy Policy" },
-  { slug: "risk", title: "Risk Disclosure" },
+  { slug: "terms", title: "Terms of use" },
+  { slug: "privacy", title: "Privacy policy" },
+  { slug: "refund", title: "Refund policy" },
+  { slug: "practice-trading", title: "Practice trading only" },
 ] as const;
-
-export const riskWarning =
-  "Trading leveraged products carries a high level of risk and can result in the loss of all of your invested capital. These products are not suitable for every investor. Make sure you fully understand the risks involved and seek independent advice if necessary. Nothing on this site is investment advice.";
