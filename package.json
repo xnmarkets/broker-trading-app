@@ -7,12 +7,12 @@
     "mobile": "pnpm --filter @protrade/mobile start",
     "phone": "cd apps/mobile && pnpm run android",
     "admin": "pnpm --filter @protrade/admin dev",
+    "web": "pnpm --filter @protrade/web dev",
     "deploy:backend": "pnpm --filter @protrade/backend run deploy",
     "test": "pnpm -r --if-present test",
     "typecheck": "pnpm -r --if-present typecheck",
     "release": "cd apps/mobile && pnpm run release",
     "get-apk": "cd apps/mobile && ONLY=apk pnpm run release",
     "get-aab": "cd apps/mobile && ONLY=aab pnpm run release"
-
   }
 }
