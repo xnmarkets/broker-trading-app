@@ -2,9 +2,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 const buttonBase =
-  "inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition-colors";
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition-[colors,transform] active:scale-[0.97]";
 const buttonStyles = {
-  primary: "bg-accent-strong text-white hover:bg-accent",
+  primary: "shine bg-accent-strong text-white shadow-[0_10px_24px_-10px_rgba(82,64,212,0.6)] hover:bg-accent",
   secondary: "border border-line-strong bg-surface text-fg hover:border-fg-mute",
 } as const;
 
@@ -45,7 +45,7 @@ export function DownloadIcon({ className = "h-4 w-4" }: { className?: string }) 
 
 export function Section({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
   return (
-    <section id={id} className={`mx-auto w-full max-w-6xl px-5 py-20 sm:py-28 ${className}`}>
+    <section id={id} className={`mx-auto w-full max-w-6xl px-5 py-16 sm:py-28 ${className}`}>
       {children}
     </section>
   );
@@ -63,9 +63,9 @@ export function SectionHead({
   center?: boolean;
 }) {
   return (
-    <div className={`max-w-2xl ${center ? "mx-auto text-center" : ""}`}>
+    <div data-reveal className={`max-w-2xl ${center ? "mx-auto text-center" : ""}`}>
       <p className="eyebrow">{eyebrow}</p>
-      <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-[2.6rem] sm:leading-[1.1]">
+      <h2 className="mt-3 text-[1.9rem] leading-[1.12] font-semibold tracking-tight text-balance sm:text-[2.6rem] sm:leading-[1.1]">
         {title}
       </h2>
       {sub ? <p className="mt-4 text-base leading-relaxed text-pretty text-fg-dim sm:text-lg">{sub}</p> : null}

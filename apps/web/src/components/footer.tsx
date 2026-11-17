@@ -11,8 +11,8 @@ const columns = [
 export function Footer() {
   return (
     <footer className="border-t border-line bg-surface/40">
-      <div className="mx-auto grid w-full max-w-6xl gap-12 px-5 py-16 md:grid-cols-[1.4fr_repeat(3,1fr)]">
-        <div>
+      <div className="mx-auto grid w-full max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-5 py-14 md:grid-cols-[1.4fr_repeat(3,1fr)] md:gap-12 md:py-16">
+        <div className="col-span-2 md:col-span-1">
           <Logo />
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-fg-dim">
             Learn to trade on live market prices, with virtual money.
@@ -39,7 +39,7 @@ export function Footer() {
       <div className="border-t border-line">
         <div className="mx-auto w-full max-w-6xl px-5 py-8">
           <p className="max-w-4xl text-xs leading-relaxed text-fg-mute">{SIMULATOR_NOTICE}</p>
-          <p className="mt-4 text-xs text-fg-mute">© {new Date().getFullYear()} {site.name}</p>
+          <p className="mt-4 pb-20 text-xs text-fg-mute md:pb-0">© {new Date().getFullYear()} {site.name}</p>
         </div>
       </div>
     </footer>

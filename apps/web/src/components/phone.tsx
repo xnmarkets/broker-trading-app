@@ -17,7 +17,7 @@ export function Phone({
 }) {
   return (
     <div
-      className={`rounded-[2.6rem] border border-line-strong bg-[#0a0c10] p-[7px] shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9),inset_0_0_0_1px_rgba(255,255,255,0.04)] ${className}`}
+      className={`rounded-[2.6rem] border border-[#2a2d35] bg-[#111318] p-[7px] shadow-[0_30px_60px_-24px_rgba(30,26,60,0.45),0_8px_20px_-10px_rgba(30,26,60,0.25)] ${className}`}
     >
       <div className="relative overflow-hidden rounded-[2.2rem] bg-ink">
         <Image

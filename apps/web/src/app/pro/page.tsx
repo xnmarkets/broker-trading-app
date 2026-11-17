@@ -38,7 +38,7 @@ export default function ProPage() {
 
           <div className="mt-12 grid gap-4 sm:grid-cols-2">
             {pro.plans.map((p) => (
-              <div key={p.name} className={`panel p-6 ${p.best ? "border-accent/50 bg-[#141228]" : ""}`}>
+              <div key={p.name} className={`panel p-6 ${p.best ? "border-accent/50 bg-[#eeebfb]" : ""}`}>
                 <div className="flex items-center justify-between">
                   <p className="text-sm font-medium">Pro · {p.name}</p>
                   {p.best ? (

@@ -1,7 +1,9 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Footer } from "@/components/footer";
 import { Header } from "@/components/header";
+import { RevealObserver } from "@/components/motion";
+import { StickyCta } from "@/components/sticky-cta";
 import { site } from "@/lib/site";
 import "./globals.css";
 
@@ -22,6 +24,8 @@ export const metadata: Metadata = {
   icons: { icon: "/favicon.png" },
 };
 
+export const viewport: Viewport = { themeColor: "#f4f1ea", viewportFit: "cover" };
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${jetbrains.variable}`}>
@@ -29,6 +33,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Header />
         <main className="flex-1">{children}</main>
         <Footer />
+        <StickyCta />
+        <RevealObserver />
       </body>
     </html>
   );

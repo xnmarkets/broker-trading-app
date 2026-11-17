@@ -27,7 +27,7 @@ export default function AccountsPage() {
       <Section>
         <div className="grid gap-4 md:grid-cols-3">
           {accountTypes.map((a, i) => (
-            <div key={a.name} className={`panel flex flex-col p-7 ${i === 1 ? "border-accent/50 bg-[#141228]" : ""}`}>
+            <div key={a.name} className={`panel flex flex-col p-7 ${i === 1 ? "border-accent/50 bg-[#eeebfb]" : ""}`}>
               <p className="text-lg font-semibold">{a.name}</p>
               <p className="mt-6 font-mono text-4xl font-semibold tracking-tight">{a.spread}</p>
               <p className="mt-1 text-xs text-fg-mute">spread from, on EURUSD</p>

@@ -1,28 +1,29 @@
 @import "tailwindcss";
 
 /*
- * Same palette as the app (apps/mobile/src/theme): ink-blue surfaces, iris for brand and
- * selection, mint for up, coral for down. Gold appears only in the logo. Dark only, like the app.
+ * Light theme: warm off-white page ("ink" is the page background token), slightly lighter cards,
+ * soft greige lines and near-black text. Iris, mint and coral come from the app's palette,
+ * deepened so they read on a light background. Screenshots stay dark, inside dark phone frames.
  */
 @theme {
-  --color-ink: #06080b;
-  --color-surface: #0d1015;
-  --color-surface-2: #13171e;
-  --color-surface-3: #1a1f28;
-  --color-line: #1e242e;
-  --color-line-strong: #2a313d;
+  --color-ink: #f4f1ea;
+  --color-surface: #faf8f3;
+  --color-surface-2: #ece8df;
+  --color-surface-3: #e4dfd3;
+  --color-line: #e2dcd0;
+  --color-line-strong: #cfc8b9;
 
-  --color-fg: #edf0f5;
-  --color-fg-dim: #a2abb9;
-  --color-fg-mute: #636d7c;
+  --color-fg: #17191e;
+  --color-fg-dim: #4b505b;
+  --color-fg-mute: #6b707b;
 
-  --color-accent: #8a7bff;
-  --color-accent-strong: #6f5cf6;
-  --color-accent-dim: rgba(138, 123, 255, 0.14);
+  --color-accent: #5a46dc;
+  --color-accent-strong: #5240d4;
+  --color-accent-dim: rgba(90, 70, 220, 0.1);
 
-  --color-up: #22d39a;
-  --color-down: #ff5470;
-  --color-warn: #f7b955;
+  --color-up: #077a54;
+  --color-down: #d8334c;
+  --color-warn: #b7791f;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
@@ -34,10 +35,11 @@
 
 html {
   scroll-behavior: smooth;
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 body {
+  -webkit-tap-highlight-color: transparent;
   background: var(--color-ink);
   color: var(--color-fg);
   -webkit-font-smoothing: antialiased;
@@ -73,15 +75,15 @@ body {
   /* Faint grid behind hero sections, fading out at the edges. */
   .grid-bg {
     background-image:
-      linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      linear-gradient(to right, rgba(23, 25, 30, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(23, 25, 30, 0.05) 1px, transparent 1px);
     background-size: 56px 56px;
     mask-image: radial-gradient(ellipse 70% 60% at 50% 30%, #000 30%, transparent 75%);
   }
 
-  /* The iris glow the app uses behind its equity card. */
+  /* Soft iris glow behind heroes. */
   .iris-glow {
-    background: radial-gradient(closest-side, rgba(111, 92, 246, 0.35), transparent);
+    background: radial-gradient(closest-side, rgba(111, 92, 246, 0.22), transparent);
     filter: blur(40px);
   }
 }
@@ -96,11 +98,107 @@ body {
   animation: marquee 40s linear infinite;
 }
 
+/* ── Scroll reveal: only hides things once JS has marked the page ready ── */
+.reveal-ready [data-reveal]:not(.in) {
+  opacity: 0;
+  transform: translateY(28px);
+}
+.reveal-ready [data-reveal] {
+  transition:
+    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: calc(var(--d, 0) * 90ms);
+}
+
+/* ── Hero phone floats gently ── */
+@keyframes float {
+  0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
+  50% { transform: translateY(-12px) rotate(var(--r, 0deg)); }
+}
+.float {
+  animation: float 6s ease-in-out infinite;
+}
+.float-slow {
+  animation: float 8s ease-in-out infinite;
+  animation-delay: -2s;
+}
+
+/* ── Slow-moving glow behind heroes ── */
+@keyframes drift {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(-6%, 4%) scale(1.12); }
+}
+.drift {
+  animation: drift 14s ease-in-out infinite;
+}
+
+/* ── Light sweep across primary buttons ── */
+@keyframes shine {
+  0% { transform: translateX(-120%) skewX(-20deg); }
+  60%, 100% { transform: translateX(260%) skewX(-20deg); }
+}
+.shine {
+  position: relative;
+  overflow: hidden;
+}
+.shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+  animation: shine 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* ── Live dot ── */
+@keyframes ping {
+  75%, 100% { transform: scale(2.4); opacity: 0; }
+}
+.ping {
+  animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Cards lift on hover (pointer devices only, so taps on phones don't stick). */
+@media (hover: hover) {
+  .lift {
+    transition: transform 0.3s ease, border-color 0.3s ease;
+  }
+  .lift:hover {
+    transform: translateY(-4px);
+    border-color: var(--color-line-strong);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .marquee {
+  .marquee,
+  .float,
+  .float-slow,
+  .drift,
+  .shine::after,
+  .ping {
     animation: none;
   }
   html {
     scroll-behavior: auto;
   }
+}
+
+/* Market rows slide in when a tab changes. */
+@keyframes row-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+.row-in {
+  animation: row-in 0.35s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .row-in { animation: none; }
 }
