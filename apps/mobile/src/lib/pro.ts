@@ -3,7 +3,7 @@ import { api } from './convex';
 import { useApp } from './store';
 import { useNow } from './useNow';
 
-/** XN Markets Pro for this device's account: a paid pass for app features. It never adds virtual funds. */
+/** XN Markets Pro for this device's account: a paid pass for app features. It does not add funds. */
 export function usePro() {
   const accountId = useApp((s) => s.accountId);
   const status = useQuery(api.billing.status, accountId ? { accountId } : 'skip');

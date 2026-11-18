@@ -192,8 +192,13 @@ export default function Wallet() {
 
   /** Everything the user holds: the cash in their fiat wallet plus the equity of every trading wallet. */
   const total = useMemo(
-    () => wallets.reduce((sum, w) => sum.plus(w.kind === 'fiat' ? w.balance : w.equity), dec(0)).toFixed(2),
-    [wallets],
+    // Live counts the fiat hub and live trading wallets; Demo counts only the demo wallet.
+    () =>
+      wallets
+        .filter((w) => (isDemo ? w.demo : !w.demo))
+        .reduce((sum, w) => sum.plus(w.kind === 'fiat' ? w.balance : w.equity), dec(0))
+        .toFixed(2),
+    [wallets, isDemo],
   );
 
   const symbols = useMemo(() => [...new Set(positions.map((p) => p.symbol))], [positions]);
