@@ -35,7 +35,7 @@ export function RevealObserver() {
   return null;
 }
 
-/** Counts a number up when it scrolls into view: "$10,000", "1:500", "₹0" keep their prefix/suffix. */
+/** Counts a number up when it scrolls into view: "$10,000", "1:2000" keep their prefix/suffix. */
 export function CountUp({ value, className = "" }: { value: string; className?: string }) {
   const match = value.match(/^(.*?)([\d,]+)(\D*)$/);
   const ref = useRef<HTMLSpanElement>(null);

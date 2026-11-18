@@ -120,7 +120,7 @@ const fx = (
   rolloverSpreadPoints: 20,
   newsUntil: null,
   tradingHours: null,
-  maxLeverage: 500,
+  maxLeverage: 2000,
   stopsLevelPoints: 10,
   staleAfterSeconds: 20,
   session: 'fx',

@@ -50,15 +50,15 @@ export type Category = "Forex" | "Metals" | "Energies" | "Crypto";
 export type Instrument = { symbol: string; name: string; category: Category; leverage: string };
 
 export const instruments: Instrument[] = [
-  { symbol: "EURUSD", name: "Euro vs US Dollar", category: "Forex", leverage: "1:500" },
-  { symbol: "GBPUSD", name: "British Pound vs US Dollar", category: "Forex", leverage: "1:500" },
-  { symbol: "USDJPY", name: "US Dollar vs Japanese Yen", category: "Forex", leverage: "1:500" },
-  { symbol: "AUDUSD", name: "Australian Dollar vs US Dollar", category: "Forex", leverage: "1:500" },
-  { symbol: "USDCAD", name: "US Dollar vs Canadian Dollar", category: "Forex", leverage: "1:500" },
-  { symbol: "USDCHF", name: "US Dollar vs Swiss Franc", category: "Forex", leverage: "1:500" },
-  { symbol: "NZDUSD", name: "New Zealand Dollar vs US Dollar", category: "Forex", leverage: "1:500" },
-  { symbol: "EURJPY", name: "Euro vs Japanese Yen", category: "Forex", leverage: "1:500" },
-  { symbol: "GBPJPY", name: "British Pound vs Japanese Yen", category: "Forex", leverage: "1:500" },
+  { symbol: "EURUSD", name: "Euro vs US Dollar", category: "Forex", leverage: "1:2000" },
+  { symbol: "GBPUSD", name: "British Pound vs US Dollar", category: "Forex", leverage: "1:2000" },
+  { symbol: "USDJPY", name: "US Dollar vs Japanese Yen", category: "Forex", leverage: "1:2000" },
+  { symbol: "AUDUSD", name: "Australian Dollar vs US Dollar", category: "Forex", leverage: "1:2000" },
+  { symbol: "USDCAD", name: "US Dollar vs Canadian Dollar", category: "Forex", leverage: "1:2000" },
+  { symbol: "USDCHF", name: "US Dollar vs Swiss Franc", category: "Forex", leverage: "1:2000" },
+  { symbol: "NZDUSD", name: "New Zealand Dollar vs US Dollar", category: "Forex", leverage: "1:2000" },
+  { symbol: "EURJPY", name: "Euro vs Japanese Yen", category: "Forex", leverage: "1:2000" },
+  { symbol: "GBPJPY", name: "British Pound vs Japanese Yen", category: "Forex", leverage: "1:2000" },
   { symbol: "XAUUSD", name: "Gold vs US Dollar", category: "Metals", leverage: "1:200" },
   { symbol: "XAGUSD", name: "Silver vs US Dollar", category: "Metals", leverage: "1:100" },
   { symbol: "USOIL", name: "US Crude Oil (WTI)", category: "Energies", leverage: "1:100" },
@@ -67,7 +67,7 @@ export const instruments: Instrument[] = [
 ];
 
 export const categories: { name: Category; blurb: string; detail: string }[] = [
-  { name: "Forex", detail: "9 pairs · up to 1:500", blurb: "Majors and yen crosses, from EURUSD to GBPJPY." },
+  { name: "Forex", detail: "9 pairs · up to 1:2000", blurb: "Majors and yen crosses, from EURUSD to GBPJPY." },
   { name: "Metals", detail: "Gold & silver · up to 1:200", blurb: "XAUUSD and XAGUSD, the two most-watched metals." },
   { name: "Energies", detail: "WTI crude · up to 1:100", blurb: "US crude oil, with the same tools as every other market." },
   { name: "Crypto", detail: "BTC & ETH · up to 1:20", blurb: "Bitcoin and Ethereum, long or short, around the clock." },
@@ -103,8 +103,8 @@ export const pro = {
 export const stats = [
   { value: "$10,000", label: "Virtual starting balance" },
   { value: "14", label: "Markets to practise on" },
-  { value: "1:500", label: "Maximum leverage" },
-  { value: "₹0", label: "To download and trade" },
+  { value: "1:2000", label: "Maximum leverage" },
+  { value: "Tight", label: "Spreads on every market" },
 ];
 
 export const steps = [

@@ -225,7 +225,7 @@ export const demo = internalAction({
     plans.sort((a, b) => a.createdAt - b.createdAt);
     const accountDocs = plans.map((p, i) => ({
       number: p.number,
-      leverage: pick([50, 100, 100, 100, 200, 500]),
+      leverage: pick([100, 200, 300, 400, 500, 1000, 2000]),
       balance: "10000.00",
       status: "ACTIVE",
       marginCallLevel: "100",

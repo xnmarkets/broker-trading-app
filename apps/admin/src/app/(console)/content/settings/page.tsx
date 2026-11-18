@@ -36,7 +36,7 @@ const schema = z
     demoStartingBalance: usdAmount,
     maxVirtualBalance: usdAmount,
     defaultLeverage: z.coerce.number<string | number>().int().min(1),
-    leverageOptions: z.string().regex(/^\s*\d+(\s*,\s*\d+)*\s*$/, "Comma-separated whole numbers, e.g. 50, 100, 200"),
+    leverageOptions: z.string().regex(/^\s*\d+(\s*,\s*\d+)*\s*$/, "Comma-separated whole numbers, e.g. 100, 200, 500, 2000"),
     proEnabled: z.boolean(),
     couponsEnabled: z.boolean(),
     kycRequired: z.boolean(),
@@ -215,7 +215,7 @@ function SettingsForm({ cfg }: { cfg: Config }) {
                 <FormItem>
                   <FormLabel>Leverage options</FormLabel>
                   <FormControl>
-                    <Input className="num" placeholder="50, 100, 200, 500" {...field} />
+                    <Input className="num" placeholder="100, 200, 300, 400, 500, 1000, 2000" {...field} />
                   </FormControl>
                   <FormDescription>What users can pick in the app, as 1:N.</FormDescription>
                   <FormMessage />

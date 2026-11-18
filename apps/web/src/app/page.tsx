@@ -93,7 +93,7 @@ export default function HomePage() {
             </div>
             <div className="float absolute right-0 bottom-20 rounded-2xl border border-line bg-surface/85 px-3.5 py-2.5 shadow-[0_12px_30px_-12px_rgba(30,26,60,0.3)] backdrop-blur-md sm:right-auto sm:bottom-10 sm:left-24">
               <p className="text-[10px] tracking-wider text-fg-mute uppercase">Leverage up to</p>
-              <p className="font-mono text-sm font-semibold text-up">1:500</p>
+              <p className="font-mono text-sm font-semibold text-up">1:2000</p>
             </div>
           </div>
         </div>

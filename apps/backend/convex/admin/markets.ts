@@ -121,7 +121,7 @@ function checkSettings(spec: SymbolSpec, x: Settings) {
   if (x.tradingHours && (!isTimeHHMM(x.tradingHours.from) || !isTimeHHMM(x.tradingHours.to) || x.tradingHours.from === x.tradingHours.to)) {
     throw invalid("Trading hours: two different HH:MM times.");
   }
-  if (!Number.isInteger(x.maxLeverage) || x.maxLeverage < 1 || x.maxLeverage > 1000) throw invalid("Max leverage: 1–1000.");
+  if (!Number.isInteger(x.maxLeverage) || x.maxLeverage < 1 || x.maxLeverage > 2000) throw invalid("Max leverage: 1–2000.");
 }
 
 /** The overrides to store: only what differs from the default (a field at its default has none). */
