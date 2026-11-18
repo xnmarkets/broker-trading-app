@@ -33,7 +33,7 @@ export default function PlatformPage() {
     <>
       <PageHero
         eyebrow="Platform"
-        title="A real trading app, with practice money."
+        title="A real trading app, in your pocket."
         sub="Everything below is a screenshot of the app as it ships. No mock-ups."
       >
         <div className="mt-8">

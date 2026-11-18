@@ -6,7 +6,7 @@ import { screens, site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Download",
-  description: `Download the ${site.name} Android app and start practising with a virtual ${site.startingBalance}.`,
+  description: `Download the ${site.name} Android app and start trading forex, gold, oil and crypto.`,
 };
 
 const installSteps = [
@@ -26,7 +26,7 @@ export default function DownloadPage() {
           <div>
             <h1 className="mt-6 text-4xl font-semibold tracking-tight text-balance sm:text-6xl">Get XN Markets for Android.</h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-fg-dim">
-              Free to install, free to trade. Your account comes with a virtual {site.startingBalance} the moment you sign in, and a free Demo account is one switch away in Settings.
+              Free to install. Fund your Live account to trade, or switch to a free Demo account in Settings to practise first.
             </p>
             <div className="mt-9 flex flex-wrap items-center gap-3">
               <Button href={site.apkUrl} className="px-6 py-3.5 text-base">

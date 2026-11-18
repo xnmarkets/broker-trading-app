@@ -12,9 +12,9 @@
 
 export const site = {
   name: "XN Markets",
-  tagline: "Practice trading on real market prices",
+  tagline: "Trade forex, gold, oil and crypto from your phone",
   description:
-    "XN Markets is a trading simulator for Android. Practise forex, gold, oil and crypto on live market prices with a virtual $10,000 — real charts, real order types, and Live and Demo accounts you can switch between.",
+    "XN Markets is a forex trading app for Android. Trade forex, gold, oil and crypto on live market prices with real charts and order types, or practise first on a free Demo account.",
   url: "https://xnmarkets.app",
   email: "support@xnmarkets.app",
   startingBalance: "$10,000",
@@ -84,7 +84,7 @@ export const features = [
 
 export const accountTypes = [
   { name: "Standard", spread: "1.0 pips", commission: "No commission", forWho: "Beginners", note: "" },
-  { name: "Zero Spread", spread: "0.0 pips", commission: "$3.50 / lot per side", forWho: "Scalping / low cost", note: "Virtual $1,000 minimum per top-up" },
+  { name: "Zero Spread", spread: "0.0 pips", commission: "$3.50 / lot per side", forWho: "Scalping / low cost", note: "$1,000 minimum per top-up" },
   { name: "Raw Spread", spread: "0.0 pips", commission: "$2.50 / lot per side", forWho: "Advanced traders", note: "" },
 ];
 
@@ -101,8 +101,8 @@ export const pro = {
 };
 
 export const stats = [
-  { value: "$10,000", label: "Virtual starting balance" },
-  { value: "14", label: "Markets to practise on" },
+  { value: "Live + Demo", label: "Switch accounts any time" },
+  { value: "14", label: "Markets to trade" },
   { value: "1:2000", label: "Maximum leverage" },
   { value: "Tight", label: "Spreads on every market" },
 ];
@@ -110,18 +110,18 @@ export const stats = [
 export const steps = [
   { title: "Install the app", body: "Download the Android APK from this site and open it." },
   { title: "Sign in with your phone", body: "Enter your number and the one-time code. No password to remember." },
-  { title: "Get $10,000 virtual", body: "Your account is funded the moment you sign in. Switch to a free Demo account any time in Settings." },
+  { title: "Fund or practise", body: "Deposit into your Live account, or switch to a free Demo account in Settings to practise first." },
   { title: "Place your first trade", body: "Pick a market, set your stops, and learn from every result." },
 ];
 
 export const faqs = [
   {
-    q: "Is this real money?",
-    a: `No. XN Markets is a trading simulator. You start with ${site.startingBalance} of virtual funds that have no monetary value and can't be withdrawn or exchanged for anything. It's for learning how trading works without risking your own money.`,
+    q: "Can I practise before trading live?",
+    a: `Yes. Switch to the Demo account in Settings and you get ${site.startingBalance} of practice funds to try strategies without touching your Live balance. Switch back to Live whenever you're ready.`,
   },
   {
     q: "What's the difference between Live and Demo?",
-    a: "Every user has two accounts and can switch between them in Settings. Your Live account is your main account: you can add funds by deposit, move money between wallets, verify your identity and buy Pro. Your Demo account is a separate free sandbox with its own virtual balance for trying ideas, kept apart from Live. Deposits, withdrawals and transfers are turned off in Demo. Both accounts are part of the simulator: balances are virtual on both and can't be cashed out.",
+    a: "Every user has two accounts and can switch between them in Settings. Your Live account is your main account: you can add funds by deposit, move money between wallets, verify your identity and buy Pro. Your Demo account is a separate free sandbox with its own virtual balance for trying ideas, kept apart from Live. Deposits, withdrawals and transfers are turned off in Demo. Switch back to Live when you want to fund or move money.",
   },
   {
     q: "Are the prices real?",
@@ -129,7 +129,7 @@ export const faqs = [
   },
   {
     q: "What does it cost?",
-    a: "Downloading the app and trading with your virtual balance is free. XN Markets Pro is an optional pass (₹199 for a month or ₹1,499 for a year) that unlocks performance analytics. Pro never adds virtual funds.",
+    a: "Downloading the app and the Demo account are free. XN Markets Pro is an optional pass (₹199 for a month or ₹1,499 for a year) that unlocks performance analytics.",
   },
   {
     q: "How do I install the APK?",
