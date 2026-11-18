@@ -14,7 +14,7 @@ export const site = {
   name: "XN Markets",
   tagline: "Practice trading on real market prices",
   description:
-    "XN Markets is a trading simulator for Android. Practise forex, gold, oil and crypto on live market prices with a virtual $10,000 — real charts, real order types, no real money at risk.",
+    "XN Markets is a trading simulator for Android. Practise forex, gold, oil and crypto on live market prices with a virtual $10,000 — real charts, real order types, and Live and Demo accounts you can switch between.",
   url: "https://xnmarkets.app",
   email: "support@xnmarkets.app",
   startingBalance: "$10,000",
@@ -110,7 +110,7 @@ export const stats = [
 export const steps = [
   { title: "Install the app", body: "Download the Android APK from this site and open it." },
   { title: "Sign in with your phone", body: "Enter your number and the one-time code. No password to remember." },
-  { title: "Get $10,000 virtual", body: "Your practice account is funded the moment you sign in." },
+  { title: "Get $10,000 virtual", body: "Your account is funded the moment you sign in. Switch to a free Demo account any time in Settings." },
   { title: "Place your first trade", body: "Pick a market, set your stops, and learn from every result." },
 ];
 
@@ -118,6 +118,10 @@ export const faqs = [
   {
     q: "Is this real money?",
     a: `No. XN Markets is a trading simulator. You start with ${site.startingBalance} of virtual funds that have no monetary value and can't be withdrawn or exchanged for anything. It's for learning how trading works without risking your own money.`,
+  },
+  {
+    q: "What's the difference between Live and Demo?",
+    a: "Every user has two accounts and can switch between them in Settings. Your Live account is your main account: you can add funds by deposit, move money between wallets, verify your identity and buy Pro. Your Demo account is a separate free sandbox with its own virtual balance for trying ideas, kept apart from Live. Deposits, withdrawals and transfers are turned off in Demo. Both accounts are part of the simulator: balances are virtual on both and can't be cashed out.",
   },
   {
     q: "Are the prices real?",

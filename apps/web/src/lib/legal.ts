@@ -70,6 +70,14 @@ export const legalDocs: Record<string, LegalDoc> = {
     slug: "practice-trading",
     title: "Practice trading only",
     intro: SIMULATOR_NOTICE,
-    sections: [],
+    sections: [
+      {
+        heading: "Live and Demo accounts",
+        body: [
+          "The app gives you a Live account and a separate Demo account, and you can switch between them in Settings. Live is your main account, where deposits, transfers, identity verification and Pro are available. Demo is a free practice sandbox where those features are turned off.",
+          "Both accounts are part of the simulator. Trades on either account are not sent to any market, and balances on either account are virtual. They can't be withdrawn, transferred out of the app or exchanged for money.",
+        ],
+      },
+    ],
   },
 };

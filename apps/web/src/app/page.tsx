@@ -16,7 +16,7 @@ const gallery = [
 
 const promises = [
   { icon: "gauge" as const, text: "Free to download" },
-  { icon: "layers" as const, text: "No real money at risk" },
+  { icon: "layers" as const, text: "Live and Demo accounts" },
   { icon: "chat" as const, text: "Sign in with your phone" },
 ];
 
@@ -45,8 +45,8 @@ export default function HomePage() {
               style={{ "--d": 2 } as React.CSSProperties}
               className="mx-auto mt-5 max-w-md text-[17px] leading-relaxed text-fg-dim lg:mx-0 lg:max-w-lg lg:text-lg"
             >
-              Forex, gold, oil and crypto with a virtual {site.startingBalance}. Real charts and real order types, with none of your own
-              money at risk.
+              Forex, gold, oil and crypto with a virtual {site.startingBalance}. Real charts and real order types, plus a
+              free Demo account you can switch to from Settings.
             </p>
             <div
               data-reveal
@@ -87,10 +87,6 @@ export default function HomePage() {
               <Phone {...screens.home} priority />
             </div>
             {/* Glass chips naming real app features (no invented prices) */}
-            <div className="float-slow absolute top-24 left-0 rounded-2xl border border-line bg-surface/85 px-3.5 py-2.5 shadow-[0_12px_30px_-12px_rgba(30,26,60,0.3)] backdrop-blur-md sm:top-auto sm:bottom-28 sm:left-2">
-              <p className="text-[10px] tracking-wider text-fg-mute uppercase">Virtual balance</p>
-              <p className="font-mono text-sm font-semibold">{site.startingBalance}</p>
-            </div>
             <div className="float absolute right-0 bottom-20 rounded-2xl border border-line bg-surface/85 px-3.5 py-2.5 shadow-[0_12px_30px_-12px_rgba(30,26,60,0.3)] backdrop-blur-md sm:right-auto sm:bottom-10 sm:left-24">
               <p className="text-[10px] tracking-wider text-fg-mute uppercase">Leverage up to</p>
               <p className="font-mono text-sm font-semibold text-up">1:2000</p>
