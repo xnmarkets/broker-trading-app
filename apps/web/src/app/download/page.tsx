@@ -71,7 +71,7 @@ export default function DownloadPage() {
             <li>Only install XN Markets from this site. An APK from anywhere else isn&apos;t ours and may have been tampered with.</li>
             <li>A newer version installs over the old one and keeps you signed in.</li>
             <li>
-              XN Markets is a simulator. Balances are virtual and can&apos;t be withdrawn.{" "}
+              Trading on margin is risky. Practise on Demo first.{" "}
               <Link href="/legal/practice-trading" className="text-accent hover:text-fg">
                 Read the notice
               </Link>
