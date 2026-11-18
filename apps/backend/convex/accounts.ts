@@ -48,10 +48,10 @@ export const claim = mutation({
     const mine = await ctx.db
       .query("accounts")
       .withIndex("by_owner", (q) => q.eq("owner", owner))
-      .take(MAX_TRADING_WALLETS + 2);
+      .take(MAX_TRADING_WALLETS + 3);
     // Reopen the wallet this device was last trading on, when it is still one of theirs.
     const preferred = mine.find((a) => a._id === deviceAccountId && a.kind !== "fiat");
-    const existing = preferred ?? mine.find((a) => a.kind !== "fiat") ?? mine[0];
+    const existing = preferred ?? mine.find((a) => a.kind !== "fiat" && !a.demo) ?? mine[0];
     if (existing) {
       // Users from before wallets existed have no fiat wallet; open their cash hub on this sign-in.
       if (!mine.some((a) => a.kind === "fiat")) {
@@ -117,7 +117,7 @@ async function myWallets(ctx: QueryCtx, owner: string) {
   const rows = await ctx.db
     .query("accounts")
     .withIndex("by_owner", (q) => q.eq("owner", owner))
-    .take(MAX_TRADING_WALLETS + 2);
+    .take(MAX_TRADING_WALLETS + 3);
   return rows.sort((a, b) => {
     if ((a.kind === "fiat") !== (b.kind === "fiat")) return a.kind === "fiat" ? -1 : 1;
     return a._creationTime - b._creationTime;
@@ -133,6 +133,7 @@ const walletV = v.object({
   balance: v.string(),
   equity: v.string(),
   available: v.string(),
+  demo: v.boolean(),
   createdAt: v.number(),
 });
 
@@ -162,6 +163,7 @@ export const wallets = query({
         balance: acc.balance,
         equity: m.equity.toFixed(2),
         available: (await availableOf(ctx, market, acc)).toFixed(2),
+        demo: acc.demo === true,
         createdAt: Math.floor(acc._creationTime),
       });
     }
@@ -179,7 +181,7 @@ export const createWallet = mutation({
     const mine = await myWallets(ctx, owner);
     const first = mine[0];
     if (!first) return notMine();
-    const trading = mine.filter((a) => a.kind !== "fiat").length;
+    const trading = mine.filter((a) => a.kind !== "fiat" && !a.demo).length;
     if (trading >= MAX_TRADING_WALLETS) {
       return reject("INVALID_REQUEST", `you can have at most ${MAX_TRADING_WALLETS} trading wallets`);
     }
@@ -228,6 +230,7 @@ export const transfer = mutation({
     const from = await ownedAccount(ctx, fromAccountId);
     const to = await ownedAccount(ctx, toAccountId);
     if (!from || !to) return notMine();
+    if (from.demo || to.demo) return reject("LIVE_ONLY");
     return await transferFundsTx(ctx, await loadMarket(ctx), from, to, amount);
   },
 });
@@ -317,8 +320,35 @@ export const addFunds = internalMutation({
 export const withdraw = mutation({
   args: { accountId: v.string(), amount: v.string() },
   returns: okV,
-  handler: async (ctx, { accountId, amount }) =>
-    (await ownedAccount(ctx, accountId)) ? await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount) : notMine(),
+  handler: async (ctx, { accountId, amount }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return notMine();
+    if (acc.demo) return reject("LIVE_ONLY");
+    return await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount);
+  },
+});
+
+/**
+ * The user's practice wallet, opened (with the demo starting balance) the first time they switch
+ * to demo. It is isolated from live money: no deposits, withdrawals or transfers in or out.
+ */
+export const openDemo = mutation({
+  args: {},
+  returns: v.union(v.object({ ok: v.literal(true), id: v.string() }), rejectV),
+  handler: async (ctx) => {
+    const owner = await viewerId(ctx);
+    if (!owner) return notMine();
+    const mine = await myWallets(ctx, owner);
+    const existing = mine.find((a) => a.demo);
+    if (existing) return { ok: true as const, id: existing._id };
+    const first = mine[0];
+    if (!first) return notMine();
+    const id = await createAccount(ctx, { kind: "trading", label: "Demo", funded: true, opened: true });
+    const acc = (await ctx.db.get(id))!;
+    const phone = first.phone ? { phone: first.phone } : {};
+    await ctx.db.patch(id, { owner, ...phone, demo: true, ...ownerStanding(mine), search: searchTextOf({ number: acc.number, owner, ...phone }) });
+    return { ok: true as const, id };
+  },
 });
 
 export const reset = mutation({

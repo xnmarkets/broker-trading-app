@@ -471,6 +471,7 @@ export const depositGuard = internalQuery({
     const acc = await accountById(ctx, accountId);
     if (!acc || acc.owner !== owner) return null;
     const no = (message: string) => ({ ok: false as const, message });
+    if (acc.demo) return no("Switch to your live account to deposit.");
     if (acc.status !== "ACTIVE") return no("Your account is blocked. Contact support.");
     if (await needsKyc(ctx, acc)) return no("Verify your identity (KYC) before you deposit.");
     if (!/^\d{1,9}$/.test(amount)) return no("Enter a whole-dollar amount.");

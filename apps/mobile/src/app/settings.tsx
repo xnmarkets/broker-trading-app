@@ -16,6 +16,7 @@ import { SIMULATOR_NOTICE, SIMULATOR_NOTICE_TITLE } from '@/lib/legal';
 import { usePro } from '@/lib/pro';
 import { useKyc } from '@/lib/kyc';
 import { useApp } from '@/lib/store';
+import { requireLive, switchMode, useIsDemo, useWallets } from '@/lib/wallets';
 import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
 
@@ -60,6 +61,20 @@ export default function Settings() {
   const [signingOut, setSigningOut] = useState(false);
   const pro = usePro();
   const kyc = useKyc();
+  const wallets = useWallets();
+  const isDemo = useIsDemo();
+  const [switching, setSwitching] = useState(false);
+  const setMode = (demo: boolean) => {
+    if (demo === isDemo || switching) return;
+    setSwitching(true);
+    switchMode(demo ? 'demo' : 'live', wallets)
+      .then(() => toast({ tone: 'info', title: demo ? 'Switched to demo' : 'Switched to live', body: demo ? 'Practice with virtual funds. Deposits and withdrawals are off.' : undefined }))
+      .catch((e: Error) => toast({ tone: 'error', title: 'Couldn’t switch account', body: e.message }))
+      .finally(() => setSwitching(false));
+  };
+  const live = (feature: string, go: () => void) => () => {
+    if (requireLive(isDemo, wallets, feature)) go();
+  };
   // Home's Leverage shortcut opens Settings with focus=leverage: scroll there once it has laid out.
   const { focus } = useLocalSearchParams<{ focus?: string }>();
   const scroller = useRef<ScrollView>(null);
@@ -101,6 +116,23 @@ export default function Settings() {
           />
         </Section>
 
+        <Section title="Trading mode">
+          <Item
+            label="Demo account"
+            value={switching ? 'Switching…' : isDemo ? 'Demo' : 'Live'}
+            right={
+              <Switch
+                value={isDemo}
+                disabled={switching || wallets.length === 0}
+                onValueChange={setMode}
+                trackColor={{ false: colors.surface3, true: colors.warn }}
+                thumbColor="#fff"
+              />
+            }
+            last
+          />
+        </Section>
+
         <Section title="XN Markets Pro">
           <Item
             label="Status"
@@ -110,8 +142,8 @@ export default function Settings() {
               </Txt>
             }
           />
-          <Item label="Performance analytics" onPress={() => router.push(pro.active ? '/performance' : '/pro')} />
-          <Item label={pro.active ? 'Extend Pro & receipts' : 'See plans'} onPress={() => router.push('/pro')} last />
+          <Item label="Performance analytics" onPress={pro.active ? () => router.push('/performance') : live('XN Markets Pro', () => router.push('/pro'))} />
+          <Item label={pro.active ? 'Extend Pro & receipts' : 'See plans'} onPress={live('XN Markets Pro', () => router.push('/pro'))} last />
         </Section>
 
         <Section title="Help">
@@ -120,7 +152,7 @@ export default function Settings() {
 
         <Section title="Account">
           <Item label="Account type" value={ACCOUNT_TYPE_INFO[account?.accountType ?? 'standard'].name} onPress={() => router.push('/account-type')} />
-          <Item label="Identity verification" value={kyc ? KYC_STATUS_LABEL[kyc.status] : '…'} onPress={() => router.push('/kyc')} />
+          <Item label="Identity verification" value={kyc ? KYC_STATUS_LABEL[kyc.status] : '…'} onPress={live('Identity verification', () => router.push('/kyc'))} />
           <Item label="Account number" value={account ? `#${account.number}` : '—'} />
           <Item label="Currency" value="USD" />
           <Item label="Margin call / stop out" value={account ? `${account.marginCallLevel}% / ${account.stopOutLevel}%` : '—'} />

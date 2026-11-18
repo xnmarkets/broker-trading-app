@@ -1,7 +1,8 @@
 import { useConvexAuth, useQuery } from 'convex/react';
+import { Alert } from 'react-native';
 import { ACCOUNT_TYPE_INFO, MAX_TRADING_WALLETS, type WalletSummary } from '@protrade/shared';
 import { useBoot } from './bootstrap';
-import { api } from './convex';
+import { api, convex } from './convex';
 import { save } from './storage';
 import { useApp } from './store';
 
@@ -20,7 +21,9 @@ export function useWallets(): WalletSummary[] {
 }
 
 export const fiatOf = (wallets: WalletSummary[]) => wallets.find((w) => w.kind === 'fiat') ?? null;
-export const tradingOf = (wallets: WalletSummary[]) => wallets.filter((w) => w.kind !== 'fiat');
+/** Live trading wallets; the demo wallet is kept apart from them. */
+export const tradingOf = (wallets: WalletSummary[]) => wallets.filter((w) => w.kind !== 'fiat' && !w.demo);
+export const demoOf = (wallets: WalletSummary[]) => wallets.find((w) => w.demo) ?? null;
 export const canOpenWallet = (wallets: WalletSummary[]) => tradingOf(wallets).length < MAX_TRADING_WALLETS;
 
 /**
@@ -41,4 +44,37 @@ export async function switchWallet(id: string) {
   app.setAccount(null);
   app.setIds(id, app.clientId);
   await save('accountId', id);
+}
+
+/** True while the app is trading on the demo wallet. */
+export function useIsDemo(): boolean {
+  const wallets = useWallets();
+  const accountId = useApp((s) => s.accountId);
+  return wallets.find((w) => w.id === accountId)?.demo ?? false;
+}
+
+/** Switches between the live and demo accounts. Opens the demo wallet the first time. */
+export async function switchMode(mode: 'live' | 'demo', wallets: WalletSummary[]): Promise<void> {
+  if (mode === 'demo') {
+    const res = await convex.mutation(api.accounts.openDemo, {});
+    if (!res.ok) throw new Error(res.message);
+    await switchWallet(res.id);
+  } else {
+    const live = tradingOf(wallets)[0];
+    if (!live) throw new Error('No live account found');
+    await switchWallet(live.id);
+  }
+}
+
+/**
+ * Guards a live-only feature (deposit, withdraw, transfer, KYC, Pro). In demo it asks the user to
+ * switch to live and returns false; on live it returns true and the caller carries on.
+ */
+export function requireLive(isDemo: boolean, wallets: WalletSummary[], feature: string): boolean {
+  if (!isDemo) return true;
+  Alert.alert('You’re on the demo account', `${feature} is only available on your live account. Switch to live?`, [
+    { text: 'Stay on demo', style: 'cancel' },
+    { text: 'Switch to live', onPress: () => void switchMode('live', wallets).catch((e: Error) => Alert.alert('Couldn’t switch', e.message)) },
+  ]);
+  return false;
 }

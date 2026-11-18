@@ -5,6 +5,7 @@ import { KYC_FILE_TYPES, KYC_MAX_FILE_BYTES } from '@protrade/shared';
 import { useBoot } from './bootstrap';
 import { api, convex } from './convex';
 import { useApp } from './store';
+import { useIsDemo } from './wallets';
 
 /**
  * This account's identity verification. `blocked`: deposits and new trades are refused until KYC is
@@ -14,9 +15,10 @@ export function useKyc() {
   const accountId = useApp((s) => s.accountId);
   const phase = useBoot((s) => s.phase);
   const { isAuthenticated } = useConvexAuth();
+  const isDemo = useIsDemo();
   const st = useQuery(api.kyc.status, isAuthenticated && accountId && phase === 'ready' ? { accountId } : 'skip');
   if (!st) return undefined;
-  return { ...st, blocked: st.required && st.status !== 'approved' };
+  return { ...st, blocked: !isDemo && st.required && st.status !== 'approved' };
 }
 
 /** A picked file: a camera / gallery photo or a document. */

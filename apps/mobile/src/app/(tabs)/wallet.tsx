@@ -28,7 +28,7 @@ import { useKyc } from '@/lib/kyc';
 import { inr } from '@/lib/pro';
 import { useApp } from '@/lib/store';
 import { toast } from '@/lib/toast';
-import { canOpenWallet, fiatOf, switchWallet, useWallets, walletLabel } from '@/lib/wallets';
+import { canOpenWallet, fiatOf, requireLive, switchWallet, useIsDemo, useWallets, walletLabel } from '@/lib/wallets';
 import { colors, font, pnlColor, radius, space } from '@/theme';
 
 // The wallet page: what the user holds, the four things they can do with it, and the wallet they
@@ -72,6 +72,7 @@ export default function Wallet() {
   const accountId = useApp((s) => s.accountId);
   const account = useApp((s) => s.account);
   const wallets = useWallets();
+  const isDemo = useIsDemo();
   const [sheet, setSheet] = useState<Sheets>(null);
   const [hidden, setHidden] = useState(false);
   const [tab, setTab] = useState<'open' | 'pending'>('open');
@@ -104,6 +105,9 @@ export default function Wallet() {
   useEffect(sync, [cashId]);
 
   const open = (s: Sheets) => {
+    const names: Partial<Record<NonNullable<Sheets>, string>> = { deposit: 'Deposit', withdraw: 'Withdraw', transfer: 'Transfer', newWallet: 'Opening a wallet' };
+    const feature = s ? names[s] : undefined;
+    if (feature && !requireLive(isDemo, wallets, feature)) return;
     setError(null);
     if (s === 'withdraw') setWithdrawAmount('');
     // Opening a wallet starts from the default type each time, rather than the last one picked.
@@ -473,7 +477,7 @@ export default function Wallet() {
       <WalletPickerSheet
         visible={sheet === 'switch'}
         title="Trading wallet"
-        wallets={wallets.filter((w) => w.kind !== 'fiat')}
+        wallets={wallets.filter((w) => w.kind !== 'fiat' && w.demo === isDemo)}
         selectedId={accountId}
         onPick={(id) => void switchWallet(id)}
         onClose={() => setSheet(null)}

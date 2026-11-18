@@ -36,6 +36,7 @@ export type RejectCode =
   | 'ACCOUNT_BLOCKED'
   | 'TRADING_PAUSED'
   | 'KYC_REQUIRED'
+  | 'LIVE_ONLY'
   | 'NOT_FOUND';
 
 export const REJECT_MESSAGES: Record<RejectCode, string> = {
@@ -51,6 +52,7 @@ export const REJECT_MESSAGES: Record<RejectCode, string> = {
   ACCOUNT_BLOCKED: 'Account is blocked',
   TRADING_PAUSED: 'Trading is paused for this symbol. You can still close open positions',
   KYC_REQUIRED: 'Verify your identity (KYC) to trade',
+  LIVE_ONLY: 'Switch to your live account to use this',
   NOT_FOUND: 'Not found',
 };
 
@@ -160,6 +162,8 @@ export interface WalletSummary {
   equity: string;
   /** What can leave this wallet right now: balance on fiat, free margin on a trading wallet. */
   available: string;
+  /** True on the practice wallet; live-only features are off there. */
+  demo: boolean;
   createdAt: number;
 }
 

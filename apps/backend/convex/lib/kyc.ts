@@ -24,6 +24,7 @@ export async function ownerKycState(ctx: QueryCtx, acc: Doc<"accounts">): Promis
  * modifying and withdrawing are never blocked, so nobody is stuck in a position.
  */
 export async function needsKyc(ctx: QueryCtx, acc: Doc<"accounts">): Promise<boolean> {
+  if (acc.demo) return false;
   if ((await ownerKycState(ctx, acc)) === "approved") return false;
   return (await getAppConfig(ctx)).kycRequired;
 }

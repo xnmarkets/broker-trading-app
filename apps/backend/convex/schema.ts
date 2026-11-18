@@ -228,6 +228,8 @@ export default defineSchema({
      * one "fiat" wallet: deposits land there, withdrawals leave from it, and it never trades.
      */
     kind: v.optional(walletKind),
+    /** True on the user's practice (demo) trading wallet. Unset = a live wallet. */
+    demo: v.optional(v.boolean()),
     /** User-set wallet name. Unset = show the generated label (account type + number). */
     label: v.optional(v.string()),
     /**
