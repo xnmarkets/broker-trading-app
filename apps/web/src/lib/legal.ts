@@ -16,7 +16,7 @@ export const legalDocs: Record<string, LegalDoc> = {
   terms: {
     slug: "terms",
     title: "Terms of use",
-    intro: SIMULATOR_NOTICE,
+    intro: `XN Markets is a trading simulator for learning. ${SIMULATOR_NOTICE}`,
     sections: [
       {
         heading: "Your account",
@@ -24,7 +24,7 @@ export const legalDocs: Record<string, LegalDoc> = {
       },
       {
         heading: "XN Markets Pro",
-        body: ["Pro is a paid pass that unlocks app features such as performance analytics. It does not add funds to your account."],
+        body: ["Pro is a paid pass that unlocks app features such as performance analytics. It never adds virtual funds and has no cash value."],
       },
       {
         heading: "Fair use",
@@ -40,7 +40,7 @@ export const legalDocs: Record<string, LegalDoc> = {
     slug: "privacy",
     title: "Privacy policy",
     intro:
-      "We collect your phone number (to sign you in), your trading activity, support messages and, if you buy Pro, payment status from Razorpay. We never see or store your card, UPI or bank details.",
+      "We collect your phone number (to sign you in), your simulated trading activity, support messages and, if you buy Pro, payment status from Razorpay. We never see or store your card, UPI or bank details.",
     sections: [
       {
         heading: "How we use it",
@@ -58,6 +58,10 @@ export const legalDocs: Record<string, LegalDoc> = {
     intro: "XN Markets Pro is a digital pass.",
     sections: [
       {
+        heading: "Digital delivery",
+        body: ["Nothing is shipped. Pro is activated on your XN Markets account after Razorpay confirms your payment, normally within a few minutes. If it doesn't appear, contact us through Help & feedback."],
+      },
+      {
         heading: "Requesting a refund",
         body: [
           "If something went wrong with your purchase, contact us through Help & feedback within 7 days and we'll review it.",
@@ -68,13 +72,14 @@ export const legalDocs: Record<string, LegalDoc> = {
   },
   "practice-trading": {
     slug: "practice-trading",
-    title: "Risk warning",
+    title: "Practice trading only",
     intro: SIMULATOR_NOTICE,
     sections: [
       {
-        heading: "Live and Demo accounts",
+        heading: "Virtual accounts",
         body: [
-          "The app gives you a Live account and a separate Demo account, and you can switch between them in Settings. Live is your main account, where deposits, transfers, identity verification and Pro are available. Demo is a free practice sandbox where those features are turned off.",
+          "The app has a main practice account and a separate Demo account, and you can switch between them in Settings. Both are part of the simulator.",
+          "Trades on either account are not sent to any market, and balances on either account are virtual. They can't be bought, withdrawn, transferred out of the app or exchanged for money.",
         ],
       },
     ],

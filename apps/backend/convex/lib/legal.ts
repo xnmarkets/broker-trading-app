@@ -13,23 +13,23 @@ export const LEGAL_TITLES: Record<LegalType, string> = {
   terms: "Terms of use",
   privacy: "Privacy policy",
   refund: "Refund policy",
-  simulator_notice: "Risk warning",
+  simulator_notice: "Practice trading only",
 };
 
 const NOTICE =
-  "Risk warning: trading forex, commodities and crypto on margin carries a high level of risk and may not be suitable for everyone. Leverage can work against you as well as for you, and you can lose more than you expect. Practise on the Demo account before trading Live. Prices and charts come from a third-party data provider and may be delayed or inaccurate. Nothing in this app is investment advice.";
+  "This app is a trading simulator for learning. All balances are virtual and have no monetary value. They cannot be deposited, withdrawn, transferred, or exchanged for money, prizes or anything else of value. Prices and charts come from a third-party data provider and may be delayed or inaccurate. Nothing in this app is investment advice or an offer to trade real financial instruments.";
 
 const DEFAULT_BODIES: Record<LegalType, string> = {
   simulator_notice: NOTICE,
   terms: `# Terms of use
 
-XN Markets is a trading app for forex, gold, oil and crypto, with a Live account and a free Demo account. ${NOTICE}
+XN Markets is a **trading simulator** for learning. ${NOTICE}
 
 ## Your account
 You sign in with your phone number. Keep access to your phone secure; you're responsible for activity on your account.
 
 ## XN Markets Pro
-Pro is a paid pass that unlocks app features such as performance analytics. It does not add funds to your account.
+Pro is a paid pass that unlocks app features such as performance analytics. It never adds virtual funds and has no cash value.
 
 ## Fair use
 Don't misuse the app, try to break it, or use it for anything unlawful. We may block accounts that do.
@@ -38,7 +38,7 @@ Don't misuse the app, try to break it, or use it for anything unlawful. We may b
 We may update these terms. When we do, the app will ask you to accept the new version.`,
   privacy: `# Privacy policy
 
-We collect your phone number (to sign you in), your trading activity, support messages and, if you buy Pro, payment status from Razorpay. We never see or store your card, UPI or bank details.
+We collect your phone number (to sign you in), your simulated trading activity, support messages and, if you buy Pro, payment status from Razorpay. We never see or store your card, UPI or bank details.
 
 We use this data to run the app, keep it secure and answer support requests. You can ask for a copy of your data or for it to be erased through Help & feedback.`,
   refund: `# Refund policy

@@ -5,22 +5,23 @@ import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "About",
-  description: `Why we built ${site.name}: a fast, honest trading app built for the phone.`,
+  description: `Why we built ${site.name}: a place to learn trading on real prices without risking real money.`,
 };
 
 const values = [
-  { title: "Live and Demo", body: "Quotes follow the live market. Trade on your Live account, or switch to Demo to try an idea first." },
+  { title: "Real prices, virtual money", body: "Quotes follow the live market, so practice feels like the real thing. The money is virtual, so a bad trade is a lesson, not a loss." },
   { title: "The real mechanics", body: "Leverage, margin, spreads, commission and swap all work the way they do at a broker. Nothing is simplified away." },
   { title: "Made for the phone", body: "We didn't shrink a desktop terminal. Every screen was designed to be read in a glance between other things." },
-  ];
+  { title: "Honest about what it is", body: "XN Markets is a simulator, and it says so on the welcome screen, in settings and on every page of this site." },
+];
 
 export default function AboutPage() {
   return (
     <>
       <PageHero
         eyebrow="About"
-        title="Trading, built for the phone."
-        sub="We built XN Markets so you can trade the markets from anywhere, and practise on Demo whenever you want."
+        title="Learn trading the hard way, without paying for it."
+        sub="Most people learn to trade by losing real money. We built XN Markets so the expensive lessons cost virtual dollars instead."
       />
       <Section>
         <div className="grid gap-x-12 gap-y-12 sm:grid-cols-2">

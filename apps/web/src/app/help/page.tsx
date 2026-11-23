@@ -5,7 +5,7 @@ import { faqs, site } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Help",
-  description: `Answers about ${site.name}: Live and Demo accounts, prices, Pro, installing the APK, and how to reach support.`,
+  description: `Answers about ${site.name}: virtual balances, prices, Pro, installing the APK, and how to reach support.`,
 };
 
 export default function HelpPage() {

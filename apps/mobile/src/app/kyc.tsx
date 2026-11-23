@@ -106,7 +106,7 @@ export default function KycScreen() {
           <Txt style={styles.statusTitle}>{ok ? 'Identity verified' : 'Under review'}</Txt>
           <Txt v="body" color={colors.textDim} style={{ marginTop: space.md, lineHeight: 22, textAlign: 'center' }}>
             {ok
-              ? 'Your KYC is approved. You can deposit and trade.'
+              ? 'Your KYC is approved. You can trade.'
               : 'We’ve received your documents and our team is checking them. This usually takes less than a day. We’ll notify you when it’s done.'}
           </Txt>
           {kyc.submittedAt ? (
@@ -233,7 +233,7 @@ function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectR
           KYC Verification
         </Txt>
         <Txt v="small" style={{ textAlign: 'center', marginTop: 6, lineHeight: 18, fontSize: 13 }}>
-          Complete your identity verification to unlock deposits and trading.
+          Complete your identity verification to unlock trading.
         </Txt>
         <Stepper step={step} />
 

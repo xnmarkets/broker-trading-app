@@ -68,6 +68,7 @@ describe("billing", () => {
   let rzp: ReturnType<typeof fakeRazorpay>;
 
   beforeEach(() => {
+    vi.stubEnv("PAID_DEPOSITS_ENABLED", "true");
     vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
     vi.stubEnv("RAZORPAY_KEY_SECRET", SECRET);
     rzp = fakeRazorpay();

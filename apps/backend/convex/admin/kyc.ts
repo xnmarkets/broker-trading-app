@@ -193,7 +193,7 @@ async function decide(
     title: to === "approved" ? "Identity verified" : from === "approved" ? "Verification revoked" : "Verification not approved",
     body:
       to === "approved"
-        ? "Your KYC is approved. You can now deposit and trade."
+        ? "Your KYC is approved. You can now trade."
         : `${reason ?? "Your documents couldn’t be verified."} Please resubmit with valid documents (${idLabel} or another ID).`,
     symbol: null,
     refId: submissionId,

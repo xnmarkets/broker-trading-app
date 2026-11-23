@@ -15,7 +15,7 @@ export function Footer() {
         <div className="col-span-2 md:col-span-1">
           <Logo />
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-fg-dim">
-            Trade forex, gold, oil and crypto on live market prices.
+            Learn to trade on live market prices, with virtual money.
           </p>
           <a href={`mailto:${site.email}`} className="mt-4 inline-block text-sm text-fg-dim hover:text-fg">
             {site.email}

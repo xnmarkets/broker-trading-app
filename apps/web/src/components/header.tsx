@@ -115,7 +115,7 @@ export function Header() {
           Download for Android
         </Link>
         <p className="mt-3 text-center text-xs text-fg-mute">
-          v{site.apkVersion} · Free · Live & Demo accounts
+          v{site.apkVersion} · Free · Practice trading with virtual funds
         </p>
       </div>
     </>
