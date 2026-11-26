@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { action, env, internalMutation, internalQuery, query, type ActionCtx, type MutationCtx } from "./_generated/server";
+import { action, env, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx } from "./_generated/server";
 import {
   billingConfig,
   checkoutSignatureValid,
@@ -22,6 +22,7 @@ import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { dec, money } from "@protrade/shared";
 import { paymentFields, paymentStatus } from "./schema";
+import { normalizeUtr, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef } from "./lib/upi";
 
 // Flow: the app asks for an order (createOrder for Pro, createDepositOrder for demo funds), pays in
 // Razorpay Checkout, then sends the signed result here (confirm). The server checks the signature and
@@ -57,6 +58,10 @@ export const plans = query({
     testMode: v.boolean(),
     keyId: v.union(v.string(), v.null()),
     couponsEnabled: v.boolean(),
+    /** Razorpay Checkout is available. */
+    razorpay: v.boolean(),
+    /** Direct UPI is available (pay to this VPA, admin confirms). */
+    upi: v.union(v.null(), v.object({ vpa: v.string(), payee: v.string() })),
     plans: v.array(
       v.object({
         id: v.string(),
@@ -72,12 +77,15 @@ export const plans = query({
   handler: async (ctx) => {
     const cfg = billingConfig();
     const app = await getAppConfig(ctx);
-    const enabled = cfg.enabled && app.proEnabled;
+    const upi = upiConfig();
+    const enabled = app.proEnabled && (cfg.enabled || upi !== null);
     return {
       enabled,
       testMode: cfg.testMode,
-      keyId: enabled ? cfg.keyId : null,
+      keyId: enabled && cfg.enabled ? cfg.keyId : null,
       couponsEnabled: app.couponsEnabled,
+      razorpay: enabled && cfg.enabled,
+      upi: enabled ? upi : null,
       plans: (await allPlans(ctx))
         .filter((p) => p.active)
         .map((p) => ({
@@ -111,6 +119,34 @@ export const previewCoupon = query({
   },
 });
 
+const upiOrderV = v.object({
+  orderId: v.string(),
+  plan: v.string(),
+  amount: v.number(),
+  createdAt: v.number(),
+  state: v.union(v.literal("awaiting_utr"), v.literal("review"), v.literal("rejected")),
+  utr: v.union(v.string(), v.null()),
+  reason: v.union(v.string(), v.null()),
+  link: v.union(v.string(), v.null()),
+});
+
+type UpiOrder = typeof upiOrderV.type;
+
+function upiOrdersOf(rows: Doc<"payments">[], now: number): UpiOrder[] {
+  const cfg = upiConfig();
+  return rows
+    .filter((r) => r.provider === "upi" && r.plan !== FUNDS_PLAN)
+    .flatMap((r): UpiOrder[] => {
+      const base = { orderId: r.orderId, plan: r.plan, amount: r.amount, createdAt: r._creationTime, utr: r.utr ?? null, reason: r.rejectReason ?? null };
+      if (r.status === "created" && r.utr) return [{ ...base, state: "review" as const, link: null }];
+      if (r.status === "created" && now - r._creationTime < UPI_ORDER_TTL_MS)
+        return [{ ...base, state: "awaiting_utr" as const, link: cfg ? upiLink(cfg, r.amount, r.orderId) : null }];
+      if (r.status === "failed" && r.rejectReason && now - r._creationTime < 7 * 86_400_000) return [{ ...base, state: "rejected" as const, link: null }];
+      return [];
+    })
+    .slice(0, 5);
+}
+
 /** Pro expiry and paid receipts for an account. */
 export const status = query({
   args: { accountId: v.string() },
@@ -129,10 +165,12 @@ export const status = query({
         amountRefunded: v.number(),
       }),
     ),
+    /** Open UPI orders: waiting for a UTR, under review, or rejected (last 7 days). */
+    upiOrders: v.array(upiOrderV),
   }),
   handler: async (ctx, { accountId }) => {
     const acc = await ownedAccount(ctx, accountId);
-    if (!acc) return { proUntil: null, receipts: [] };
+    if (!acc) return { proUntil: null, receipts: [], upiOrders: [] };
     const rows = await ctx.db
       .query("payments")
       .withIndex("by_account", (q) => q.eq("accountId", acc._id))
@@ -153,9 +191,12 @@ export const status = query({
           status: r.status,
           amountRefunded: r.amountRefunded ?? 0,
         })),
+      upiOrders: upiOrdersOf(rows, Date.now()),
     };
   },
 });
+
+
 
 /** Whether deposits can be paid right now, and their price, for the wallet's deposit sheet. */
 export const depositInfo = query({
@@ -245,6 +286,89 @@ export const createOrder = action({
       description: guard.label,
       callbackUrl: `${env.CONVEX_SITE_URL}/razorpay/callback`,
     };
+  },
+});
+
+/**
+ * Starts a direct UPI order for Pro: a row with a readable reference, and the upi://pay link the app
+ * opens. Nothing activates until the user submits the UTR and an admin approves it.
+ */
+export const createUpiOrder = action({
+  args: { accountId: v.string(), plan: v.string(), couponCode: v.optional(v.string()) },
+  returns: v.union(
+    v.object({ ok: v.literal(true), orderId: v.string(), amount: v.number(), vpa: v.string(), payee: v.string(), link: v.string() }),
+    failV,
+  ),
+  handler: async (ctx, { accountId, plan, couponCode }): Promise<
+    { ok: true; orderId: string; amount: number; vpa: string; payee: string; link: string } | Fail
+  > => {
+    const upi = upiConfig();
+    if (!upi) return fail("UPI payments aren’t available right now.");
+    const owner = await viewerId(ctx);
+    if (!owner) return fail("Sign in to buy Pro.");
+    const guard: OrderGuard = await ctx.runQuery(internal.billing.orderGuard, { accountId, owner, plan, couponCode });
+    if (!guard) return fail("Account not found.");
+    if (!guard.ok) return fail(guard.message);
+    if (guard.recentOrders >= MAX_ORDERS_PER_HOUR) return fail("Too many payment attempts. Try again in an hour.");
+    const orderId = upiRef();
+    await ctx.runMutation(internal.billing.recordOrder, {
+      accountId: guard.id,
+      plan,
+      amount: guard.amount,
+      listAmount: guard.listAmount,
+      days: guard.days,
+      orderId,
+      provider: "upi",
+      ...(guard.couponId ? { couponId: guard.couponId } : {}),
+    });
+    return { ok: true as const, orderId, amount: guard.amount, vpa: upi.vpa, payee: upi.payee, link: upiLink(upi, guard.amount, orderId) };
+  },
+});
+
+/** The user paid over UPI and sends the 12-digit UTR. The order then waits for an admin to confirm it. */
+export const submitUtr = mutation({
+  args: { accountId: v.string(), orderId: v.string(), utr: v.string() },
+  returns: v.union(v.object({ ok: v.literal(true) }), failV),
+  handler: async (ctx, { accountId, orderId, utr }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return fail("Account not found.");
+    const u = normalizeUtr(utr);
+    if (!u) return fail("Enter the 12-digit UTR / UPI reference number from your UPI app.");
+    const row = await ctx.db.query("payments").withIndex("by_order", (q) => q.eq("orderId", orderId)).unique();
+    if (!row || row.provider !== "upi") return fail("Unknown order.");
+    const owner = await ctx.db.get(row.accountId);
+    if (!owner || owner.owner !== acc.owner) return fail("Unknown order.");
+    if (row.status === "paid") return fail("This payment is already confirmed.");
+    if (row.status !== "created" && !(row.status === "failed" && row.rejectReason)) return fail("This order can’t take a UTR any more. Start a new payment.");
+    if (row.status === "created" && !row.utr && Date.now() - row._creationTime > UPI_ORDER_TTL_MS) return fail("This order expired. Start a new payment.");
+    const taken = await ctx.db.query("payments").withIndex("by_utr", (q) => q.eq("utr", u)).take(2);
+    if (taken.some((t) => t._id !== row._id)) return fail("This UTR was already used for another payment. Contact support if that’s wrong.");
+    await ctx.db.patch(row._id, { status: "created", utr: u, submittedAt: Date.now(), rejectReason: undefined, method: "upi" });
+    await ctx.db.insert("activity", {
+      kind: "pro_purchase",
+      accountId: acc._id,
+      text: `${maskPhone(acc.phone)} submitted UPI payment ${row.orderId} · ₹${(row.amount / 100).toLocaleString("en-IN")} · awaiting review`,
+      refId: row._id,
+    });
+    return { ok: true as const };
+  },
+});
+
+/** Marks unsubmitted UPI orders past their TTL as failed (cron). */
+export const expireUpi = internalMutation({
+  args: {},
+  returns: v.number(),
+  handler: async (ctx) => {
+    const cutoff = Date.now() - UPI_ORDER_TTL_MS;
+    const rows = await ctx.db.query("payments").withIndex("by_status", (q) => q.eq("status", "created")).take(500);
+    let n = 0;
+    for (const r of rows) {
+      if (r.provider === "upi" && !r.utr && r._creationTime < cutoff) {
+        await ctx.db.patch(r._id, { status: "failed" });
+        n++;
+      }
+    }
+    return n;
   },
 });
 
@@ -507,6 +631,7 @@ export const recordOrder = internalMutation({
     orderId: v.string(),
     couponId: v.optional(v.id("coupons")),
     credit: v.optional(v.string()),
+    provider: v.optional(v.literal("upi")),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -537,7 +662,7 @@ export const openOrders = internalQuery({
       .withIndex("by_account", (q) => q.eq("accountId", acc._id))
       .order("desc")
       .take(20);
-    return rows.filter((r) => r.status === "created" && r._creationTime > since).slice(0, 5);
+    return rows.filter((r) => r.status === "created" && r.provider !== "upi" && r._creationTime > since).slice(0, 5);
   },
 });
 

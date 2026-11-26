@@ -93,6 +93,14 @@ export const paymentFields = {
   tax: v.optional(v.number()),
   /** Virtual USD a "funds" payment credits to the demo balance, fixed when the order is created. */
   credit: v.optional(v.string()),
+  /** How it's paid. Unset = Razorpay. "upi" = direct UPI intent to our merchant VPA, confirmed by an admin. */
+  provider: v.optional(v.union(v.literal("razorpay"), v.literal("upi"))),
+  /** UPI: the 12-digit UTR the user entered after paying. Unique across payments. */
+  utr: v.optional(v.string()),
+  /** UPI: when the user submitted the UTR (the order then waits for admin review). */
+  submittedAt: v.optional(v.number()),
+  /** UPI: why an admin rejected it, shown to the user. */
+  rejectReason: v.optional(v.string()),
 };
 export const role = v.union(
   v.literal("owner"),
@@ -385,7 +393,8 @@ export default defineSchema({
     .index("by_payment", ["paymentId"])
     .index("by_status", ["status"])
     .index("by_paidAt", ["paidAt"])
-    .index("by_coupon", ["couponId"]),
+    .index("by_coupon", ["couponId"])
+    .index("by_utr", ["utr"]),
 
   idempotency: defineTable({
     accountId: v.id("accounts"),

@@ -23,6 +23,10 @@ const app = defineApp({
     RAZORPAY_KEY_SECRET: v.optional(v.string()),
     /** Secret set on the Razorpay webhook pointing at <site URL>/razorpay/webhook. Unset = webhook off. */
     RAZORPAY_WEBHOOK_SECRET: v.optional(v.string()),
+    /** Merchant UPI ID for direct UPI payments. Unset = the built-in one; "off" = hide UPI. */
+    UPI_VPA: v.optional(v.string()),
+    /** Payee name shown in the UPI app. Unset = "XN Markets". */
+    UPI_PAYEE_NAME: v.optional(v.string()),
     DEMO_DEFAULT_LEVERAGE: v.optional(v.string()),
     /** Clerk Frontend API URL of the separate "XN Markets Admin" Clerk app (admin site sign-in). */
     CLERK_ADMIN_JWT_ISSUER_DOMAIN: v.optional(v.string()),

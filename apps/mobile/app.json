@@ -45,7 +45,8 @@
           "photosPermission": "XN Markets needs your photos to upload your ID and address documents for identity verification.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "./plugins/withUpiQueries"
     ],
     "experiments": {
       "typedRoutes": true,

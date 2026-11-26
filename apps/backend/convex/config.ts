@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { getAppConfig } from "./lib/appConfig";
 import { billingConfig } from "./lib/billing";
+import { upiConfig } from "./lib/upi";
 import { LEGAL_TYPES, latestDoc } from "./lib/legal";
 import { ownedAccount } from "./lib/auth";
 
@@ -26,7 +27,7 @@ const getPublic = query({
     return {
       maintenance: cfg.maintenance,
       minAppVersion: cfg.minAppVersion,
-      proEnabled: cfg.proEnabled && billingConfig().enabled,
+      proEnabled: cfg.proEnabled && (billingConfig().enabled || upiConfig() !== null),
       support: { email: cfg.supportEmail, phone: cfg.supportPhone, whatsApp: cfg.supportWhatsApp },
       legal: { terms: version("terms"), privacy: version("privacy"), refund: version("refund"), simulator_notice: version("simulator_notice") },
       simulatorNotice: { title: notice.title, body: notice.bodyMarkdown },

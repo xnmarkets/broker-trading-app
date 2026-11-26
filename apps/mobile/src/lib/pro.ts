@@ -14,6 +14,7 @@ export function usePro() {
     active: proUntil !== null && proUntil > now,
     proUntil,
     receipts: status?.receipts ?? [],
+    upiOrders: status?.upiOrders ?? [],
   };
 }
 

@@ -18,6 +18,7 @@ import {
   Webhook,
   Scale,
   type LucideIcon,
+  Smartphone,
 } from "lucide-react";
 import type { Permission } from "@protrade/backend/convex/admin/permissions";
 
@@ -48,6 +49,7 @@ export const NAV: NavGroup[] = [
     label: "Payments",
     items: [
       { title: "Payments", href: "/payments", icon: CreditCard, permission: "payments.view", keywords: "razorpay orders refunds pro" },
+      { title: "UPI review", href: "/payments/upi", icon: Smartphone, permission: "payments.view", keywords: "utr upi paytm approve reject manual" },
       { title: "Reconciliation", href: "/payments/reconciliation", icon: Scale, permission: "payments.view", keywords: "razorpay mismatch settlements" },
       { title: "Webhook log", href: "/payments/webhooks", icon: Webhook, permission: "payments.view", keywords: "events signature replay" },
       { title: "Plans & coupons", href: "/plans", icon: BadgePercent, permission: "payments.view", keywords: "pricing discount" },

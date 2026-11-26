@@ -1,0 +1,86 @@
+/// <reference types="vite/client" />
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./_generated/api";
+import { ALICE, BOB, asAdmin, claim, expectCode, stubAdminEnv } from "../test/admin";
+import { setupTest } from "../test/setup";
+
+const modules = import.meta.glob("./**/*.*s");
+const UTR = "412345678901";
+
+describe("direct UPI", () => {
+  beforeEach(() => stubAdminEnv());
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("creates an order with a upi:// link to the merchant VPA", async () => {
+    const t = setupTest(modules);
+    const accountId = await claim(t);
+    const plans = await t.query(api.billing.plans, {});
+    expect(plans.enabled).toBe(true);
+    expect(plans.upi?.vpa).toBe("paytm.sly34ap@pty");
+    const res = await t.withIdentity(ALICE).action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!res.ok) throw new Error(res.message);
+    expect(res.orderId).toMatch(/^XN[A-Z2-9]{8}$/);
+    expect(res.link).toContain("upi://pay?pa=paytm.sly34ap%40pty");
+    expect(res.link).toContain(`am=${(res.amount / 100).toFixed(2)}`);
+    expect(res.link).toContain(`tr=${res.orderId}`);
+    const st = await t.withIdentity(ALICE).query(api.billing.status, { accountId });
+    expect(st.upiOrders[0]).toMatchObject({ orderId: res.orderId, state: "awaiting_utr" });
+  });
+
+  it("UTR → admin approve activates Pro once; a UTR can't be reused", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!order.ok) throw new Error(order.message);
+
+    expect((await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: "123" })).ok).toBe(false);
+    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: `4123 4567 8901` })).toEqual({ ok: true });
+    expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]!.state).toBe("review");
+
+    // Bob can't claim the same UTR on his own order.
+    const bobAcc = await claim(t, BOB);
+    const bobOrder = await t.withIdentity(BOB).action(api.billing.createUpiOrder, { accountId: bobAcc, plan: "month" });
+    if (!bobOrder.ok) throw new Error(bobOrder.message);
+    expect((await t.withIdentity(BOB).mutation(api.billing.submitUtr, { accountId: bobAcc, orderId: bobOrder.orderId, utr: UTR })).ok).toBe(false);
+    // Nor submit to Alice's order.
+    expect((await t.withIdentity(BOB).mutation(api.billing.submitUtr, { accountId: bobAcc, orderId: order.orderId, utr: "999999999999" })).ok).toBe(false);
+
+    const { as: viewer } = await asAdmin(t, "viewer");
+    const queue = await viewer.query(api.admin.payments.upiQueue, { view: "review" });
+    expect(queue).toHaveLength(1);
+    expect(queue[0]).toMatchObject({ utr: UTR, provider: "upi", orderId: order.orderId });
+    await expectCode(viewer.mutation(api.admin.payments.upiApprove, { paymentId: queue[0]!.id }), "FORBIDDEN");
+
+    const { as: finance } = await asAdmin(t, "finance");
+    await finance.mutation(api.admin.payments.upiApprove, { paymentId: queue[0]!.id });
+    const st = await alice.query(api.billing.status, { accountId });
+    expect(st.proUntil).toBeGreaterThan(Date.now());
+    expect(st.receipts[0]).toMatchObject({ paymentId: UTR, method: "upi", status: "paid" });
+    expect(st.upiOrders).toHaveLength(0);
+    await expectCode(finance.mutation(api.admin.payments.upiApprove, { paymentId: queue[0]!.id }), "INVALID");
+  });
+
+  it("reject shows the reason and lets the user correct the UTR", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!order.ok) throw new Error(order.message);
+    await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR });
+    const { as } = await asAdmin(t, "admin");
+    const [row] = await as.query(api.admin.payments.upiQueue, { view: "review" });
+    await as.mutation(api.admin.payments.upiReject, { paymentId: row!.id, reason: "UTR not found in statement" });
+    const st = await alice.query(api.billing.status, { accountId });
+    expect(st.proUntil).toBeNull();
+    expect(st.upiOrders[0]).toMatchObject({ state: "rejected", reason: "UTR not found in statement" });
+    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: "512345678901" })).toEqual({ ok: true });
+    expect((await as.query(api.admin.payments.upiQueue, { view: "review" }))[0]!.utr).toBe("512345678901");
+  });
+
+  it("UPI_VPA=off hides UPI", async () => {
+    vi.stubEnv("UPI_VPA", "off");
+    const t = setupTest(modules);
+    expect((await t.query(api.billing.plans, {})).upi).toBeNull();
+  });
+});

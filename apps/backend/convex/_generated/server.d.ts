@@ -48,6 +48,8 @@ type Env = {
   readonly RAZORPAY_KEY_ID: string | undefined;
   readonly RAZORPAY_KEY_SECRET: string | undefined;
   readonly RAZORPAY_WEBHOOK_SECRET: string | undefined;
+  readonly UPI_PAYEE_NAME: string | undefined;
+  readonly UPI_VPA: string | undefined;
 };
 
 /**

@@ -35,6 +35,8 @@ export const paymentRowV = v.object({
   amountRefunded: v.number(),
   fee: v.union(v.number(), v.null()),
   tax: v.union(v.number(), v.null()),
+  provider: v.union(v.literal("razorpay"), v.literal("upi")),
+  utr: v.union(v.string(), v.null()),
 });
 
 export async function paymentRow(ctx: QueryCtx, p: Doc<"payments">) {
@@ -59,6 +61,8 @@ export async function paymentRow(ctx: QueryCtx, p: Doc<"payments">) {
     amountRefunded: p.amountRefunded ?? 0,
     fee: p.fee ?? null,
     tax: p.tax ?? null,
+    provider: p.provider ?? ("razorpay" as const),
+    utr: p.utr ?? null,
   };
 }
 
@@ -127,6 +131,14 @@ async function searchPayments(ctx: QueryCtx, term: string): Promise<Doc<"payment
   }
   const digits = term.replace(/\D/g, "");
   if (!digits) return [];
+  if (/^XN[A-Z0-9]{8}$/i.test(term)) {
+    const p = await ctx.db.query("payments").withIndex("by_order", (q) => q.eq("orderId", term.toUpperCase())).unique();
+    return p ? [p] : [];
+  }
+  if (digits.length === 12) {
+    const byUtr = await ctx.db.query("payments").withIndex("by_utr", (q) => q.eq("utr", digits)).take(5);
+    if (byUtr.length) return byUtr;
+  }
   let acc = await ctx.db.query("accounts").withIndex("by_number", (q) => q.eq("number", digits)).unique();
   if (!acc) {
     const hits = await ctx.db
@@ -260,6 +272,8 @@ export const refund = action({
     await requireAdminAction(ctx, "payments.refund");
     const cfg = billingConfig();
     if (!cfg.enabled) throw invalid("Razorpay keys aren't set on this deployment.");
+    const target: Doc<"payments"> | null = await ctx.runQuery(internal.admin.payments.paymentDoc, { paymentId: args.paymentId });
+    if (target?.provider === "upi") throw invalid("Direct UPI payments are refunded by hand: send the money back from the merchant app.");
     const start: RefundStart = await ctx.runMutation(internal.admin.payments.beginRefund, args);
     if (start.kind === "existing") return { refundId: start.refundId, status: start.status, message: "This refund was already submitted." };
     try {
@@ -454,6 +468,7 @@ export const resync = action({
     if (!cfg.enabled) throw invalid("Razorpay keys aren't set on this deployment.");
     const row: Doc<"payments"> | null = await ctx.runQuery(internal.admin.payments.paymentDoc, { paymentId });
     if (!row) throw invalid("Payment not found.");
+    if (row.provider === "upi") throw invalid("Direct UPI payments aren't at Razorpay. Review them under Payments → UPI review.");
     const list = await razorpay<{ items: RzpPayment[] }>(cfg, "GET", `/orders/${encodeURIComponent(row.orderId)}/payments`);
     const captured = list.items.find((p) => p.status === "captured" || p.status === "refunded");
     let message: string;
@@ -855,5 +870,99 @@ export const refunds = query({
       });
     }
     return { ...res, page };
+  },
+});
+
+// Direct UPI (no gateway). The user pays our merchant VPA and enters the UTR; an admin finds that UTR
+// in the merchant app's statement, checks the amount, and approves or rejects here.
+
+const upiReviewRowV = v.object({
+  ...paymentRowV.fields,
+  submittedAt: v.union(v.number(), v.null()),
+  rejectReason: v.union(v.string(), v.null()),
+  /** Other payments of this person that already used this UTR (should always be 0). */
+  utrClash: v.number(),
+});
+
+export const upiQueue = query({
+  args: { view: v.union(v.literal("review"), v.literal("recent")) },
+  returns: v.array(upiReviewRowV),
+  handler: async (ctx, { view }) => {
+    await requireAdmin(ctx, "payments.view");
+    const rows =
+      view === "review"
+        ? (await ctx.db.query("payments").withIndex("by_status", (q) => q.eq("status", "created")).order("asc").take(500)).filter(
+            (p) => p.provider === "upi" && p.utr,
+          )
+        : (await ctx.db.query("payments").order("desc").take(1000)).filter((p) => p.provider === "upi" && p.utr).slice(0, 100);
+    return await Promise.all(
+      rows.map(async (p) => {
+        const same = p.utr ? await ctx.db.query("payments").withIndex("by_utr", (q) => q.eq("utr", p.utr)).take(5) : [];
+        return {
+          ...(await paymentRow(ctx, p)),
+          submittedAt: p.submittedAt ?? null,
+          rejectReason: p.rejectReason ?? null,
+          utrClash: same.filter((x) => x._id !== p._id).length,
+        };
+      }),
+    );
+  },
+});
+
+/** The UTR is in the merchant statement with the right amount: mark paid and activate Pro. */
+export const upiApprove = mutation({
+  args: { paymentId: v.id("payments"), note: v.optional(v.string()) },
+  returns: v.object({ message: v.string() }),
+  handler: async (ctx, { paymentId, note }): Promise<{ message: string }> => {
+    const me = await requireAdmin(ctx, "payments.refund");
+    const p = await ctx.db.get(paymentId);
+    if (!p || p.provider !== "upi") throw invalid("Not a UPI payment.");
+    if (!p.utr) throw invalid("The user hasn't submitted a UTR yet.");
+    if (p.status !== "created") throw invalid(`Already ${p.status}.`);
+    const clash = (await ctx.db.query("payments").withIndex("by_utr", (q) => q.eq("utr", p.utr)).take(5)).filter((x) => x._id !== p._id);
+    if (clash.length) throw invalid("This UTR is on another payment too. Check both before approving.");
+    const res: { proUntil: number; fresh: boolean } | null = await ctx.runMutation(internal.billing.markPaid, {
+      orderId: p.orderId,
+      paymentId: p.utr,
+      amount: p.amount,
+      currency: p.currency,
+      method: "upi",
+    });
+    if (!res) throw invalid("Couldn't activate: the order or account is missing.");
+    await audit(ctx, me, {
+      action: "payment.upi_approve",
+      targetType: "payment",
+      targetId: p._id,
+      before: { status: p.status },
+      after: { status: "paid", utr: p.utr, proUntil: res.proUntil },
+      ...(note?.trim() ? { reason: note.trim().slice(0, 500) } : {}),
+    });
+    return { message: `Approved. Pro is active until ${formatDay(res.proUntil)}.` };
+  },
+});
+
+/** The UTR isn't in the statement, or the amount is wrong: reject with a reason the user sees. */
+export const upiReject = mutation({
+  args: { paymentId: v.id("payments"), reason: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { paymentId, reason }) => {
+    const me = await requireAdmin(ctx, "payments.refund");
+    const why = requireReason(reason);
+    const p = await ctx.db.get(paymentId);
+    if (!p || p.provider !== "upi") throw invalid("Not a UPI payment.");
+    if (p.status !== "created") throw invalid(`Already ${p.status}.`);
+    await ctx.db.patch(p._id, { status: "failed", rejectReason: why });
+    await ctx.db.insert("notifications", {
+      accountId: p.accountId,
+      kind: "admin_message",
+      title: "UPI payment not confirmed",
+      body: `We couldn't confirm your UPI payment ${p.orderId}${p.utr ? ` (UTR ${p.utr})` : ""}: ${why}. You can correct the UTR on the Pro screen or contact support.`,
+      symbol: null,
+      refId: p.orderId,
+      read: false,
+      route: "/pro",
+    });
+    await audit(ctx, me, { action: "payment.upi_reject", targetType: "payment", targetId: p._id, before: { status: p.status, utr: p.utr }, after: { status: "failed" }, reason: why });
+    return null;
   },
 });

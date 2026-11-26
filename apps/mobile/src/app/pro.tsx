@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RazorpayCheckout, type CheckoutOrder, type CheckoutResult } from '@/components/RazorpayCheckout';
+import { openUpi, UpiOrders } from '@/components/UpiOrders';
 import { Button, IconButton, Tag, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
 import { dayLabel } from '@/lib/format';
@@ -39,6 +40,7 @@ export default function Pro() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<CheckoutOrder | null>(null);
+  const [upiBusy, setUpiBusy] = useState(false);
 
   // Pick up payments that went through while the app was closed or the checkout was interrupted.
   const sync = () => {
@@ -65,6 +67,23 @@ export default function Pro() {
       setError((e as Error).message || PAY_ERROR);
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Direct UPI: create the order, then hand off to the phone's UPI app. The user comes back and
+  // enters the UTR in the card that appears below (it's driven by billing.status).
+  const payUpi = async () => {
+    if (!accountId || !selected || !plan) return;
+    setUpiBusy(true);
+    setError(null);
+    try {
+      const res = await convex.action(api.billing.createUpiOrder, { accountId, plan, ...(applied ? { couponCode: applied.code } : {}) });
+      if (!res.ok) throw new Error(res.message);
+      if (!(await openUpi(res.link))) setError('No UPI app found on this phone. Install PhonePe, Google Pay, Paytm or BHIM and try again.');
+    } catch (e) {
+      setError((e as Error).message || PAY_ERROR);
+    } finally {
+      setUpiBusy(false);
     }
   };
 
@@ -137,7 +156,7 @@ export default function Pro() {
           <View style={styles.note}>
             <Ionicons name="construct-outline" size={16} color={colors.textDim} />
             <Txt v="small" color={colors.textDim} style={{ flex: 1, lineHeight: 17 }}>
-              Payments aren’t set up on this server yet. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on Convex.
+              Payments aren’t available right now. Please try again later.
             </Txt>
           </View>
         ) : (
@@ -212,7 +231,9 @@ export default function Pro() {
               )
             ) : null}
 
-            {billing.testMode ? (
+            {accountId ? <UpiOrders accountId={accountId} orders={pro.upiOrders} vpa={billing.upi?.vpa ?? null} /> : null}
+
+            {billing.testMode && billing.razorpay ? (
               <View style={[styles.note, { backgroundColor: colors.warnDim, marginTop: space.md }]}>
                 <Ionicons name="flask-outline" size={16} color={colors.warn} />
                 <Txt v="small" color={colors.text} style={{ flex: 1, lineHeight: 17, fontSize: 12 }}>
@@ -228,20 +249,39 @@ export default function Pro() {
               </Txt>
             ) : null}
 
-            <Button
-              title={selected && payAmount !== undefined ? `${pro.active ? 'Extend' : 'Pay'} ${inr(payAmount)} with Razorpay` : 'Pay with Razorpay'}
-              icon="lock-closed"
-              size="lg"
-              loading={busy}
-              disabled={!selected || !accountId}
-              style={{ marginTop: space.lg }}
-              onPress={() => void pay()}
-            />
+            {billing.upi ? (
+              <Button
+                title={selected && payAmount !== undefined ? `${pro.active ? 'Extend' : 'Pay'} ${inr(payAmount)} with UPI` : 'Pay with UPI'}
+                icon="phone-portrait"
+                size="lg"
+                loading={upiBusy}
+                disabled={!selected || !accountId || busy}
+                style={{ marginTop: space.lg }}
+                onPress={() => void payUpi()}
+              />
+            ) : null}
+            {billing.razorpay ? (
+              <Button
+                title={billing.upi ? 'Pay with card or other method' : selected && payAmount !== undefined ? `${pro.active ? 'Extend' : 'Pay'} ${inr(payAmount)} with Razorpay` : 'Pay with Razorpay'}
+                icon="lock-closed"
+                size="lg"
+                tone={billing.upi ? 'secondary' : 'primary'}
+                loading={busy}
+                disabled={!selected || !accountId || upiBusy}
+                style={{ marginTop: billing.upi ? space.sm : space.lg }}
+                onPress={() => void pay()}
+              />
+            ) : null}
+            {billing.upi ? (
+              <Txt v="small" style={{ marginTop: space.sm, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
+                Opens PhonePe, Google Pay, Paytm or any UPI app. Pay to {billing.upi.vpa}, then come back and enter the UTR.
+              </Txt>
+            ) : null}
           </>
         )}
 
         <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
-          Pro unlocks app features only and doesn’t add funds to your balance. Payments are processed by Razorpay.
+          Pro unlocks app features only and doesn’t add funds to your balance.{billing?.razorpay ? ' Card payments are processed by Razorpay.' : ''}
         </Txt>
 
         {pro.receipts.length ? (
