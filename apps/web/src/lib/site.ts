@@ -43,7 +43,7 @@ export const screens = {
 } as const;
 
 export const SIMULATOR_NOTICE =
-  "XN Markets is a trading simulator built as a personal project. All balances are virtual and have no monetary value, and trades are not sent to any market. Prices and charts come from a third-party data provider and may be delayed or inaccurate. Nothing in the app or on this site is investment advice.";
+  "Risk warning: trading forex, commodities and crypto on margin carries a high level of risk and may not be suitable for everyone. Leverage can work against you as well as for you, and you can lose more than you expect. Practise on the Demo account before trading Live. Prices and charts come from a third-party data provider and may be delayed or inaccurate. Nothing in the app or on this site is investment advice.";
 
 export type Category = "Forex" | "Metals" | "Energies" | "Crypto";
 
