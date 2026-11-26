@@ -60,7 +60,6 @@ describe("KYC gate", () => {
       ok: false,
       code: "KYC_REQUIRED",
     });
-    vi.stubEnv("PAID_DEPOSITS_ENABLED", "true");
     vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
     vi.stubEnv("RAZORPAY_KEY_SECRET", "secret");
     expect(await alice.action(api.billing.createDepositOrder, { accountId: acc, amount: "1000" })).toEqual({

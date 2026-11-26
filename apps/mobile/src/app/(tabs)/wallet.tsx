@@ -116,7 +116,7 @@ export default function Wallet() {
   };
 
   useEffect(() => {
-    if (params.sheet === 'transfer') {
+    if (params.sheet === 'deposit' || params.sheet === 'withdraw' || params.sheet === 'transfer') {
       open(params.sheet);
       router.setParams({ sheet: undefined });
     }
@@ -261,6 +261,8 @@ export default function Wallet() {
 
         {/* The same shortcuts as Home, plus Transfer, which only the wallet page offers. */}
         <View style={styles.actions}>
+          <Action icon="arrow-down-circle-outline" label="Deposit" onPress={() => open('deposit')} />
+          <Action icon="arrow-up-circle-outline" label="Withdraw" onPress={() => open('withdraw')} />
           <Action icon="swap-horizontal" label="Transfer" onPress={() => open('transfer')} />
           <Action icon="time-outline" label="History" onPress={() => router.push('/history')} />
           <Action icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />

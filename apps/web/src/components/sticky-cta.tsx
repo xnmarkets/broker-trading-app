@@ -31,7 +31,7 @@ export function StickyCta() {
       <div className="flex items-center gap-3 rounded-2xl border border-line-strong bg-surface/90 p-2 pl-4 shadow-[0_-8px_30px_rgba(30,26,60,0.18)] backdrop-blur-xl">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">XN Markets</p>
-          <p className="truncate text-xs text-fg-mute">Free · $10,000 virtual to start</p>
+          <p className="truncate text-xs text-fg-mute">Free · Live & Demo accounts</p>
         </div>
         <Link
           href="/download"

@@ -52,7 +52,7 @@ export default function AccountsPage() {
         <p className="mt-8 max-w-3xl text-sm leading-relaxed text-fg-dim">
           Spreads float with the market and widen around high-impact news and the daily rollover. Commission is charged per lot when
           a trade opens and again when it closes. The figures above are for EURUSD; gold, oil and other markets have their own rates,
-          which the app shows on each symbol. All balances are virtual.
+          which the app shows on each symbol.
         </p>
       </Section>
 

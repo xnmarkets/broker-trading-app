@@ -16,7 +16,7 @@ const gallery = [
 
 const promises = [
   { icon: "gauge" as const, text: "Free to download" },
-  { icon: "layers" as const, text: "No real money at risk" },
+  { icon: "layers" as const, text: "Live and Demo accounts" },
   { icon: "chat" as const, text: "Sign in with your phone" },
 ];
 
@@ -45,7 +45,7 @@ export default function HomePage() {
               style={{ "--d": 2 } as React.CSSProperties}
               className="mx-auto mt-5 max-w-md text-[17px] leading-relaxed text-fg-dim lg:mx-0 lg:max-w-lg lg:text-lg"
             >
-              Forex, gold, oil and crypto with a virtual {site.startingBalance}. Real charts and real order types, plus a
+              Forex, gold, oil and crypto on live market prices. Real charts and real order types, plus a
               free Demo account you can switch to from Settings.
             </p>
             <div
@@ -159,7 +159,7 @@ export default function HomePage() {
           <SectionHead
             eyebrow="The platform"
             title="Everything a trading desk has, on your phone."
-            sub="Live quotes, leverage, margin, stops and swaps work the way they do at a broker. Mistakes cost virtual dollars, not real ones."
+            sub="Live quotes, leverage, margin, stops and swaps work the way they do at a broker. Test any idea on Demo first, then take it Live."
           />
 
           <div className="mt-10 grid grid-cols-1 gap-4 lg:mt-14 lg:grid-cols-[1.1fr_1fr] [&>*]:min-w-0">
@@ -258,7 +258,7 @@ export default function HomePage() {
                   </div>
                 ))}
               </div>
-              <p className="mt-4 text-xs text-fg-mute">Optional. The app and your practice balance are free.</p>
+              <p className="mt-4 text-xs text-fg-mute">Optional. The app and the Demo account are free.</p>
               <Link href="/pro" className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-accent hover:text-fg">
                 About Pro →
               </Link>
@@ -324,10 +324,10 @@ export default function HomePage() {
         >
           <div className="iris-glow drift pointer-events-none absolute -top-32 left-1/2 h-80 w-[36rem] -translate-x-1/2" />
           <h2 className="relative text-[2rem] leading-tight font-semibold tracking-tight text-balance sm:text-5xl">
-            Start with a virtual {site.startingBalance}.
+            Start trading today.
           </h2>
           <p className="relative mx-auto mt-4 max-w-md text-base text-fg-dim">
-            Make every beginner mistake on practice money. Install the app and place your first trade today.
+            Practise on Demo or go straight to Live. Install the app and place your first trade today.
           </p>
           <div className="relative mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Button href="/download" className="h-14 text-base sm:h-auto sm:text-sm">

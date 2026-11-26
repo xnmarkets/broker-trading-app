@@ -53,7 +53,7 @@ export default function ProPage() {
 
           <p className="mt-6 text-sm leading-relaxed text-fg-dim">
             Buy Pro inside the app with UPI, card or netbanking through Razorpay. Pro is a one-off pass with no auto-renewal. It unlocks
-            features only and never adds virtual funds.
+            features only and never adds funds.
           </p>
           <div className="mt-8">
             <Button href="/download">

@@ -98,7 +98,7 @@ function HeroStat({ label, value, color, align = 'left' }: { label: string; valu
   );
 }
 
-/** Until KYC is approved: why trading is locked, and the way to fix it. */
+/** Until KYC is approved: why deposits and trading are locked, and the way to fix it. */
 function KycCard() {
   const kyc = useKyc();
   if (!kyc?.blocked) return null;
@@ -115,7 +115,7 @@ function KycCard() {
           {pending ? 'Verification under review' : rejected ? 'Verification not approved' : 'Verify your identity'}
         </Txt>
         <Txt v="small" style={{ marginTop: 2, fontSize: 12 }}>
-          {pending ? 'Trading unlocks once approved' : rejected ? 'Tap to see why and resubmit' : 'Required to trade · takes 3 minutes'}
+          {pending ? 'Deposits and trading unlock once approved' : rejected ? 'Tap to see why and resubmit' : 'Required to deposit and trade · takes 3 minutes'}
         </Txt>
       </View>
       <Ionicons name="chevron-forward" size={17} color={colors.textMute} />
@@ -200,6 +200,8 @@ export default function Home() {
         <AnnouncementBanner />
 
         <View style={styles.qaRow}>
+          <QuickAction icon="arrow-down-circle-outline" label="Deposit" onPress={() => router.push({ pathname: '/wallet', params: { sheet: 'deposit' } })} />
+          <QuickAction icon="arrow-up-circle-outline" label="Withdraw" onPress={() => router.push({ pathname: '/wallet', params: { sheet: 'withdraw' } })} />
           <QuickAction icon="time-outline" label="History" onPress={() => router.push({ pathname: '/positions', params: { tab: 'history' } })} />
           <QuickAction icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
         </View>

@@ -46,8 +46,6 @@ export const FUNDS_PLAN = "funds";
  */
 export const DEPOSIT_PAISE_PER_USD = 1;
 /** Smallest and largest single deposit, in virtual USD (Razorpay's minimum charge is ₹1). */
-/** Selling virtual funds is off: Pro is the only purchase. Tests opt in to cover crediting of older orders. */
-const paidDepositsEnabled = () => process.env.PAID_DEPOSITS_ENABLED === "true";
 export const DEPOSIT_MIN_USD = 100;
 export const DEPOSIT_MAX_USD = 100_000;
 
@@ -171,7 +169,7 @@ export const depositInfo = query({
   }),
   handler: async () => {
     const cfg = billingConfig();
-    return { enabled: cfg.enabled && paidDepositsEnabled(), testMode: cfg.testMode, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
+    return { enabled: cfg.enabled, testMode: cfg.testMode, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
   },
 });
 
@@ -266,7 +264,6 @@ export const createDepositOrder = action({
     failV,
   ),
   handler: async (ctx, { accountId, amount }): Promise<CreateOrderResult> => {
-    if (!paidDepositsEnabled()) return fail("Deposits are not available. XN Markets is a simulator and balances are virtual.");
     const cfg = billingConfig();
     if (!cfg.enabled) return fail("Payments aren’t set up on this server yet.");
     const owner = await viewerId(ctx);
