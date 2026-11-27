@@ -54,7 +54,7 @@ export default function Pro() {
     try {
       const res = await convex.action(api.billing.createUpiOrder, { accountId, plan, ...(applied ? { couponCode: applied.code } : {}) });
       if (!res.ok) throw new Error(res.message);
-      if (!(await openUpi(res.link))) setError('No UPI app found on this phone. Install PhonePe, Google Pay, Paytm or BHIM and try again.');
+      if (!(await openUpi(res.link))) setError('Couldn’t open a UPI app. Open PhonePe, Google Pay, Paytm or BHIM once and finish setup, then try again. Or pay the amount to the UPI ID below from any UPI app and enter the UTR.');
     } catch (e) {
       setError((e as Error).message || PAY_ERROR);
     } finally {

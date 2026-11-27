@@ -114,7 +114,7 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
                 title="Open UPI app"
                 tone="secondary"
                 style={{ flex: 1 }}
-                onPress={() => void openUpi(order.link!).then((ok) => !ok && setError('No UPI app found on this phone.'))}
+                onPress={() => void openUpi(order.link!).then((ok) => !ok && setError('Couldn’t open a UPI app. Open PhonePe, Google Pay, Paytm or BHIM once and finish setup, then try again. Or pay the amount to the UPI ID below from any UPI app and enter the UTR.'))}
               />
             ) : null}
             <Button title="Submit UTR" style={{ flex: 1 }} loading={busy} disabled={utr.length !== 12} onPress={() => void submit()} />
