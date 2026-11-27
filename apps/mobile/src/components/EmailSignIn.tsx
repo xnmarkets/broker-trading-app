@@ -3,7 +3,7 @@ import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { authErrorMessage, isUnknownNumber, toE164 } from '@/lib/auth';
+import { authErrorMessage, isUnknownIdentifier, toEmail } from '@/lib/auth';
 import { useNow } from '@/lib/useNow';
 import { colors, font, radius, space } from '@/theme';
 import { LogoMark } from './chrome';
@@ -13,30 +13,30 @@ const CODE_LENGTH = 6;
 const RESEND_AFTER_MS = 30_000;
 
 /**
- * Clerk test number for development instances: no SMS is sent and the code is always 424242.
+ * Clerk test email for development instances: no email is sent and the code is always 424242.
  * https://clerk.com/docs/guides/development/testing/test-emails-and-phones
  */
-const DEV_LOGIN = { countryCode: '+1', number: '2015550100', code: '424242' };
+const DEV_LOGIN = { email: 'dev+clerk_test@example.com', code: '424242' };
 
-/** Test numbers only exist on Clerk development instances (pk_test_ keys); hidden in production. */
+/** Test emails only exist on Clerk development instances (pk_test_ keys); hidden in production. */
 export const DEV_LOGIN_AVAILABLE = (process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? '').startsWith('pk_test_');
 
-type Step = 'phone' | 'code';
+type Step = 'email' | 'code';
 type Mode = 'signIn' | 'signUp';
 
 /**
- * Phone number + SMS code, one screen for both new and returning users: Clerk signs in a known
- * number and signs up an unknown one. When the session is active, AuthSync opens the account.
- * With `dev`, it fills in Clerk's test number and code and signs in by itself.
+ * Email + emailed code, one screen for both new and returning users: Clerk signs in a known
+ * address and signs up an unknown one. When the session is active, AuthSync opens the account.
+ * With `dev`, it fills in Clerk's test email and code and signs in by itself.
+ * The phone number is asked for later, in KYC.
  */
-export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?: boolean }) {
+export function EmailSignIn({ onBack, dev = false }: { onBack: () => void; dev?: boolean }) {
   const insets = useSafeAreaInsets();
   const { signIn } = useSignIn();
   const { signUp } = useSignUp();
-  const [step, setStep] = useState<Step>('phone');
+  const [step, setStep] = useState<Step>('email');
   const [mode, setMode] = useState<Mode>('signIn');
-  const [countryCode, setCountryCode] = useState(dev ? DEV_LOGIN.countryCode : '+91');
-  const [number, setNumber] = useState(dev ? DEV_LOGIN.number : '');
+  const [emailInput, setEmailInput] = useState(dev ? DEV_LOGIN.email : '');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,25 +44,25 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
   const now = useNow(1000);
   const codeInput = useRef<TextInput>(null);
 
-  const phone = toE164(countryCode, number);
+  const email = toEmail(emailInput);
 
-  /** Starts sign-in (or sign-up for a new number) and texts the code. Returns the flow, or null on error. */
-  const sendCode = async (target = phone): Promise<Mode | null> => {
+  /** Starts sign-in (or sign-up for a new address) and emails the code. Returns the flow, or null on error. */
+  const sendCode = async (target = email): Promise<Mode | null> => {
     if (!target) return null;
     setBusy(true);
     setError(null);
     try {
       let next: Mode;
       const started = await signIn.create({ identifier: target });
-      if (started.error && isUnknownNumber(started.error)) {
-        const created = await signUp.create({ phoneNumber: target });
+      if (started.error && isUnknownIdentifier(started.error)) {
+        const created = await signUp.create({ emailAddress: target });
         if (created.error) throw created.error;
-        const sent = await signUp.verifications.sendPhoneCode();
+        const sent = await signUp.verifications.sendEmailCode();
         if (sent.error) throw sent.error;
         next = 'signUp';
       } else {
         if (started.error) throw started.error;
-        const sent = await signIn.phoneCode.sendCode();
+        const sent = await signIn.emailCode.sendCode();
         if (sent.error) throw sent.error;
         next = 'signIn';
       }
@@ -85,13 +85,18 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
     setError(null);
     try {
       if (flow === 'signIn') {
-        const checked = await signIn.phoneCode.verifyCode({ code: value });
+        const checked = await signIn.emailCode.verifyCode({ code: value });
         if (checked.error) throw checked.error;
         const done = await signIn.finalize();
         if (done.error) throw done.error;
       } else {
-        const checked = await signUp.verifications.verifyPhoneCode({ code: value });
+        const checked = await signUp.verifications.verifyEmailCode({ code: value });
         if (checked.error) throw checked.error;
+        if (signUp.status === 'missing_requirements') {
+          // The Clerk instance asks for more than an email (e.g. a password) — a dashboard setting.
+          const missing = (signUp.missingFields ?? []).join(', ') || 'more details';
+          throw new Error(`Sign-up needs ${missing}, which this app doesn't collect. Ask support to fix the sign-up settings.`);
+        }
         const done = await signUp.finalize();
         if (done.error) throw done.error;
       }
@@ -107,7 +112,7 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
 
   const resend = async () => {
     setError(null);
-    const sent = mode === 'signIn' ? await signIn.phoneCode.sendCode() : await signUp.verifications.sendPhoneCode();
+    const sent = mode === 'signIn' ? await signIn.emailCode.sendCode() : await signUp.verifications.sendEmailCode();
     if (sent.error) setError(authErrorMessage(sent.error));
     else setResendAt(Date.now() + RESEND_AFTER_MS);
   };
@@ -116,13 +121,13 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
     if (step === 'code' && !dev) codeInput.current?.focus();
   }, [step, dev]);
 
-  // Dev login: number is prefilled; send the code, type the test code, verify. Runs once.
+  // Dev login: email is prefilled; send the code, type the test code, verify. Runs once.
   const devStarted = useRef(false);
   useEffect(() => {
     if (!dev || devStarted.current) return;
     devStarted.current = true;
     void Promise.resolve().then(async () => {
-      const flow = await sendCode(toE164(DEV_LOGIN.countryCode, DEV_LOGIN.number));
+      const flow = await sendCode(DEV_LOGIN.email);
       if (!flow) return;
       setCode(DEV_LOGIN.code);
       await verify(DEV_LOGIN.code, flow);
@@ -143,7 +148,7 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
             name="chevron-back"
             onPress={() => {
               if (step === 'code') {
-                setStep('phone');
+                setStep('email');
                 setError(null);
               } else onBack();
             }}
@@ -151,41 +156,34 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
           <LogoMark size={28} />
         </View>
 
-        {step === 'phone' ? (
+        {step === 'email' ? (
           <>
-            <Txt style={styles.title}>Your phone number</Txt>
+            <Txt style={styles.title}>Your email</Txt>
             <Txt v="body" color={colors.textDim} style={styles.sub}>
-              We’ll text you a {CODE_LENGTH}-digit code. New here? The same code creates your account.
+              We’ll email you a {CODE_LENGTH}-digit code. New here? The same code creates your account.
             </Txt>
-            <View style={styles.phoneRow}>
-              <TextInput
-                value={countryCode}
-                onChangeText={(t) => setCountryCode(`+${t.replace(/[^\d]/g, '').slice(0, 3)}`)}
-                keyboardType="phone-pad"
-                style={[styles.input, styles.cc]}
-                accessibilityLabel="Country code"
-              />
-              <TextInput
-                value={number}
-                onChangeText={(t) => setNumber(t.replace(/[^\d ]/g, '').slice(0, 14))}
-                placeholder="98765 43210"
-                placeholderTextColor={colors.textFaint}
-                keyboardType="phone-pad"
-                textContentType="telephoneNumber"
-                autoComplete="tel"
-                autoFocus
-                returnKeyType="next"
-                onSubmitEditing={() => void sendCode()}
-                style={[styles.input, { flex: 1 }]}
-                accessibilityLabel="Phone number"
-              />
-            </View>
+            <TextInput
+              value={emailInput}
+              onChangeText={(t) => setEmailInput(t.replace(/\s/g, '').slice(0, 254))}
+              placeholder="you@example.com"
+              placeholderTextColor={colors.textFaint}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              autoComplete="email"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              returnKeyType="next"
+              onSubmitEditing={() => void sendCode()}
+              style={[styles.input, { marginTop: space.xxl, fontFamily: font.medium, fontSize: 18 }]}
+              accessibilityLabel="Email address"
+            />
           </>
         ) : (
           <>
             <Txt style={styles.title}>Enter the code</Txt>
             <Txt v="body" color={colors.textDim} style={styles.sub}>
-              Sent by SMS to <Txt style={{ fontFamily: font.semibold, color: colors.text }}>{phone}</Txt>.
+              Sent to <Txt style={{ fontFamily: font.semibold, color: colors.text }}>{email}</Txt>. Check your spam folder if it doesn’t arrive.
             </Txt>
             <TextInput
               ref={codeInput}
@@ -214,12 +212,12 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
               )}
               <Pressable
                 onPress={() => {
-                  setStep('phone');
+                  setStep('email');
                   setError(null);
                 }}
                 hitSlop={8}>
                 <Txt v="label" color={colors.accent}>
-                  Change number
+                  Change email
                 </Txt>
               </Pressable>
             </View>
@@ -233,8 +231,8 @@ export function PhoneSignIn({ onBack, dev = false }: { onBack: () => void; dev?:
         ) : null}
 
         <View style={{ flex: 1, minHeight: space.xxl }} />
-        {step === 'phone' ? (
-          <Button title="Send code" size="lg" icon="chatbubble-ellipses-outline" loading={busy} disabled={!phone} onPress={() => void sendCode()} />
+        {step === 'email' ? (
+          <Button title="Send code" size="lg" icon="mail-outline" loading={busy} disabled={!email} onPress={() => void sendCode()} />
         ) : (
           <Button title="Verify" size="lg" icon="checkmark" loading={busy} disabled={code.length !== CODE_LENGTH} onPress={() => void verify(code)} />
         )}
@@ -248,7 +246,6 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   title: { fontFamily: font.bold, fontSize: 30, lineHeight: 36, letterSpacing: -1, color: colors.text, marginTop: space.xxl },
   sub: { marginTop: space.sm, lineHeight: 22 },
-  phoneRow: { flexDirection: 'row', gap: space.sm, marginTop: space.xxl },
   input: {
     height: 58,
     borderRadius: radius.lg,
@@ -260,7 +257,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: colors.text,
   },
-  cc: { width: 84, textAlign: 'center', paddingHorizontal: 0 },
   code: { marginTop: space.xxl, textAlign: 'center', fontSize: 28, letterSpacing: 12, fontFamily: font.monoBold },
   resendRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.lg },
 });

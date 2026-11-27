@@ -26,7 +26,7 @@ const DEFAULT_BODIES: Record<LegalType, string> = {
 XN Markets is a trading app for forex, gold, oil and crypto, with a Live account and a free Demo account. ${NOTICE}
 
 ## Your account
-You sign in with your phone number. Keep access to your phone secure; you're responsible for activity on your account.
+You sign in with your email or Google account. Keep access to it secure; you're responsible for activity on your account.
 
 ## XN Markets Pro
 Pro is a paid pass that unlocks app features such as performance analytics. It does not add funds to your account.

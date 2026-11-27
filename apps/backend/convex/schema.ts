@@ -172,6 +172,8 @@ export const kycIdType = v.union(v.literal("aadhaar"), v.literal("passport"), v.
 /** What the user filled in. Option fields hold codes from @protrade/shared's KYC lists. */
 export const kycDetailsFields = {
   fullName: v.string(),
+  /** Mobile number from the KYC form (E.164, not SMS-verified). Missing on older submissions. */
+  phone: v.optional(v.string()),
   /** YYYY-MM-DD. */
   dateOfBirth: v.string(),
   gender: v.string(),

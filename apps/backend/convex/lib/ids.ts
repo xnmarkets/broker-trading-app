@@ -19,6 +19,14 @@ export function maskPhone(phone: string | undefined | null): string {
   return `${phone.slice(0, 3)}•••••${digits.slice(-3)}`;
 }
 
+/** "ja•••@gmail.com": first two letters of the name, then the domain. */
+export function maskEmail(email: string | undefined | null): string {
+  if (!email) return "—";
+  const at = email.indexOf("@");
+  if (at < 0) return "•••••";
+  return `${email.slice(0, Math.min(2, at))}•••${email.slice(at)}`;
+}
+
 /** Clerk user id (the token's subject) from a tokenIdentifier "issuer|user_…". */
 export const clerkIdOf = (owner: string | undefined): string | null => {
   if (!owner) return null;

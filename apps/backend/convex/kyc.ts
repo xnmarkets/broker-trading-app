@@ -4,11 +4,12 @@ import { mutation, query, type MutationCtx } from "./_generated/server";
 import { KYC_FILE_TYPES, KYC_ID_TYPES, KYC_MAX_FILE_BYTES, normalizeKycDetails, validateKycDetails } from "@protrade/shared";
 import { getAppConfig } from "./lib/appConfig";
 import { ownedAccount } from "./lib/auth";
-import { maskPhone } from "./lib/ids";
+import { maskPhone, searchTextOf } from "./lib/ids";
+import { patchAccount } from "./lib/aggregates";
 import { ownerKycState } from "./lib/kyc";
 import { rateLimiter } from "./lib/limits";
 import { kycDetailsFields, kycStatus } from "./schema";
-import { patchOwned } from "./lib/owner";
+import { ownedSiblings, patchOwned } from "./lib/owner";
 
 // Identity verification (KYC) from the app. The user uploads each document straight to Convex file
 // storage (generateUploadUrl), then submits the form with the storage ids. An admin reviews it in
@@ -117,10 +118,14 @@ export const submit = mutation({
     });
     // Identity belongs to the person, not one wallet: keep every wallet of theirs in step.
     await patchOwned(ctx, acc, { kycStatus: "pending" });
+    // Sign-in is by email, so the KYC form is where the phone number comes from (not SMS-verified).
+    for (const w of await ownedSiblings(ctx, acc)) {
+      await patchAccount(ctx, w._id, { phone: d.phone, search: searchTextOf({ number: w.number, owner: w.owner, phone: d.phone }) });
+    }
     await ctx.db.insert("activity", {
       kind: "kyc_submitted",
       accountId: acc._id,
-      text: `${maskPhone(acc.phone)} submitted KYC · #${acc.number}`,
+      text: `${maskPhone(d.phone)} submitted KYC · #${acc.number}`,
       refId: null,
     });
     return { ok: true as const };

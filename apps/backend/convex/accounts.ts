@@ -21,12 +21,12 @@ import { getAppConfig } from "./lib/appConfig";
 import type { KycState } from "./lib/kyc";
 import { DEPOSIT_PAISE_PER_USD, FUNDS_PLAN } from "./billing";
 import { MAX_TRADING_WALLETS, dec, money } from "@protrade/shared";
-import { maskPhone, searchTextOf } from "./lib/ids";
+import { maskEmail, maskPhone, searchTextOf } from "./lib/ids";
 import { loadMarket } from "./lib/market";
 import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
 import { accountType, ledgerType, notificationKind, walletKind } from "./schema";
 
-// Every account belongs to a signed-in user (Clerk phone login). Account functions take the
+// Every account belongs to a signed-in user (Clerk email login). Account functions take the
 // account id and check ownership; someone else's account looks the same as a missing one.
 
 const okV = v.union(v.object({ ok: v.literal(true) }), rejectV);
@@ -68,7 +68,7 @@ export const claim = mutation({
     await ctx.db.insert("activity", {
       kind: "signup",
       accountId: id,
-      text: `${maskPhone(identity.phoneNumber)} signed up · #${acc.number}`,
+      text: `${identity.phoneNumber ? maskPhone(identity.phoneNumber) : maskEmail(identity.email)} signed up · #${acc.number}`,
       refId: null,
     });
     return { id };

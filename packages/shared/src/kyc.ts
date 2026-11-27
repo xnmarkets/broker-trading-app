@@ -131,6 +131,8 @@ export const isKycOption = (options: readonly { value: string }[], value: string
 /** The answers on the KYC form. Option fields hold codes from the lists above. */
 export interface KycDetails {
   fullName: string;
+  /** Mobile number, E.164 ("+919876543210"). Collected here, not verified by SMS. Optional only for submissions made before it was asked. */
+  phone?: string;
   /** YYYY-MM-DD. */
   dateOfBirth: string;
   gender: string;
@@ -149,7 +151,24 @@ export type KycStep = (typeof KYC_STEPS)[number];
 /** Trims and canonicalises what the user typed (the server stores this form). */
 export function normalizeKycDetails<T extends KycDetails>(d: T): T {
   const t = (s: string) => s.trim().replace(/\s+/g, ' ');
-  return { ...d, fullName: t(d.fullName) };
+  const phone = d.phone === undefined ? undefined : normalizePhone(d.phone);
+  return { ...d, fullName: t(d.fullName), ...(phone !== undefined ? { phone } : {}) };
+}
+
+/** "+91 98765-43210" → "+919876543210"; a number without a country code is taken as Indian. */
+export function normalizePhone(raw: string): string {
+  const digits = raw.replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (raw.trim().startsWith('+')) return `+${digits}`;
+  const local = digits.replace(/^0+/, '');
+  return local.length === 10 ? `+91${local}` : `+${digits}`;
+}
+
+/** E.164: "+", country code, 8–15 digits in all. Indian numbers must be 10 digits starting 6–9. */
+export function isValidPhone(phone: string): boolean {
+  if (!/^\+\d{8,15}$/.test(phone)) return false;
+  if (phone.startsWith('+91')) return /^\+91[6-9]\d{9}$/.test(phone);
+  return true;
 }
 
 const inList = (list: readonly string[], v: string) => list.includes(v);
@@ -164,6 +183,7 @@ export function validateKycStep(step: KycStep, d: KycDetails, now: number): stri
       if (d.fullName.length < 3 || d.fullName.length > 100 || !/^[\p{L}][\p{L} .'-]*$/u.test(d.fullName)) {
         return 'Enter your full name as it appears on your ID.';
       }
+      if (!d.phone || !isValidPhone(d.phone)) return 'Enter a valid mobile number.';
       const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.dateOfBirth);
       const dob = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
       if (!m || Number.isNaN(dob) || new Date(dob).toISOString().slice(0, 10) !== d.dateOfBirth) return 'Enter a valid date of birth.';

@@ -158,6 +158,7 @@ export default function KycReviewPage() {
             <CardContent>
               <Fields>
                 <Field label="Full name">{d.fullName}</Field>
+                <Field label="Mobile number">{d.phone ?? "—"}</Field>
                 <Field label="Date of birth">
                   {date(Date.parse(`${d.dateOfBirth}T00:00:00Z`))} <span className="text-muted-foreground">· age {age(d.dateOfBirth)}</span>
                 </Field>

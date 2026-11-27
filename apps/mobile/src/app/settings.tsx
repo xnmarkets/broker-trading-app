@@ -57,7 +57,7 @@ export default function Settings() {
   const conn = useApp((s) => s.conn);
   const { signOut } = useClerk();
   const { user } = useUser();
-  const phone = user?.primaryPhoneNumber?.phoneNumber ?? null;
+  const email = user?.primaryEmailAddress?.emailAddress ?? null;
   const [signingOut, setSigningOut] = useState(false);
   const pro = usePro();
   const kyc = useKyc();
@@ -98,7 +98,7 @@ export default function Settings() {
       </View>
       <ScrollView ref={scroller} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: insets.bottom + space.xxxl }} keyboardShouldPersistTaps="handled">
         <Section title="Signed in">
-          <Item label="Phone number" value={phone ?? '—'} />
+          <Item label="Email" value={email ?? "—"} />
           <Item
             label={signingOut ? 'Signing out…' : 'Sign out'}
             onPress={

@@ -20,7 +20,7 @@ export const legalDocs: Record<string, LegalDoc> = {
     sections: [
       {
         heading: "Your account",
-        body: ["You sign in with your phone number. Keep access to your phone secure; you're responsible for activity on your account."],
+        body: ["You sign in with your email or Google account. Keep access to it secure; you're responsible for activity on your account."],
       },
       {
         heading: "XN Markets Pro",

@@ -9,6 +9,7 @@ const modules = import.meta.glob("./**/*.*s");
 
 const DETAILS = {
   fullName: "Asha Verma",
+  phone: "+919876543210",
   dateOfBirth: "1994-03-12",
   gender: "female",
   nationality: "India",

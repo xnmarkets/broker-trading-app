@@ -13,7 +13,7 @@ const installSteps = [
   { title: "Download the APK", body: "Tap the button on your Android phone. The file is about 120 MB." },
   { title: "Open the file", body: "Find it in your notifications or in the Downloads folder." },
   { title: "Allow the install", body: "If Android asks, allow installs from your browser for this file." },
-  { title: "Sign in", body: "Open XN Markets and sign in with your phone number." },
+  { title: "Sign in", body: "Open XN Markets and sign in with your email or Google account." },
 ];
 
 export default function DownloadPage() {

@@ -18,6 +18,7 @@ import {
   KYC_OCCUPATIONS,
   KYC_STEPS,
   normalizeKycDetails,
+  normalizePhone,
   validateKycStep,
   type KycDetails,
   type KycIdType,
@@ -46,6 +47,7 @@ type Upload = { file: PickedFile; storageId: Id<'_storage'> | null; busy: boolea
 
 const EMPTY: KycDetails = {
   fullName: '',
+  phone: '',
   dateOfBirth: '',
   gender: '',
   nationality: 'India',
@@ -255,6 +257,18 @@ function Wizard({ header, rejectReason, previous }: { header: ReactNode; rejectR
               <CardTitle icon="person-outline" title="Personal Details" />
               <Field label="Full Name">
                 <Input value={form.fullName} onChangeText={(v) => set('fullName', v)} placeholder="As on your ID document" autoCapitalize="words" autoComplete="name" maxLength={100} />
+              </Field>
+              <Field label="Mobile Number">
+                <Input
+                  icon="call-outline"
+                  value={form.phone ?? ''}
+                  onChangeText={(v) => set('phone', v.replace(/[^\d+ ]/g, '').slice(0, 18))}
+                  onBlur={() => set('phone', normalizePhone(form.phone ?? ''))}
+                  placeholder="+91 98765 43210"
+                  keyboardType="phone-pad"
+                  textContentType="telephoneNumber"
+                  autoComplete="tel"
+                />
               </Field>
               <Field label="Date of Birth">
                 <Input

@@ -1,3 +1,4 @@
+import { useClerk } from '@clerk/expo';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
@@ -7,28 +8,30 @@ import { useBoot } from '@/lib/bootstrap';
 import { useApp, useQuote, useSpec } from '@/lib/store';
 import { colors, font, radius, space } from '@/theme';
 import { LogoMark } from './chrome';
-import { DEV_LOGIN_AVAILABLE, PhoneSignIn } from './PhoneSignIn';
+import { DEV_LOGIN_AVAILABLE, EmailSignIn } from './EmailSignIn';
+import { GoogleSignInButton } from './GoogleSignIn';
 import { ChangePill, FlashPrice, SymbolIcon } from './market';
 import { Button, Txt } from './ui';
 
-/** Full-screen states shown before the tabs: loading, and welcome + phone sign-in when signed out. */
+/** Full-screen states shown before the tabs: loading, and welcome + email sign-in when signed out. */
 export function BootGate() {
   const phase = useBoot((s) => s.phase);
-  const [signingIn, setSigningIn] = useState<'phone' | 'dev' | null>(null);
+  const [signingIn, setSigningIn] = useState<'email' | 'dev' | null>(null);
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]}>
       {phase !== 'signedOut' ? (
         <Loading />
       ) : signingIn ? (
-        <PhoneSignIn dev={signingIn === 'dev'} onBack={() => setSigningIn(null)} />
+        <EmailSignIn dev={signingIn === 'dev'} onBack={() => setSigningIn(null)} />
       ) : (
-        <Welcome onContinue={() => setSigningIn('phone')} onDev={() => setSigningIn('dev')} />
+        <Welcome onContinue={() => setSigningIn('email')} onDev={() => setSigningIn('dev')} />
       )}
     </View>
   );
 }
 
 function Loading() {
+  const { signOut } = useClerk();
   const conn = useApp((s) => s.conn);
   const error = useBoot((s) => s.error);
   const [slow, setSlow] = useState(false);
@@ -45,6 +48,7 @@ function Loading() {
             {error}
           </Txt>
           <Button title="Try again" tone="secondary" size="sm" style={{ marginTop: space.lg }} onPress={() => void useBoot.getState().openAccount()} />
+          <Button title="Sign out" tone="ghost" size="sm" style={{ marginTop: space.sm }} onPress={() => void signOut()} />
         </>
       ) : (
         <ActivityIndicator color={colors.accent} style={{ marginTop: space.xxl }} />
@@ -121,7 +125,8 @@ function Welcome({ onContinue, onDev }: { onContinue: () => void; onDev: () => v
         </View>
 
         <View style={{ flex: 1, minHeight: space.xxl }} />
-        <Button title="Continue with phone number" size="lg" icon="arrow-forward" onPress={onContinue} />
+        <GoogleSignInButton />
+        <Button title="Continue with email" size="lg" icon="mail-outline" style={{ marginTop: space.sm }} onPress={onContinue} />
         {DEV_LOGIN_AVAILABLE ? (
           <Button title="Continue as dev" tone="ghost" size="sm" icon="code-slash" style={{ marginTop: space.sm }} onPress={onDev} />
         ) : null}

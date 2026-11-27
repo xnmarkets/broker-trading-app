@@ -17,6 +17,8 @@ interface BootState {
   /** Signed in: open the user's account (adopting this device's pre-login account, if any). */
   openAccount: () => Promise<void>;
   signedOut: () => void;
+  /** Clerk has a session but the backend rejected it: the loading screen shows why, with sign-out. */
+  sessionRejected: (reason?: string) => void;
   markReady: () => void;
 }
 
@@ -70,6 +72,14 @@ export const useBoot = create<BootState>((set, get) => ({
     app.setAccount(null);
     app.setIds(null, app.clientId);
     set({ phase: 'signedOut', accountLoaded: false, error: null });
+  },
+
+  sessionRejected: (reason) => {
+    set({
+      phase: 'loading',
+      accountLoaded: false,
+      error: `You’re signed in, but XN Markets couldn’t verify your session.${reason ? `\n\n${reason}` : ''}`,
+    });
   },
 
   markReady: () => {
