@@ -45,9 +45,6 @@ type Env = {
   readonly DEMO_DEFAULT_LEVERAGE: string | undefined;
   readonly DEMO_STARTING_BALANCE: string | undefined;
   readonly FEED_INGEST_MS: string | undefined;
-  readonly RAZORPAY_KEY_ID: string | undefined;
-  readonly RAZORPAY_KEY_SECRET: string | undefined;
-  readonly RAZORPAY_WEBHOOK_SECRET: string | undefined;
   readonly UPI_PAYEE_NAME: string | undefined;
   readonly UPI_VPA: string | undefined;
 };

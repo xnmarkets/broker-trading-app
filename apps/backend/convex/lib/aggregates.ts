@@ -33,7 +33,7 @@ export const usersByFirstPaid = new TableAggregate<{ Key: number; DataModel: Dat
 /** Paid Pro payments keyed by paid time; sum = gross amount in paise. */
 export const paidPayments = new DirectAggregate<{ Key: number; Id: string }>(components.paidPayments);
 
-/** Refunds Razorpay accepted, keyed by time; sum = amount in paise. */
+/** Processed refunds, keyed by time; sum = amount in paise. */
 export const processedRefunds = new DirectAggregate<{ Key: number; Id: string }>(components.processedRefunds);
 
 const ACCOUNT_AGGS = [usersByCreated, usersByStatus, usersByProUntil, usersByFirstPaid];

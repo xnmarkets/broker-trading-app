@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dec, serverMinutes } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { hmacSha256Hex } from "./lib/billing";
 import { createAccount } from "./lib/engine";
 import { istDay } from "./lib/ids";
 import { ALICE, BOB, asAdmin, claim, expectCode, key, pinMarketOpen, seedBoard, stubAdminEnv, symbolSettings, type T } from "../test/admin";
@@ -11,7 +10,6 @@ import { setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
 const DAY = 86_400_000;
-const WEBHOOK_SECRET = "whsec_test";
 
 const ledgerSum = async (t: T, accountId: Id<"accounts">) =>
   (await t.run(async (ctx) => ctx.db.query("ledger").withIndex("by_account", (q) => q.eq("accountId", accountId)).collect()))
@@ -77,15 +75,13 @@ describe("admin actions", () => {
 
   it("stops a blocked account from trading and from buying Pro", async () => {
     const t = setupTest(modules);
-    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
-    vi.stubEnv("RAZORPAY_KEY_SECRET", "secret");
     await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
     const acc = await claim(t);
     const { as } = await asAdmin(t, "admin");
     await as.mutation(api.admin.users.block, { accountId: acc, reason: "Fraud review" });
     const alice = t.withIdentity(ALICE);
     expect(await alice.mutation(api.trading.placeOrder, { accountId: acc, symbol: "EURUSD", type: "buy", lots: "0.1", idempotencyKey: key() })).toMatchObject({ ok: false, code: "ACCOUNT_BLOCKED" });
-    expect(await alice.action(api.billing.createOrder, { accountId: acc, plan: "month" })).toMatchObject({ ok: false, message: expect.stringMatching(/blocked/) });
+    expect(await alice.action(api.billing.createUpiOrder, { accountId: acc, plan: "month" })).toMatchObject({ ok: false, message: expect.stringMatching(/blocked/) });
     expect((await alice.query(api.accounts.get, { accountId: acc }))?.status).toBe("BLOCKED");
   });
 
@@ -298,50 +294,33 @@ describe("outage: close all at the last valid price", () => {
   });
 });
 
-describe("refunds (mocked Razorpay)", () => {
-  let calls: Array<{ path: string; body: Record<string, unknown>; headers: Record<string, string> }>;
-  let fail = false;
+describe("refunds (manual UPI)", () => {
+  beforeEach(() => stubAdminEnv());
+  afterEach(() => vi.unstubAllEnvs());
 
-  beforeEach(() => {
-    stubAdminEnv();
-    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
-    vi.stubEnv("RAZORPAY_KEY_SECRET", "secret");
-    calls = [];
-    fail = false;
-    let n = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        const path = new URL(url).pathname.replace("/v1", "");
-        const body = init?.body ? JSON.parse(String(init.body)) : {};
-        calls.push({ path, body, headers: (init?.headers ?? {}) as Record<string, string> });
-        if (fail) return new Response(JSON.stringify({ error: { description: "The amount is invalid" } }), { status: 400 });
-        const m = path.match(/^\/payments\/([^/]+)\/refund$/);
-        if (m) return new Response(JSON.stringify({ id: `rfnd_${++n}`, payment_id: m[1], amount: body.amount, currency: "INR", status: "processed" }));
-        return new Response(JSON.stringify({ error: { description: "unexpected" } }), { status: 500 });
-      }),
-    );
-  });
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    vi.unstubAllGlobals();
-  });
-
-  it("full refund with revoke: Razorpay, payment, Pro expiry and audit all update", async () => {
+  it("full refund with revoke: payment, Pro expiry, notification and audit all update", async () => {
     const t = setupTest(modules);
     const acc = await claim(t);
     const payment = await paidPayment(t, acc, { days: 30 });
     await paidPayment(t, acc, { days: 30, paymentId: "pay_2" }); // 60 days of Pro in total
     const before = (await account(t, acc)).proUntil!;
     const { as } = await asAdmin(t, "finance");
-    const res = await as.action(api.admin.payments.refund, { paymentId: payment, amount: 19_900, reason: "Bought twice", proAction: "revoke", idempotencyKey: "refund-key-1" });
+    const res = await as.mutation(api.admin.payments.refund, {
+      paymentId: payment,
+      amount: 19_900,
+      reason: "Bought twice",
+      proAction: "revoke",
+      idempotencyKey: "refund-key-1",
+      reference: "612345678901",
+    });
     expect(res.status).toBe("processed");
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.path).toBe("/payments/pay_1/refund");
-    expect(calls[0]!.headers["X-Refund-Idempotency"]).toBe("refund-key-1");
     const p = await t.run(async (ctx) => (await ctx.db.get(payment))!);
     expect(p).toMatchObject({ status: "refunded", amountRefunded: 19_900, daysRevoked: 30 });
     expect((await account(t, acc)).proUntil).toBe(before - 30 * DAY);
+    const refund = await t.run(async (ctx) => (await ctx.db.query("refunds").first())!);
+    expect(refund).toMatchObject({ reference: "612345678901", status: "processed", razorpayRefundId: null });
+    const note = await t.run(async (ctx) => ctx.db.query("notifications").filter((q) => q.eq(q.field("title"), "Refund sent")).first());
+    expect(note?.body).toContain("612345678901");
     const audit = await t.run(async (ctx) => ctx.db.query("adminAudit").collect());
     expect(audit[0]).toMatchObject({ action: "payment.refund", targetId: payment, reason: "Bought twice", after: { proAction: "revoke", daysRevoked: 30 } });
   });
@@ -352,94 +331,24 @@ describe("refunds (mocked Razorpay)", () => {
     const payment = await paidPayment(t, acc);
     const before = (await account(t, acc)).proUntil!;
     const { as } = await asAdmin(t, "admin");
-    await as.action(api.admin.payments.refund, { paymentId: payment, amount: 10_000, reason: "Goodwill", proAction: "keep", idempotencyKey: "refund-key-a" });
+    await as.mutation(api.admin.payments.refund, { paymentId: payment, amount: 10_000, reason: "Goodwill", proAction: "keep", idempotencyKey: "refund-key-a" });
     expect(await t.run(async (ctx) => (await ctx.db.get(payment))!)).toMatchObject({ status: "partially_refunded", amountRefunded: 10_000 });
     expect((await account(t, acc)).proUntil).toBe(before);
-    await expectCode(as.action(api.admin.payments.refund, { paymentId: payment, amount: 10_000, reason: "Again", proAction: "keep", idempotencyKey: "refund-key-b" }), "INVALID");
-    await as.action(api.admin.payments.refund, { paymentId: payment, amount: 9_900, reason: "Rest", proAction: "keep", idempotencyKey: "refund-key-c" });
+    await expectCode(as.mutation(api.admin.payments.refund, { paymentId: payment, amount: 10_000, reason: "Again", proAction: "keep", idempotencyKey: "refund-key-b" }), "INVALID");
+    await as.mutation(api.admin.payments.refund, { paymentId: payment, amount: 9_900, reason: "Rest", proAction: "keep", idempotencyKey: "refund-key-c" });
     expect(await t.run(async (ctx) => (await ctx.db.get(payment))!)).toMatchObject({ status: "refunded", amountRefunded: 19_900 });
   });
 
-  it("a double click with the same key refunds once", async () => {
+  it("a double click with the same key records once", async () => {
     const t = setupTest(modules);
     const acc = await claim(t);
     const payment = await paidPayment(t, acc);
     const { as } = await asAdmin(t, "owner");
     const args = { paymentId: payment, amount: 19_900, reason: "Duplicate", proAction: "keep" as const, idempotencyKey: "same-key-123" };
-    const r1 = await as.action(api.admin.payments.refund, args);
-    const r2 = await as.action(api.admin.payments.refund, args);
+    const r1 = await as.mutation(api.admin.payments.refund, args);
+    const r2 = await as.mutation(api.admin.payments.refund, args);
     expect(r1.refundId).toBe(r2.refundId);
-    expect(calls).toHaveLength(1);
     expect(await t.run(async (ctx) => ctx.db.query("refunds").collect())).toHaveLength(1);
-  });
-
-  it("a Razorpay failure marks the refund failed, raises an alert and leaves the payment alone", async () => {
-    const t = setupTest(modules);
-    const acc = await claim(t);
-    const payment = await paidPayment(t, acc);
-    fail = true;
-    const { as } = await asAdmin(t, "finance");
-    const res = await as.action(api.admin.payments.refund, { paymentId: payment, amount: 19_900, reason: "Test", proAction: "revoke", idempotencyKey: "fail-key-1" });
-    expect(res.status).toBe("failed");
-    expect(await t.run(async (ctx) => (await ctx.db.get(payment))!)).toMatchObject({ status: "paid" });
-    expect((await t.run(async (ctx) => ctx.db.query("alerts").collect())).map((a) => a.kind)).toEqual(["refund_failed"]);
-  });
-});
-
-describe("webhook log", () => {
-  beforeEach(() => {
-    stubAdminEnv();
-    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
-    vi.stubEnv("RAZORPAY_KEY_SECRET", "secret");
-    vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET);
-  });
-  afterEach(() => vi.unstubAllEnvs());
-
-  const post = async (t: T, payload: object, valid = true) => {
-    const body = JSON.stringify(payload);
-    return await t.fetch("/razorpay/webhook", {
-      method: "POST",
-      body,
-      headers: { "x-razorpay-signature": valid ? await hmacSha256Hex(WEBHOOK_SECRET, body) : "bad" },
-    });
-  };
-
-  it("logs every event (card data stripped), processes valid ones, alerts on bad signatures, and replays", async () => {
-    const t = setupTest(modules);
-    const acc = await claim(t);
-    await t.run(async (ctx) =>
-      ctx.db.insert("payments", { accountId: acc, plan: "month", amount: 19_900, currency: "INR", orderId: "order_w", status: "created", paymentId: null, method: null, paidAt: null, days: 30 }),
-    );
-    const event = {
-      event: "payment.captured",
-      payload: { payment: { entity: { id: "pay_w", order_id: "order_w", amount: 19_900, currency: "INR", status: "captured", method: "card", card: { last4: "1111", network: "Visa" }, email: "a@b.c" } } },
-    };
-    expect((await post(t, event, false)).status).toBe(400);
-    expect((await post(t, event)).status).toBe(200);
-    const rows = await t.run(async (ctx) => ctx.db.query("webhookEvents").collect());
-    expect(rows.map((r) => [r.signatureValid, r.result])).toEqual([
-      [false, "rejected: invalid signature"],
-      [true, "activated Pro"],
-    ]);
-    expect(rows[1]!.payload).not.toContain("1111");
-    expect(rows[1]!.payload).not.toContain("a@b.c");
-    expect((await t.run(async (ctx) => ctx.db.query("alerts").collect())).map((a) => a.kind)).toEqual(["webhook_invalid_signature"]);
-    const { as } = await asAdmin(t, "finance");
-    const replay = await as.action(api.admin.payments.replayWebhook, { id: rows[1]!._id });
-    expect(replay.result).toBe("already active");
-    await expectCode(as.action(api.admin.payments.replayWebhook, { id: rows[0]!._id }), "FORBIDDEN");
-    expect((await account(t, acc)).proUntil!).toBeLessThan(Date.now() + 31 * DAY);
-  });
-
-  it("refund.processed for a refund made in the Razorpay dashboard is recorded", async () => {
-    const t = setupTest(modules);
-    const acc = await claim(t);
-    const payment = await paidPayment(t, acc, { paymentId: "pay_dash" });
-    await post(t, { event: "refund.processed", payload: { refund: { entity: { id: "rfnd_dash", payment_id: "pay_dash", amount: 5_000, currency: "INR", status: "processed" } } } });
-    const refunds = await t.run(async (ctx) => ctx.db.query("refunds").collect());
-    expect(refunds).toHaveLength(1);
-    expect(refunds[0]).toMatchObject({ razorpayRefundId: "rfnd_dash", amount: 5_000, status: "processed", proAction: "keep" });
-    expect(await t.run(async (ctx) => (await ctx.db.get(payment))!)).toMatchObject({ status: "partially_refunded", amountRefunded: 5_000 });
   });
 });
 

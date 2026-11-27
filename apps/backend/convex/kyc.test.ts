@@ -61,9 +61,7 @@ describe("KYC gate", () => {
       ok: false,
       code: "KYC_REQUIRED",
     });
-    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
-    vi.stubEnv("RAZORPAY_KEY_SECRET", "secret");
-    expect(await alice.action(api.billing.createDepositOrder, { accountId: acc, amount: "1000" })).toEqual({
+    expect(await alice.action(api.billing.createUpiDepositOrder, { accountId: acc, amount: "1000" })).toEqual({
       ok: false,
       message: "Verify your identity (KYC) before you deposit.",
     });
@@ -211,7 +209,7 @@ describe("KYC submission and review", () => {
     await t.run(async (ctx) => await ctx.db.patch(hub._id, { kycStatus: undefined }));
     expect(await t.withIdentity(ALICE).query(api.kyc.status, { accountId: hub._id }))
       .toMatchObject({ status: "approved" });
-    const order = await t.withIdentity(ALICE).action(api.billing.createDepositOrder, { accountId: hub._id, amount: "5000" });
+    const order = await t.withIdentity(ALICE).action(api.billing.createUpiDepositOrder, { accountId: hub._id, amount: "5000" });
     expect(order).not.toMatchObject({ message: "Verify your identity (KYC) before you deposit." });
   });
 });

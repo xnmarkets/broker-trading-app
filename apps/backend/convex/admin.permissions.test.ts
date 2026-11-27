@@ -67,9 +67,9 @@ const CASES: Array<[string, Permission, (as: As, f: Fixture) => Promise<unknown>
   ["users.erase", "users.erase", (as, f) => as.mutation(api.admin.users.erase, { accountId: f.account, confirmNumber: "0", reason: "testing" })],
   ["payments.list", "payments.view", (as) => as.query(api.admin.payments.list, page)],
   ["payments.get", "payments.view", (as, f) => as.query(api.admin.payments.get, { paymentId: f.payment })],
-  ["payments.webhooks", "payments.view", (as) => as.query(api.admin.payments.webhooks, page)],
+  ["payments.upiQueue", "payments.view", (as) => as.query(api.admin.payments.upiQueue, { view: "review" })],
   ["payments.resolveAlert", "payments.refund", (as, f) => as.mutation(api.admin.payments.resolveAlert, { alertId: f.alert })],
-  ["payments.refund", "payments.refund", (as, f) => as.action(api.admin.payments.refund, { paymentId: f.payment, amount: 100, reason: "testing", proAction: "keep", idempotencyKey: "perm-test-key" })],
+  ["payments.refund", "payments.refund", (as, f) => as.mutation(api.admin.payments.refund, { paymentId: f.payment, amount: 100, reason: "testing", proAction: "keep", idempotencyKey: "perm-test-key" })],
   ["plans.list", "payments.view", (as) => as.query(api.admin.plans.list, {})],
   ["plans.savePlan", "plans.edit", (as) => as.mutation(api.admin.plans.savePlan, { plan: { code: "month", name: "Pro · 1 month", durationDays: 30, priceInr: 19_900, active: true, sortOrder: 1, badge: null, featureBullets: [] } })],
   ["markets.symbols", "dashboard.view", (as) => as.query(api.admin.markets.symbols, {})],
@@ -94,8 +94,6 @@ const CASES: Array<[string, Permission, (as: As, f: Fixture) => Promise<unknown>
 describe("admin permissions", () => {
   beforeEach(() => {
     stubAdminEnv();
-    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
-    vi.stubEnv("RAZORPAY_KEY_SECRET", "secret");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: "rfnd_1", payment_id: "pay_fixture", amount: 100, currency: "INR", status: "processed" }))));
   });
   afterEach(() => {

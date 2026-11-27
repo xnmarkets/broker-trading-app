@@ -3,7 +3,7 @@ import { SYMBOLS, feedAlive, feedStateOf } from "@protrade/shared";
 import { env, query } from "../_generated/server";
 import { paidPayments, processedRefunds, usersByCreated, usersByFirstPaid, usersByProUntil, usersByStatus } from "../lib/aggregates";
 import { getAppConfig } from "../lib/appConfig";
-import { billingConfig } from "../lib/billing";
+import { upiConfig } from "../lib/upi";
 import { deploymentName, marketConfig } from "../lib/config";
 import { DAY_MS, istDay, istDayStart } from "../lib/ids";
 import { activeClients, readBoard } from "../lib/market";
@@ -190,7 +190,7 @@ export const alerts = query({
       for (const a of stored) {
         const href = a.refType === "payment" ? `/payments/${a.refId}` : a.refType === "webhook" ? `/payments/webhooks?event=${a.refId}` : a.refType === "refund" ? `/payments?search=${a.refId}` : "/payments";
         const titles: Record<string, string> = {
-          payment_not_activated: "Paid at Razorpay, Pro not activated",
+          payment_not_activated: "Paid, but Pro not activated",
           webhook_invalid_signature: "Webhook with an invalid signature",
           feed_simulated_on_prod: "Price feed not configured — trading is halted",
           refund_failed: "Refund failed",
@@ -244,7 +244,8 @@ export const system = query({
     lastTickAt: v.union(v.number(), v.null()),
     restCallsToday: v.union(v.number(), v.null()),
     restDailyLimit: v.union(v.number(), v.null()),
-    razorpayMode: v.union(v.literal("test"), v.literal("live"), v.literal("off")),
+    /** Merchant UPI ID payments go to; null = payments off. */
+    upiVpa: v.union(v.string(), v.null()),
     deployment: v.string(),
     minAppVersion: v.string(),
     clientsOnline: v.number(),
@@ -259,7 +260,6 @@ export const system = query({
     const day = new Date(now + 8 * 3600_000).toISOString().slice(0, 10);
     const live = Object.keys(board.live);
     const ticks = live.map((s) => board.quotes[s]?.at ?? 0).filter((x) => x > 0);
-    const rzp = billingConfig();
     const app = await getAppConfig(ctx);
     return {
       provider: cfg.provider,
@@ -271,7 +271,7 @@ export const system = query({
       lastTickAt: ticks.length ? Math.max(...ticks) : null,
       restCallsToday: cfg.provider === "alltick" ? (gate?.day === day ? gate.count : 0) : null,
       restDailyLimit: cfg.provider === "alltick" ? cfg.restDailyLimit : null,
-      razorpayMode: !rzp.enabled ? ("off" as const) : rzp.testMode ? ("test" as const) : ("live" as const),
+      upiVpa: upiConfig()?.vpa ?? null,
       deployment: deploymentName(),
       minAppVersion: app.minAppVersion,
       clientsOnline: (await activeClients(ctx, now)).length,

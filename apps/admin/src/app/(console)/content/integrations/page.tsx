@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "convex/react";
 import { CandlestickChart, CheckCircle2, CircleAlert, CreditCard, KeyRound, Server } from "lucide-react";
 import type { ReactNode } from "react";
@@ -27,20 +28,19 @@ export default function IntegrationsPage() {
         <div className="grid gap-4 lg:grid-cols-2">
           <Service
             icon={CreditCard}
-            title="Razorpay"
-            description="Takes payments for XN Markets Pro."
-            badge={<Badge variant={i.razorpay.mode === "live" ? "success" : i.razorpay.mode === "test" ? "warning" : "muted"}>{i.razorpay.mode === "off" ? "Not configured" : `${i.razorpay.mode.toUpperCase()} mode`}</Badge>}
+            title="Direct UPI"
+            description="Takes payments for XN Markets Pro and deposits. Users pay this UPI ID from any UPI app; an admin confirms each payment."
+            badge={<Badge variant={i.upi.vpa ? "success" : "muted"}>{i.upi.vpa ? "On" : "Off"}</Badge>}
           >
-            <Row label="Key id">{i.razorpay.keyId ? <span className="font-mono text-xs">{i.razorpay.keyId}</span> : <Missing>RAZORPAY_KEY_ID</Missing>}</Row>
-            <Row label="Webhook URL">
-              <CopyId value={i.razorpay.webhookUrl} short={false} />
+            <Row label="UPI ID">{i.upi.vpa ? <CopyId value={i.upi.vpa} short={false} /> : <Missing>UPI_VPA</Missing>}</Row>
+            <Row label="Payee name">{i.upi.payee ? <span className="text-xs">{i.upi.payee}</span> : <span className="text-xs text-muted-foreground">—</span>}</Row>
+            <Row label="Waiting for review">
+              <Link href="/payments/upi" className="text-xs underline-offset-4 hover:underline">
+                {i.upi.awaitingReview} payment{i.upi.awaitingReview === 1 ? "" : "s"}
+              </Link>
             </Row>
-            <Row label="Webhook secret">
-              <Set ok={i.razorpay.webhookSecretSet} name="RAZORPAY_WEBHOOK_SECRET" />
-            </Row>
-            <Row label="Last webhook">{i.razorpay.lastWebhookAt ? <span className="text-xs"><span className="font-mono">{i.razorpay.lastWebhookEvent}</span> · <RelativeTime ms={i.razorpay.lastWebhookAt} /></span> : <span className="text-xs text-muted-foreground">None received yet</span>}</Row>
             <p className="pt-1 text-xs text-muted-foreground">
-              In the Razorpay dashboard, subscribe the webhook to payment.captured, order.paid, payment.failed, refund.processed and refund.failed. <ExternalLink href="https://dashboard.razorpay.com/app/webhooks">Open webhooks</ExternalLink>
+              Change the UPI ID with the UPI_VPA environment variable on Convex (set it to “off” to stop taking payments), and the shown name with UPI_PAYEE_NAME.
             </p>
           </Service>
 

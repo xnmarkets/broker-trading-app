@@ -85,14 +85,11 @@ export default function PaymentsPage() {
     <>
       <PageHeader
         title="Payments"
-        description="XN Markets Pro orders and payments from Razorpay. This is the only real money in XN Markets."
+        description="Pro and deposit payments, all paid by direct UPI and confirmed under UPI review. Older rows came through Razorpay."
         actions={
           <>
             <Button variant="outline" asChild>
-              <Link href="/payments/reconciliation">Reconcile</Link>
-            </Button>
-            <Button variant="outline" asChild>
-              <Link href="/payments/webhooks">Webhook log</Link>
+              <Link href="/payments/upi">UPI review</Link>
             </Button>
           </>
         }
@@ -104,12 +101,12 @@ export default function PaymentsPage() {
         paging={{ status, loadMore }}
         getRowId={(r) => r.id}
         rowHref={(r) => `/payments/${r.id}`}
-        search={{ value: f.search, onChange: (v) => void setF({ search: v || null }), placeholder: "order_…, pay_…, rfnd_…, account # or phone" }}
+        search={{ value: f.search, onChange: (v) => void setF({ search: v || null }), placeholder: "XN… reference, 12-digit UTR, account # or phone" }}
         filtered={filtered}
         onClearFilters={() => void setF({ search: null, status: null, plan: null, method: null, from: null, to: null, min: null, max: null, refunded: null })}
         onExport={onExport}
         initialHidden={["phone", "order"]}
-        empty={{ icon: CreditCard, title: "No payments yet", body: "Every Pro checkout started in the app creates a row here, whether it's paid, failed or abandoned." }}
+        empty={{ icon: CreditCard, title: "No payments yet", body: "Every UPI payment started in the app creates a row here, whether it's paid, rejected or abandoned." }}
         filters={
           <>
             <FilterSelect label="Status" value={f.status} onChange={(v) => void setF({ status: v })} options={STATUSES.map((s) => ({ value: s, label: s.replace("_", " ") }))} />

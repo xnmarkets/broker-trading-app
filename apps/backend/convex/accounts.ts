@@ -310,7 +310,7 @@ export const setLeverage = mutation({
     (await ownedAccount(ctx, accountId)) ? await setLeverageTx(ctx, accountId, leverage) : notMine(),
 });
 
-/** Free top-up, for tests and tooling only: users deposit through Razorpay (billing.createDepositOrder). */
+/** Free top-up, for tests and tooling only: users deposit over UPI (billing.createUpiDepositOrder). */
 export const addFunds = internalMutation({
   args: { accountId: v.string(), amount: v.string() },
   returns: okV,

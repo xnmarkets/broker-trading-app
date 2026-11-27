@@ -15,8 +15,6 @@ import {
   Settings2,
   ShieldCheck,
   Users,
-  Webhook,
-  Scale,
   type LucideIcon,
   Smartphone,
 } from "lucide-react";
@@ -48,10 +46,8 @@ export const NAV: NavGroup[] = [
   {
     label: "Payments",
     items: [
-      { title: "Payments", href: "/payments", icon: CreditCard, permission: "payments.view", keywords: "razorpay orders refunds pro" },
+      { title: "Payments", href: "/payments", icon: CreditCard, permission: "payments.view", keywords: "upi orders refunds pro deposits" },
       { title: "UPI review", href: "/payments/upi", icon: Smartphone, permission: "payments.view", keywords: "utr upi paytm approve reject manual" },
-      { title: "Reconciliation", href: "/payments/reconciliation", icon: Scale, permission: "payments.view", keywords: "razorpay mismatch settlements" },
-      { title: "Webhook log", href: "/payments/webhooks", icon: Webhook, permission: "payments.view", keywords: "events signature replay" },
       { title: "Plans & coupons", href: "/plans", icon: BadgePercent, permission: "payments.view", keywords: "pricing discount" },
     ],
   },
@@ -70,7 +66,7 @@ export const NAV: NavGroup[] = [
     items: [
       { title: "Legal documents", href: "/content/legal", icon: FileText, permission: "settings.manage", keywords: "terms privacy refund notice" },
       { title: "App settings", href: "/content/settings", icon: Settings2, permission: "settings.manage", keywords: "maintenance version leverage support contacts" },
-      { title: "Integrations", href: "/content/integrations", icon: Plug, permission: "settings.manage", keywords: "razorpay clerk alltick" },
+      { title: "Integrations", href: "/content/integrations", icon: Plug, permission: "settings.manage", keywords: "upi clerk alltick" },
     ],
   },
   {

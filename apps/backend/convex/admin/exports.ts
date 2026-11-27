@@ -124,14 +124,14 @@ export const page = internalQuery({
           const coupon = p.couponId ? (await ctx.db.get(p.couponId))?.code ?? "" : "";
           rows.push([iso(p.createdAt ?? p._creationTime), (await account(p.accountId))?.number ?? "", p.plan, (p.amount / 100).toFixed(2), coupon, p.method ?? "", p.status, p.orderId, p.paymentId ?? "", iso(p.paidAt), ((p.amountRefunded ?? 0) / 100).toFixed(2), ((p.fee ?? 0) / 100).toFixed(2), ((p.tax ?? 0) / 100).toFixed(2)]);
         }
-        return out(["created_at", "account", "plan", "amount_inr", "coupon", "method", "status", "order_id", "payment_id", "paid_at", "refunded_inr", "razorpay_fee_inr", "gst_on_fee_inr"], rows, r);
+        return out(["created_at", "account", "plan", "amount_inr", "coupon", "method", "status", "order_id", "payment_id", "paid_at", "refunded_inr", "gateway_fee_inr", "gst_on_fee_inr"], rows, r);
       }
       case "refunds": {
         const r = await ctx.db.query("refunds").withIndex("by_creation_time", (q) => q.gte("_creationTime", from).lte("_creationTime", to)).paginate(opts);
         const rows = [];
         for (const f of r.page) {
           const p = await ctx.db.get(f.paymentId);
-          rows.push([iso(f.createdAt), (await account(f.accountId))?.number ?? "", p?.paymentId ?? "", f.razorpayRefundId ?? "", (f.amount / 100).toFixed(2), f.status, f.proAction, f.daysRevoked, f.reason]);
+          rows.push([iso(f.createdAt), (await account(f.accountId))?.number ?? "", p?.paymentId ?? "", f.razorpayRefundId ?? f.reference ?? "", (f.amount / 100).toFixed(2), f.status, f.proAction, f.daysRevoked, f.reason]);
         }
         return out(["created_at", "account", "payment_id", "refund_id", "amount_inr", "status", "pro_action", "days_revoked", "reason"], rows, r);
       }
@@ -140,7 +140,7 @@ export const page = internalQuery({
         const d = (ms: number) => new Date(ms + 5.5 * 3600_000).toISOString().slice(0, 10);
         const r = await ctx.db.query("dailyStats").withIndex("by_day", (q) => q.gte("day", d(from)).lte("day", d(to))).paginate(opts);
         const rows = r.page.map((s) => [s.day, s.proPurchases, (s.revenue / 100).toFixed(2), (s.refunds / 100).toFixed(2), ((s.revenue - s.refunds) / 100).toFixed(2), (s.fees / 100).toFixed(2), (s.tax / 100).toFixed(2), JSON.stringify(s.revenueByPlan), JSON.stringify(s.revenueByMethod), JSON.stringify(s.revenueByCoupon)]);
-        return out(["day", "purchases", "gross_inr", "refunds_inr", "net_inr", "razorpay_fees_inr", "gst_on_fees_inr", "by_plan_paise", "by_method_paise", "by_coupon_paise"], rows, r);
+        return out(["day", "purchases", "gross_inr", "refunds_inr", "net_inr", "gateway_fees_inr", "gst_on_fees_inr", "by_plan_paise", "by_method_paise", "by_coupon_paise"], rows, r);
       }
       case "audit": {
         const r = await ctx.db.query("adminAudit").withIndex("by_creation_time", (q) => q.gte("_creationTime", from).lte("_creationTime", to)).paginate(opts);
@@ -189,7 +189,7 @@ export const run = internalAction({
           for (let i = 0; i < 6; i++) acc[i]! += Number(cells[i + 1]) || 0;
           months.set(m, acc);
         }
-        header = ["month", "purchases", "gross_inr", "refunds_inr", "net_inr", "razorpay_fees_inr", "gst_on_fees_inr"];
+        header = ["month", "purchases", "gross_inr", "refunds_inr", "net_inr", "gateway_fees_inr", "gst_on_fees_inr"];
         lines.length = 0;
         for (const [m, a] of [...months.entries()].sort()) lines.push([m, a[0], ...a.slice(1).map((x) => x.toFixed(2))].join(","));
         rows = lines.length;

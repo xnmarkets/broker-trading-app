@@ -2,7 +2,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { env, mutation, query } from "../_generated/server";
 import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
-import { billingConfig } from "../lib/billing";
+import { upiConfig } from "../lib/upi";
 import { deploymentName, marketConfig } from "../lib/config";
 import { maskPhone } from "../lib/ids";
 import { LEGAL_TYPES, latestDoc } from "../lib/legal";
@@ -178,14 +178,8 @@ export const saveConfig = mutation({
 export const integrations = query({
   args: {},
   returns: v.object({
-    razorpay: v.object({
-      mode: v.union(v.literal("test"), v.literal("live"), v.literal("off")),
-      keyId: v.union(v.string(), v.null()),
-      webhookUrl: v.string(),
-      webhookSecretSet: v.boolean(),
-      lastWebhookAt: v.union(v.number(), v.null()),
-      lastWebhookEvent: v.union(v.string(), v.null()),
-    }),
+    /** Direct UPI: where payments go. vpa null = payments off (UPI_VPA=off). */
+    upi: v.object({ vpa: v.union(v.string(), v.null()), payee: v.union(v.string(), v.null()), awaitingReview: v.number() }),
     clerk: v.object({ appIssuerSet: v.boolean(), adminIssuerSet: v.boolean(), appSecretSet: v.boolean(), adminSecretSet: v.boolean(), dashboardUrlSet: v.boolean() }),
     alltick: v.object({ provider: v.string(), plan: v.string(), licensedSymbols: v.array(v.string()), tokenSet: v.boolean() }),
     deployment: v.string(),
@@ -193,18 +187,15 @@ export const integrations = query({
   }),
   handler: async (ctx) => {
     await requireAdmin(ctx, "dashboard.view");
-    const rzp = billingConfig();
-    const last = await ctx.db.query("webhookEvents").order("desc").first();
+    const upi = upiConfig();
+    const open = await ctx.db.query("payments").withIndex("by_status", (q) => q.eq("status", "created")).take(500);
     const m = marketConfig();
     const set = (x: string | undefined) => !!x && x.trim() !== "";
     return {
-      razorpay: {
-        mode: !rzp.enabled ? ("off" as const) : rzp.testMode ? ("test" as const) : ("live" as const),
-        keyId: rzp.keyId ? `${rzp.keyId.slice(0, 9)}••••${rzp.keyId.slice(-4)}` : null,
-        webhookUrl: `${env.CONVEX_SITE_URL}/razorpay/webhook`,
-        webhookSecretSet: rzp.webhookSecret !== "",
-        lastWebhookAt: last ? Math.floor(last._creationTime) : null,
-        lastWebhookEvent: last?.event ?? null,
+      upi: {
+        vpa: upi?.vpa ?? null,
+        payee: upi?.payee ?? null,
+        awaitingReview: open.filter((p) => p.provider === "upi" && p.utr).length,
       },
       clerk: {
         appIssuerSet: set(env.CLERK_JWT_ISSUER_DOMAIN),

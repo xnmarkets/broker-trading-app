@@ -38,12 +38,12 @@ Don't misuse the app, try to break it, or use it for anything unlawful. We may b
 We may update these terms. When we do, the app will ask you to accept the new version.`,
   privacy: `# Privacy policy
 
-We collect your phone number (to sign you in), your trading activity, support messages and, if you buy Pro, payment status from Razorpay. We never see or store your card, UPI or bank details.
+We collect your phone number (to sign you in), your trading activity, support messages and, if you pay, the UPI transaction reference (UTR) you give us. Payments go directly to our UPI ID; we never see or store your UPI PIN or bank details.
 
 We use this data to run the app, keep it secure and answer support requests. You can ask for a copy of your data or for it to be erased through Help & feedback.`,
   refund: `# Refund policy
 
-XN Markets Pro is a digital pass. If something went wrong with your purchase, contact us through Help & feedback within 7 days and we'll review it. Approved refunds go back to the original payment method through Razorpay, usually within 5–7 working days. A refund may end or shorten your Pro access.`,
+XN Markets Pro is a digital pass. If something went wrong with your purchase, contact us through Help & feedback within 7 days and we'll review it. Approved refunds are sent back over UPI to the account you paid from, usually within 5–7 working days. A refund may end or shorten your Pro access.`,
 };
 
 export type LegalDocView = { type: LegalType; version: number; title: string; bodyMarkdown: string; publishedAt: number | null };

@@ -58,7 +58,7 @@ export const notificationKind = v.union(
   v.literal("kyc_approved"),
   v.literal("kyc_rejected"),
 );
-/** XN Markets Pro passes sold through Razorpay. They unlock app features only, never virtual funds. */
+/** XN Markets Pro passes and funds deposits, paid by direct UPI. Pro unlocks app features only. */
 export const paymentStatus = v.union(
   v.literal("created"),
   v.literal("paid"),
@@ -66,7 +66,7 @@ export const paymentStatus = v.union(
   v.literal("refunded"),
   v.literal("partially_refunded"),
 );
-/** One row per Razorpay order. Amounts are in paise. */
+/** One row per order (direct UPI; older rows are Razorpay orders). Amounts are in paise. */
 export const paymentFields = {
   accountId: v.id("accounts"),
   /** Plan code from the `plans` table ("month" and "year" are the original two), or "funds" for a demo-funds deposit. */
@@ -88,12 +88,12 @@ export const paymentFields = {
   amountRefunded: v.optional(v.number()),
   /** Pro days already taken back by refunds with "revoke", so a second refund can't take them again. */
   daysRevoked: v.optional(v.number()),
-  /** Razorpay fee and GST on the fee (paise), when Razorpay reports them. */
+  /** Gateway fee and GST on it (paise): only on older Razorpay payments. */
   fee: v.optional(v.number()),
   tax: v.optional(v.number()),
   /** Virtual USD a "funds" payment credits to the demo balance, fixed when the order is created. */
   credit: v.optional(v.string()),
-  /** How it's paid. Unset = Razorpay. "upi" = direct UPI intent to our merchant VPA, confirmed by an admin. */
+  /** How it was paid. "upi" = direct UPI to our merchant VPA, confirmed by an admin (every new order). Unset = an older Razorpay order. */
   provider: v.optional(v.union(v.literal("razorpay"), v.literal("upi"))),
   /** UPI: the 12-digit UTR the user entered after paying. Unique across payments. */
   utr: v.optional(v.string()),
@@ -548,7 +548,10 @@ export default defineSchema({
   refunds: defineTable({
     paymentId: v.id("payments"),
     accountId: v.id("accounts"),
+    /** Set on older refunds made through Razorpay. */
     razorpayRefundId: v.union(v.string(), v.null()),
+    /** UTR of a manual UPI refund, when the admin entered it. */
+    reference: v.optional(v.string()),
     /** Paise. */
     amount: v.number(),
     status: refundStatus,
@@ -559,7 +562,7 @@ export default defineSchema({
     adminId: v.union(v.id("admins"), v.null()),
     createdAt: v.number(),
     processedAt: v.union(v.number(), v.null()),
-    /** Sent to Razorpay so a retried request can't refund twice. */
+    /** So a double-submitted refund is recorded once. */
     idempotencyKey: v.string(),
     error: v.union(v.string(), v.null()),
   })
@@ -569,7 +572,7 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_account", ["accountId"]),
 
-  /** Every Razorpay webhook, valid or not, written before it is processed. Card details are stripped. */
+  /** History: Razorpay webhooks received before payments moved to direct UPI. Nothing writes here now. */
   webhookEvents: defineTable({
     event: v.string(),
     signatureValid: v.boolean(),

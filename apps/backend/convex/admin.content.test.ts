@@ -9,8 +9,6 @@ const modules = import.meta.glob("./**/*.*s");
 describe("plans and coupons", () => {
   beforeEach(() => {
     stubAdminEnv();
-    vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_abc");
-    vi.stubEnv("RAZORPAY_KEY_SECRET", "secret");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init?: RequestInit) => {
@@ -42,7 +40,7 @@ describe("plans and coupons", () => {
     await owner.mutation(api.admin.content.saveConfig, { config: { ...cfg, couponsEnabled: true } });
     expect(await alice.query(api.billing.previewCoupon, { accountId: acc, plan: "month", code: "FEST20" })).toMatchObject({ ok: false });
     expect(await alice.query(api.billing.previewCoupon, { accountId: acc, plan: "year", code: "fest20" })).toMatchObject({ ok: true, amount: 103_920, discount: 25_980 });
-    const order = await alice.action(api.billing.createOrder, { accountId: acc, plan: "year", couponCode: "FEST20" });
+    const order = await alice.action(api.billing.createUpiOrder, { accountId: acc, plan: "year", couponCode: "FEST20" });
     expect(order).toMatchObject({ ok: true, amount: 103_920 });
     const row = await t.run(async (ctx) => ctx.db.query("payments").first());
     expect(row).toMatchObject({ plan: "year", amount: 103_920, listAmount: 129_900, days: 365 });
@@ -57,7 +55,7 @@ describe("plans and coupons", () => {
     await as.mutation(api.admin.content.saveConfig, { config: { ...cfg, proEnabled: false } });
     const alice = t.withIdentity(ALICE);
     expect((await alice.query(api.billing.plans, {})).enabled).toBe(false);
-    expect(await alice.action(api.billing.createOrder, { accountId: acc, plan: "month" })).toMatchObject({ ok: false });
+    expect(await alice.action(api.billing.createUpiOrder, { accountId: acc, plan: "month" })).toMatchObject({ ok: false });
   });
 });
 

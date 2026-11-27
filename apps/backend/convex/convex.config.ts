@@ -18,11 +18,6 @@ const app = defineApp({
     DEMO_STARTING_BALANCE: v.optional(v.string()),
     /** Clerk Frontend API URL (e.g. https://verb-noun-00.clerk.accounts.dev); read by auth.config.ts. */
     CLERK_JWT_ISSUER_DOMAIN: v.optional(v.string()),
-    /** Razorpay API keys (Dashboard → Account & Settings → API keys). rzp_test_… keys = test mode. */
-    RAZORPAY_KEY_ID: v.optional(v.string()),
-    RAZORPAY_KEY_SECRET: v.optional(v.string()),
-    /** Secret set on the Razorpay webhook pointing at <site URL>/razorpay/webhook. Unset = webhook off. */
-    RAZORPAY_WEBHOOK_SECRET: v.optional(v.string()),
     /** Merchant UPI ID for direct UPI payments. Unset = the built-in one; "off" = hide UPI. */
     UPI_VPA: v.optional(v.string()),
     /** Payee name shown in the UPI app. Unset = "XN Markets". */

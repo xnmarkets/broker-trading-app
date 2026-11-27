@@ -238,7 +238,7 @@ function SettingsForm({ cfg }: { cfg: Config }) {
           </div>
         </Section>
 
-        <Section icon={Crown} title="XN Markets Pro" description="The feature pass sold through Razorpay. The only real money in XN Markets.">
+        <Section icon={Crown} title="XN Markets Pro" description="The feature pass, paid by direct UPI and confirmed under Payments → UPI review.">
           <FormField
             control={form.control}
             name="proEnabled"

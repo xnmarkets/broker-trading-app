@@ -58,13 +58,13 @@ import type * as lib_market from "../lib/market.js";
 import type * as lib_mock from "../lib/mock.js";
 import type * as lib_owner from "../lib/owner.js";
 import type * as lib_plans from "../lib/plans.js";
+import type * as lib_refunds from "../lib/refunds.js";
 import type * as lib_shape from "../lib/shape.js";
 import type * as lib_upi from "../lib/upi.js";
 import type * as market from "../market.js";
 import type * as presence from "../presence.js";
 import type * as support from "../support.js";
 import type * as trading from "../trading.js";
-import type * as webhooks from "../webhooks.js";
 
 import type {
   ApiFromModules,
@@ -123,13 +123,13 @@ declare const fullApi: ApiFromModules<{
   "lib/mock": typeof lib_mock;
   "lib/owner": typeof lib_owner;
   "lib/plans": typeof lib_plans;
+  "lib/refunds": typeof lib_refunds;
   "lib/shape": typeof lib_shape;
   "lib/upi": typeof lib_upi;
   market: typeof market;
   presence: typeof presence;
   support: typeof support;
   trading: typeof trading;
-  webhooks: typeof webhooks;
 }>;
 
 /**

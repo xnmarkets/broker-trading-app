@@ -46,7 +46,7 @@ export type CouponCheck =
   | { ok: true; coupon: Doc<"coupons">; discount: number; amount: number }
   | { ok: false; message: string };
 
-/** Razorpay's minimum charge is ₹1. */
+/** UPI's minimum is ₹1. */
 const MIN_AMOUNT = 100;
 
 export function discountFor(coupon: Pick<Doc<"coupons">, "percentOff" | "amountOff">, price: number): number {

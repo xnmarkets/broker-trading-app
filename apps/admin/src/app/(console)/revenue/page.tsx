@@ -97,10 +97,10 @@ export default function RevenuePage() {
           <Tile icon={RotateCcw} label="Renewal rate" loading={loading} value={totals.purchases ? pct((totals.renewals / totals.purchases) * 100) : "—"} sub={`${num(totals.renewals)} purchases by returning buyers`} />
           <Tile
             icon={Wallet}
-            label="Razorpay fees & GST"
+            label="Gateway fees & GST"
             loading={loading}
             value={inr(totals.fees + totals.tax)}
-            sub={totals.fees || totals.tax ? `${inr(totals.fees)} fees + ${inr(totals.tax)} GST · settles ${inr(net - totals.fees - totals.tax)}` : "Razorpay reports fees once payments settle"}
+            sub={totals.fees || totals.tax ? `${inr(totals.fees)} fees + ${inr(totals.tax)} GST · settles ${inr(net - totals.fees - totals.tax)}` : "None: direct UPI has no gateway fees (older Razorpay payments only)"}
           />
         </div>
 
@@ -132,7 +132,7 @@ export default function RevenuePage() {
 
         <ChartCard
           title={grain === "day" ? "Daily revenue" : "Monthly revenue"}
-          description={`${range.label}. Fees and GST come from Razorpay settlements.`}
+          description={`${range.label}. Fees and GST apply only to older Razorpay payments; direct UPI has none.`}
           action={
             <ToggleGroup type="single" size="sm" variant="outline" value={grain} onValueChange={(v) => v && void setGrain(v as "day" | "month")}>
               <ToggleGroupItem value="day" className="px-3">Daily</ToggleGroupItem>

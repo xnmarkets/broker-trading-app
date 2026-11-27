@@ -12,7 +12,7 @@ import { useNow } from "@/hooks/use-now";
 import { api } from "@/lib/convex";
 import { cn } from "@/lib/utils";
 
-/** Feed, AllTick usage, Razorpay mode and the deployment, at a glance. */
+/** Feed, AllTick usage, UPI payments and the deployment, at a glance. */
 export function SystemStrip() {
   const s = useQuery(api.admin.dashboard.system, {});
   const now = useNow(1000);
@@ -42,8 +42,8 @@ export function SystemStrip() {
           </span>
         )}
       </Cell>
-      <Cell icon={CreditCard} label="Razorpay">
-        <Badge variant={s.razorpayMode === "live" ? "success" : s.razorpayMode === "test" ? "warning" : "muted"}>{s.razorpayMode.toUpperCase()}</Badge>
+      <Cell icon={CreditCard} label="UPI payments">
+        <Badge variant={s.upiVpa ? "success" : "muted"}>{s.upiVpa ? "ON" : "OFF"}</Badge>
       </Cell>
       <Cell icon={Smartphone} label="Apps open / min version">
         <Link href="/live" className="num underline-offset-4 hover:text-primary hover:underline" title="See who's online">

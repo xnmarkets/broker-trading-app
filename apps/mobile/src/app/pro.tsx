@@ -3,10 +3,9 @@ import { useQuery } from 'convex/react';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { RazorpayCheckout, type CheckoutOrder, type CheckoutResult } from '@/components/RazorpayCheckout';
 import { openUpi, UpiOrders } from '@/components/UpiOrders';
 import { Button, IconButton, Tag, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
@@ -15,7 +14,6 @@ import { goBack } from '@/lib/nav';
 import { inr, usePro } from '@/lib/pro';
 import { useApp } from '@/lib/store';
 import { useDebounced } from '@/lib/useDebounced';
-import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
 
 type PlanId = string;
@@ -37,16 +35,8 @@ export default function Pro() {
   const [couponOpen, setCouponOpen] = useState(false);
   const [coupon, setCoupon] = useState('');
   const code = useDebounced(coupon.trim().toUpperCase(), 400);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [order, setOrder] = useState<CheckoutOrder | null>(null);
   const [upiBusy, setUpiBusy] = useState(false);
-
-  // Pick up payments that went through while the app was closed or the checkout was interrupted.
-  const sync = () => {
-    if (accountId) void convex.action(api.billing.sync, { accountId }).catch(() => {});
-  };
-  useEffect(sync, [accountId]);
 
   // Default to the yearly plan when it exists (best value), else the first one listed.
   const plan = picked ?? billing?.plans.find((p) => p.id === 'year')?.id ?? billing?.plans[0]?.id ?? null;
@@ -54,21 +44,6 @@ export default function Pro() {
   const preview = useQuery(api.billing.previewCoupon, accountId && plan && code.length >= 3 && billing?.couponsEnabled ? { accountId, plan, code } : 'skip');
   const applied = preview?.ok ? preview : null;
   const payAmount = applied?.amount ?? selected?.amount;
-
-  const pay = async () => {
-    if (!accountId || !selected || !plan) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await convex.action(api.billing.createOrder, { accountId, plan, ...(applied ? { couponCode: applied.code } : {}) });
-      if (!res.ok) throw new Error(res.message);
-      setOrder(res);
-    } catch (e) {
-      setError((e as Error).message || PAY_ERROR);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   // Direct UPI: create the order, then hand off to the phone's UPI app. The user comes back and
   // enters the UTR in the card that appears below (it's driven by billing.status).
@@ -84,21 +59,6 @@ export default function Pro() {
       setError((e as Error).message || PAY_ERROR);
     } finally {
       setUpiBusy(false);
-    }
-  };
-
-  const onResult = (r: CheckoutResult) => {
-    setOrder(null);
-    if (r.status === 'paid') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast({ tone: 'success', title: 'XN Markets Pro is active', body: 'Performance analytics are unlocked.' });
-    } else if (r.status === 'pending') {
-      toast({ tone: 'warn', title: 'Payment processing', body: r.message });
-      sync();
-    } else if (r.status === 'dismissed') {
-      sync();
-    } else {
-      setError(r.message);
     }
   };
 
@@ -231,17 +191,7 @@ export default function Pro() {
               )
             ) : null}
 
-            {accountId ? <UpiOrders accountId={accountId} orders={pro.upiOrders} vpa={billing.upi?.vpa ?? null} /> : null}
-
-            {billing.testMode && billing.razorpay ? (
-              <View style={[styles.note, { backgroundColor: colors.warnDim, marginTop: space.md }]}>
-                <Ionicons name="flask-outline" size={16} color={colors.warn} />
-                <Txt v="small" color={colors.text} style={{ flex: 1, lineHeight: 17, fontSize: 12 }}>
-                  Test mode: no real money moves. Pay with UPI ID <Txt style={styles.code}>success@razorpay</Txt> or card{' '}
-                  <Txt style={styles.code}>{'4111\u00A01111\u00A01111\u00A01111'}</Txt> (any future expiry, any CVV).
-                </Txt>
-              </View>
-            ) : null}
+            {accountId ? <UpiOrders accountId={accountId} orders={pro.upiOrders.filter((o) => o.plan !== 'funds')} vpa={billing.upi?.vpa ?? null} /> : null}
 
             {error ? (
               <Txt v="small" color={colors.down} style={{ marginTop: space.md, lineHeight: 17 }}>
@@ -255,21 +205,9 @@ export default function Pro() {
                 icon="phone-portrait"
                 size="lg"
                 loading={upiBusy}
-                disabled={!selected || !accountId || busy}
+                disabled={!selected || !accountId}
                 style={{ marginTop: space.lg }}
                 onPress={() => void payUpi()}
-              />
-            ) : null}
-            {billing.razorpay ? (
-              <Button
-                title={billing.upi ? 'Pay with card or other method' : selected && payAmount !== undefined ? `${pro.active ? 'Extend' : 'Pay'} ${inr(payAmount)} with Razorpay` : 'Pay with Razorpay'}
-                icon="lock-closed"
-                size="lg"
-                tone={billing.upi ? 'secondary' : 'primary'}
-                loading={busy}
-                disabled={!selected || !accountId || upiBusy}
-                style={{ marginTop: billing.upi ? space.sm : space.lg }}
-                onPress={() => void pay()}
               />
             ) : null}
             {billing.upi ? (
@@ -281,7 +219,7 @@ export default function Pro() {
         )}
 
         <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
-          Pro unlocks app features only and doesn’t add funds to your balance.{billing?.razorpay ? ' Card payments are processed by Razorpay.' : ''}
+          Pro unlocks app features only and doesn’t add funds to your balance.
         </Txt>
 
         {pro.receipts.length ? (
@@ -308,7 +246,6 @@ export default function Pro() {
         ) : null}
       </ScrollView>
 
-      <RazorpayCheckout order={order} onResult={onResult} />
     </View>
   );
 }

@@ -141,7 +141,7 @@ export const faqs = [
   },
   {
     q: "Can I get a refund on Pro?",
-    a: "If something went wrong with a purchase, contact us within 7 days and we'll review it. Approved refunds go back to the original payment method through Razorpay, usually within 5–7 working days.",
+    a: "If something went wrong with a purchase, contact us within 7 days and we'll review it. Approved refunds are sent back over UPI to the account you paid from, usually within 5–7 working days.",
   },
   {
     q: "How do I get help?",

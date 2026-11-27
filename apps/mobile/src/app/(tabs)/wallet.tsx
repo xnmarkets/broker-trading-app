@@ -18,8 +18,8 @@ import {
 import { ConnectionBanner } from '@/components/chrome';
 import { KycNotice } from '@/components/KycNotice';
 import { ManageOrderSheet, ManagePositionSheet, OrderCard, PositionCard } from '@/components/positions';
-import { RazorpayCheckout, type CheckoutOrder, type CheckoutResult } from '@/components/RazorpayCheckout';
 import { Sheet } from '@/components/Sheet';
+import { openUpi, UpiOrders } from '@/components/UpiOrders';
 import { AmountPicker, TransferSheet, WalletPickerSheet } from '@/components/wallet';
 import { Button, Chip, EmptyState, Segmented, Tag, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
@@ -82,7 +82,6 @@ export default function Wallet() {
   const [resetTo, setResetTo] = useState('10000');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [order, setOrder] = useState<CheckoutOrder | null>(null);
   const [managePos, setManagePos] = useState<string | null>(null);
   const [manageOrder, setManageOrder] = useState<string | null>(null);
   /** The type the next wallet opens as; the sheet resets it to Standard each time it opens. */
@@ -98,11 +97,9 @@ export default function Wallet() {
   // by transfer. Before the user's fiat wallet has loaded, fall back to the wallet in hand.
   const cashId = fiat?.id ?? accountId;
 
-  // Credit deposits that went through while the app was closed or the checkout was interrupted.
-  const sync = () => {
-    if (cashId) void convex.action(api.billing.sync, { accountId: cashId }).catch(() => {});
-  };
-  useEffect(sync, [cashId]);
+  // UPI deposits waiting for a UTR or for review (they're credited once an admin confirms them).
+  const cashStatus = useQuery(api.billing.status, cashId && !isDemo ? { accountId: cashId } : 'skip');
+  const depositOrders = useMemo(() => (cashStatus?.upiOrders ?? []).filter((o) => o.plan === 'funds'), [cashStatus]);
 
   const open = (s: Sheets) => {
     const names: Partial<Record<NonNullable<Sheets>, string>> = { deposit: 'Deposit', withdraw: 'Withdraw', transfer: 'Transfer', newWallet: 'Opening a wallet' };
@@ -158,30 +155,18 @@ export default function Wallet() {
     setBusy(true);
     setError(null);
     try {
-      const res = await convex.action(api.billing.createDepositOrder, { accountId: cashId, amount });
+      const res = await convex.action(api.billing.createUpiDepositOrder, { accountId: cashId, amount });
       if (!res.ok) throw new Error(res.message);
       setSheet(null);
-      setOrder(res);
+      if (await openUpi(res.link)) {
+        toast({ tone: 'success', title: 'Finish in your UPI app', body: 'Then come back and enter the 12-digit UTR to get your funds.' });
+      } else {
+        toast({ tone: 'warn', title: 'No UPI app found', body: 'Install PhonePe, Google Pay, Paytm or BHIM, then tap Open UPI app below.' });
+      }
     } catch (e) {
       setError((e as Error).message || 'Couldn’t start the payment');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const onCheckout = (r: CheckoutResult) => {
-    setOrder(null);
-    if (r.status === 'paid') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast({ tone: 'success', title: `${usd(amount)} deposited`, body: 'Payment received. Funds are in your Fiat Wallet.' });
-    } else if (r.status === 'pending') {
-      toast({ tone: 'warn', title: 'Payment processing', body: r.message });
-      sync();
-    } else if (r.status === 'dismissed') {
-      sync();
-    } else {
-      setError(r.message);
-      setSheet('deposit');
     }
   };
 
@@ -267,6 +252,10 @@ export default function Wallet() {
           <Action icon="time-outline" label="History" onPress={() => router.push('/history')} />
           <Action icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
         </View>
+
+        {cashId && depositOrders.length ? (
+          <UpiOrders accountId={cashId} orders={depositOrders} vpa={depositInfo?.vpa ?? null} />
+        ) : null}
 
         {fiat ? (
           <Pressable style={styles.fiatRow} onPress={() => open('transfer')}>
@@ -377,7 +366,7 @@ export default function Wallet() {
         visible={sheet === 'deposit'}
         onClose={() => setSheet(null)}
         title="Deposit"
-        subtitle="Pay with UPI, card or netbanking via Razorpay"
+        subtitle="Pay with PhonePe, Google Pay, Paytm or any UPI app"
         footer={
           kycBlocked ? (
             <Button
@@ -395,7 +384,7 @@ export default function Wallet() {
                 depositInfo && !depositInfo.enabled
                   ? 'Deposits unavailable'
                   : validAmount && depositPaise !== null
-                    ? `Pay ${inr(depositPaise)}`
+                    ? `Pay ${inr(depositPaise)} with UPI`
                     : 'Enter an amount'
               }
               size="lg"
@@ -412,7 +401,7 @@ export default function Wallet() {
             <AmountPicker presets={FUND_PRESETS} value={amount} onChange={(v) => setAmount(v.replace(/\..*/, ''))} />
             {depositInfo && !depositInfo.enabled ? (
               <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
-                Payments aren’t set up on this server yet.
+                Deposits aren’t available right now. Please try again later.
               </Txt>
             ) : depositError ? (
               <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
@@ -421,8 +410,7 @@ export default function Wallet() {
             ) : validAmount && depositPaise !== null ? (
               <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
                 <Txt v="small">
-                  You get {usd(amount)}
-                  {depositInfo?.testMode ? ' · test mode' : ''}
+                  You get {usd(amount)} once we confirm your payment
                 </Txt>
                 <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(depositPaise)}</Txt>
               </View>
@@ -559,7 +547,6 @@ export default function Wallet() {
 
       <ManagePositionSheet positionId={managePos} onClose={() => setManagePos(null)} />
       <ManageOrderSheet orderId={manageOrder} onClose={() => setManageOrder(null)} />
-      <RazorpayCheckout order={order} onResult={onCheckout} />
     </View>
   );
 }

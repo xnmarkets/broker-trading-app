@@ -78,6 +78,24 @@ describe("direct UPI", () => {
     expect((await as.query(api.admin.payments.upiQueue, { view: "review" }))[0]!.utr).toBe("512345678901");
   });
 
+  it("deposit over UPI: credited only after admin approval", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const before = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
+    const order = await alice.action(api.billing.createUpiDepositOrder, { accountId, amount: "5000" });
+    if (!order.ok) throw new Error(order.message);
+    expect(order).toMatchObject({ amount: 5000, credit: "5000.00" });
+    expect(order.link).toContain("tn=XN%20Deposit%20");
+    await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR });
+    expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]).toMatchObject({ plan: "funds", state: "review", credit: "5000.00" });
+    const { as } = await asAdmin(t, "finance");
+    const [row] = await as.query(api.admin.payments.upiQueue, { view: "review" });
+    await as.mutation(api.admin.payments.upiApprove, { paymentId: row!.id });
+    const after = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
+    expect(Number(after) - Number(before)).toBe(5000);
+  });
+
   it("UPI_VPA=off hides UPI", async () => {
     vi.stubEnv("UPI_VPA", "off");
     const t = setupTest(modules);

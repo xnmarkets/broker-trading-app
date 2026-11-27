@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { internal } from "../_generated/api";
 import { env, mutation, query } from "../_generated/server";
 import { isAdminToken } from "../lib/auth";
-import { billingConfig } from "../lib/billing";
+import { upiConfig } from "../lib/upi";
 import { deploymentName, marketConfig } from "../lib/config";
 import { adminFromIdentity, audit } from "./lib";
 import { ROLE_PERMISSIONS } from "./permissions";
@@ -27,7 +27,7 @@ export const me = query({
       permissions: v.array(v.string()),
       deployment: v.string(),
       clerkUsersUrl: v.union(v.string(), v.null()),
-      razorpayMode: v.union(v.literal("test"), v.literal("live"), v.literal("off")),
+      upiVpa: v.union(v.string(), v.null()),
       feedProvider: v.string(),
     }),
   ),
@@ -46,7 +46,6 @@ export const me = query({
     }
     if (!admin) return { status: "not_admin" as const, email: identity.email ?? null };
     if (!admin.active) return { status: "inactive" as const, email: admin.email };
-    const rzp = billingConfig();
     return {
       status: "ok" as const,
       id: admin._id,
@@ -56,7 +55,7 @@ export const me = query({
       permissions: [...ROLE_PERMISSIONS[admin.role]],
       deployment: deploymentName(),
       clerkUsersUrl: env.CLERK_APP_DASHBOARD_URL?.trim().replace(/\/+$/, "") || null,
-      razorpayMode: !rzp.enabled ? ("off" as const) : rzp.testMode ? ("test" as const) : ("live" as const),
+      upiVpa: upiConfig()?.vpa ?? null,
       feedProvider: marketConfig().provider,
     };
   },

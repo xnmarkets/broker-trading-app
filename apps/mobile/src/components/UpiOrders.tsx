@@ -50,7 +50,11 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
       if (!res.ok) throw new Error(res.message);
       setEditing(false);
       setUtr('');
-      toast({ tone: 'success', title: 'Payment submitted', body: 'Pro activates once we confirm it, usually within a few hours.' });
+      toast({
+        tone: 'success',
+        title: 'Payment submitted',
+        body: `${order.plan === 'funds' ? 'Funds are credited' : 'Pro activates'} once we confirm it, usually within a few hours.`,
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -60,10 +64,16 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
 
   const tone = order.state === 'rejected' ? colors.down : order.state === 'review' ? colors.warn : colors.accent;
   const title =
-    order.state === 'review' ? 'Payment under review' : order.state === 'rejected' ? 'Payment not confirmed' : 'Finish your UPI payment';
+    order.state === 'review'
+      ? 'Payment under review'
+      : order.state === 'rejected'
+        ? 'Payment not confirmed'
+        : order.plan === 'funds'
+          ? 'Finish your UPI deposit'
+          : 'Finish your UPI payment';
   const body =
     order.state === 'review'
-      ? `UTR ${order.utr}. Pro activates as soon as we confirm it.`
+      ? `UTR ${order.utr}. ${order.plan === 'funds' ? 'Your funds are credited' : 'Pro activates'} as soon as we confirm it.`
       : order.state === 'rejected'
         ? `${order.reason ?? 'We couldn’t find this payment.'} Check the UTR and send it again, or contact support.`
         : `Paid ${inr(order.amount)}${vpa ? ` to ${vpa}` : ''}? Enter the 12-digit UTR from your UPI app’s success screen.`;

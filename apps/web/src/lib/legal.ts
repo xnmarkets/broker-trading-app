@@ -40,7 +40,7 @@ export const legalDocs: Record<string, LegalDoc> = {
     slug: "privacy",
     title: "Privacy policy",
     intro:
-      "We collect your phone number (to sign you in), your trading activity, support messages and, if you buy Pro, payment status from Razorpay. We never see or store your card, UPI or bank details.",
+      "We collect your phone number (to sign you in), your trading activity, support messages and, if you pay, the UPI transaction reference (UTR) you give us. Payments go directly to our UPI ID; we never see or store your UPI PIN or bank details.",
     sections: [
       {
         heading: "How we use it",
@@ -61,7 +61,7 @@ export const legalDocs: Record<string, LegalDoc> = {
         heading: "Requesting a refund",
         body: [
           "If something went wrong with your purchase, contact us through Help & feedback within 7 days and we'll review it.",
-          "Approved refunds go back to the original payment method through Razorpay, usually within 5–7 working days. A refund may end or shorten your Pro access.",
+          "Approved refunds are sent back over UPI to the account you paid from, usually within 5–7 working days. A refund may end or shorten your Pro access.",
         ],
       },
     ],

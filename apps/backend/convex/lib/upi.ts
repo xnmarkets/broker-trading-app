@@ -20,8 +20,8 @@ export function upiConfig(): UpiConfig | null {
 }
 
 /** The upi://pay link the app opens. `ref` goes in both tr and tn so it shows on the merchant statement. */
-export function upiLink(cfg: UpiConfig, paise: number, ref: string): string {
-  const q = new URLSearchParams({ pa: cfg.vpa, pn: cfg.payee, am: (paise / 100).toFixed(2), cu: "INR", tr: ref, tn: `XN Pro ${ref}` });
+export function upiLink(cfg: UpiConfig, paise: number, ref: string, what: "Pro" | "Deposit" = "Pro"): string {
+  const q = new URLSearchParams({ pa: cfg.vpa, pn: cfg.payee, am: (paise / 100).toFixed(2), cu: "INR", tr: ref, tn: `XN ${what} ${ref}` });
   return `upi://pay?${q.toString().replace(/\+/g, "%20")}`;
 }
 
