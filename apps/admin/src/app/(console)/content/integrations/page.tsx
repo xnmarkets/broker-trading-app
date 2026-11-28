@@ -40,7 +40,7 @@ export default function IntegrationsPage() {
               </Link>
             </Row>
             <p className="pt-1 text-xs text-muted-foreground">
-              Change the UPI ID with the UPI_VPA environment variable on Convex (set it to “off” to stop taking payments), and the shown name with UPI_PAYEE_NAME.
+              Change the UPI ID under Payments → UPI review. Setting UPI_VPA=“off” on Convex stops all UPI payments.
             </p>
           </Service>
 

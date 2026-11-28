@@ -5,6 +5,8 @@ import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { recordRefund } from "../lib/aggregates";
 import { formatDay } from "../lib/billing";
+import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
+import { upiConfig, upiSource, VPA_RE } from "../lib/upi";
 import { maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { applyRefundToPayment, refundActivity } from "../lib/refunds";
@@ -495,6 +497,50 @@ export const upiReject = mutation({
       route: "/pro",
     });
     await audit(ctx, me, { action: "payment.upi_reject", targetType: "payment", targetId: p._id, before: { status: p.status, utr: p.utr }, after: { status: "failed" }, reason: why });
+    return null;
+  },
+});
+
+/** Where UPI payments go now, and whether an admin set it. */
+export const upiSettings = query({
+  args: {},
+  returns: v.object({
+    vpa: v.union(v.string(), v.null()),
+    payee: v.union(v.string(), v.null()),
+    source: v.union(v.literal("admin"), v.literal("env"), v.literal("default")),
+  }),
+  handler: async (ctx) => {
+    await requireAdmin(ctx, "payments.view");
+    const app = await getAppConfig(ctx);
+    const cfg = upiConfig(app);
+    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app) };
+  },
+});
+
+/**
+ * Changes the UPI ID (and payee name) every new payment goes to. Orders already waiting for a UTR
+ * keep the link they were given; the app shows the new ID on the next "Pay with UPI".
+ */
+export const setUpi = mutation({
+  args: { vpa: v.string(), payee: v.string(), reason: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { vpa, payee, reason }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    const id = vpa.trim();
+    const name = payee.trim().replace(/\s+/g, " ");
+    if (!VPA_RE.test(id)) throw invalid("Enter a UPI ID like name@ybl or 9876543210@paytm.");
+    if (name.length < 2 || name.length > 50) throw invalid("Payee name: 2–50 characters.");
+    const doc = await ensureAppConfig(ctx);
+    const before = upiConfig(doc);
+    await ctx.db.patch(doc._id, { upiVpa: id, upiPayee: name });
+    await audit(ctx, me, {
+      action: "config.upi",
+      targetType: "config",
+      targetId: "upi",
+      before: { vpa: before?.vpa ?? null, payee: before?.payee ?? null },
+      after: { vpa: id, payee: name },
+      ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
+    });
     return null;
   },
 });

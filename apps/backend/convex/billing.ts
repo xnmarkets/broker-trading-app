@@ -13,7 +13,7 @@ import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { dec, money } from "@protrade/shared";
 import { paymentFields, paymentStatus } from "./schema";
-import { normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef } from "./lib/upi";
+import { normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
@@ -61,7 +61,7 @@ export const plans = query({
   }),
   handler: async (ctx) => {
     const app = await getAppConfig(ctx);
-    const upi = upiConfig();
+    const upi = upiConfig(app);
     const enabled = app.proEnabled && upi !== null;
     return {
       enabled,
@@ -115,8 +115,7 @@ const upiOrderV = v.object({
 
 type UpiOrder = typeof upiOrderV.type;
 
-function upiOrdersOf(rows: Doc<"payments">[], now: number): UpiOrder[] {
-  const cfg = upiConfig();
+function upiOrdersOf(rows: Doc<"payments">[], now: number, cfg: UpiConfig | null): UpiOrder[] {
   return rows
     .filter((r) => r.provider === "upi")
     .flatMap((r): UpiOrder[] => {
@@ -182,7 +181,7 @@ export const status = query({
           status: r.status,
           amountRefunded: r.amountRefunded ?? 0,
         })),
-      upiOrders: upiOrdersOf(rows, Date.now()),
+      upiOrders: upiOrdersOf(rows, Date.now(), upiConfig(await getAppConfig(ctx))),
     };
   },
 });
@@ -198,8 +197,8 @@ export const depositInfo = query({
     minUsd: v.number(),
     maxUsd: v.number(),
   }),
-  handler: async () => {
-    const upi = upiConfig();
+  handler: async (ctx) => {
+    const upi = upiConfig(await getAppConfig(ctx));
     return { enabled: upi !== null, vpa: upi?.vpa ?? null, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
   },
 });
@@ -232,7 +231,7 @@ export const createUpiOrder = action({
   handler: async (ctx, { accountId, plan, couponCode }): Promise<
     { ok: true; orderId: string; amount: number; vpa: string; payee: string; link: string } | Fail
   > => {
-    const upi = upiConfig();
+    const upi: UpiConfig | null = await ctx.runQuery(internal.billing.upiSettings, {});
     if (!upi) return fail("UPI payments aren’t available right now.");
     const owner = await viewerId(ctx);
     if (!owner) return fail("Sign in to buy Pro.");
@@ -263,7 +262,7 @@ export const createUpiDepositOrder = action({
   handler: async (ctx, { accountId, amount }): Promise<
     { ok: true; orderId: string; amount: number; credit: string; vpa: string; payee: string; link: string } | Fail
   > => {
-    const upi = upiConfig();
+    const upi: UpiConfig | null = await ctx.runQuery(internal.billing.upiSettings, {});
     if (!upi) return fail("UPI payments aren’t available right now.");
     const owner = await viewerId(ctx);
     if (!owner) return fail("Sign in to deposit.");
@@ -391,6 +390,13 @@ export const submitUtr = mutation({
     });
     return { ok: true as const };
   },
+});
+
+/** Where UPI payments go right now (for actions, which can't read appConfig themselves). */
+export const upiSettings = internalQuery({
+  args: {},
+  returns: v.union(v.null(), v.object({ vpa: v.string(), payee: v.string() })),
+  handler: async (ctx) => upiConfig(await getAppConfig(ctx)),
 });
 
 /** Marks unsubmitted UPI orders past their TTL as failed (cron). */

@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import { env, mutation, query } from "../_generated/server";
 import { isAdminToken } from "../lib/auth";
 import { upiConfig } from "../lib/upi";
+import { getAppConfig } from "../lib/appConfig";
 import { deploymentName, marketConfig } from "../lib/config";
 import { adminFromIdentity, audit } from "./lib";
 import { ROLE_PERMISSIONS } from "./permissions";
@@ -55,7 +56,7 @@ export const me = query({
       permissions: [...ROLE_PERMISSIONS[admin.role]],
       deployment: deploymentName(),
       clerkUsersUrl: env.CLERK_APP_DASHBOARD_URL?.trim().replace(/\/+$/, "") || null,
-      upiVpa: upiConfig()?.vpa ?? null,
+      upiVpa: upiConfig(await getAppConfig(ctx))?.vpa ?? null,
       feedProvider: marketConfig().provider,
     };
   },

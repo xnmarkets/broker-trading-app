@@ -9,6 +9,7 @@ import { CopyId } from "@/components/common/copy-id";
 import { Inr } from "@/components/common/money";
 import { PageHeader } from "@/components/common/page-header";
 import { DateTime, RelativeTime } from "@/components/common/time";
+import { UpiIdCard } from "@/components/payments/upi-id-card";
 import { AccountLink } from "@/components/users/account-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,8 +20,9 @@ import { inr, planLabel } from "@/lib/format";
 
 type Row = FunctionReturnType<typeof api.admin.payments.upiQueue>[number];
 
-// Direct UPI payments to the merchant VPA. Nothing is verified automatically: find the UTR in the
-// Paytm for Business statement, check the amount, then approve (activates Pro) or reject.
+// Direct UPI payments to our UPI ID (changed with the card at the top). Nothing is verified
+// automatically: find the UTR in that UPI account's history, check the amount and screenshot, then
+// approve (activates Pro or credits the deposit) or reject.
 
 export default function UpiReviewPage() {
   const [view, setView] = useState<"review" | "recent">("review");
@@ -33,8 +35,9 @@ export default function UpiReviewPage() {
     <>
       <PageHeader
         title="UPI review"
-        description="Direct UPI payments to paytm.sly34ap@pty. Find each UTR in the Paytm for Business app, check the amount matches exactly, then approve or reject."
+        description="Find each UTR in the payment history of the UPI account below, check the amount matches exactly and the screenshot looks right, then approve or reject."
       />
+      <UpiIdCard />
       <Tabs value={view} onValueChange={(v) => setView(v as "review" | "recent")} className="mb-4">
         <TabsList>
           <TabsTrigger value="review">Waiting for review{view === "review" && rows ? ` (${rows.length})` : ""}</TabsTrigger>
@@ -148,7 +151,7 @@ export default function UpiReviewPage() {
         description={
           dialog ? (
             <>
-              Only approve if the Paytm for Business statement shows a credit with UTR <b className="font-mono">{dialog.row.utr}</b> for exactly{" "}
+              Only approve if the UPI account’s history shows a credit with UTR <b className="font-mono">{dialog.row.utr}</b> for exactly{" "}
               <b>{inr(dialog.row.amount)}</b>.
             </>
           ) : null

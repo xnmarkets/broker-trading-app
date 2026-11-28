@@ -646,6 +646,10 @@ export default defineSchema({
     supportWhatsApp: v.string(),
     /** Trading and deposits need approved KYC. Unset = on. */
     kycRequired: v.optional(v.boolean()),
+    /** UPI ID payments go to, set by an admin. Unset = UPI_VPA env, then the built-in default. */
+    upiVpa: v.optional(v.string()),
+    /** Payee name in the UPI app. Unset = UPI_PAYEE_NAME env, then "XN Markets". */
+    upiPayee: v.optional(v.string()),
   }),
 
   legalDocs: defineTable({

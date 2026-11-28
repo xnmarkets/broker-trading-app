@@ -140,7 +140,8 @@ export const config = query({
   returns: configV,
   handler: async (ctx) => {
     await requireAdmin(ctx, "dashboard.view");
-    return await getAppConfig(ctx);
+    const { upiVpa: _vpa, upiPayee: _payee, ...cfg } = await getAppConfig(ctx);
+    return cfg;
   },
 });
 
@@ -164,7 +165,14 @@ export const saveConfig = mutation({
     const doc = await ensureAppConfig(ctx);
     const { _id, _creationTime, ...stored } = doc;
     const before = { ...stored, kycRequired: stored.kycRequired ?? true };
-    const next = { ...c, leverageOptions: opts, maintenance: { on: c.maintenance.on, message: c.maintenance.message.trim() } };
+    const next = {
+      ...c,
+      leverageOptions: opts,
+      maintenance: { on: c.maintenance.on, message: c.maintenance.message.trim() },
+      // Edited on Payments → UPI review, not here: carry them over.
+      ...(stored.upiVpa !== undefined ? { upiVpa: stored.upiVpa } : {}),
+      ...(stored.upiPayee !== undefined ? { upiPayee: stored.upiPayee } : {}),
+    };
     await ctx.db.replace(doc._id, next);
     const d = diff(before, next);
     if (Object.keys(d.after).length === 0) return null;
@@ -187,7 +195,7 @@ export const integrations = query({
   }),
   handler: async (ctx) => {
     await requireAdmin(ctx, "dashboard.view");
-    const upi = upiConfig();
+    const upi = upiConfig(await getAppConfig(ctx));
     const open = await ctx.db.query("payments").withIndex("by_status", (q) => q.eq("status", "created")).take(500);
     const m = marketConfig();
     const set = (x: string | undefined) => !!x && x.trim() !== "";

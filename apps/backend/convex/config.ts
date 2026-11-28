@@ -26,7 +26,7 @@ const getPublic = query({
     return {
       maintenance: cfg.maintenance,
       minAppVersion: cfg.minAppVersion,
-      proEnabled: cfg.proEnabled && upiConfig() !== null,
+      proEnabled: cfg.proEnabled && upiConfig(cfg) !== null,
       support: { email: cfg.supportEmail, phone: cfg.supportPhone, whatsApp: cfg.supportWhatsApp },
       legal: { terms: version("terms"), privacy: version("privacy"), refund: version("refund"), simulator_notice: version("simulator_notice") },
       simulatorNotice: { title: notice.title, body: notice.bodyMarkdown },

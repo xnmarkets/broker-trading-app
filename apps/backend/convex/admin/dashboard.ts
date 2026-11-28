@@ -271,7 +271,7 @@ export const system = query({
       lastTickAt: ticks.length ? Math.max(...ticks) : null,
       restCallsToday: cfg.provider === "alltick" ? (gate?.day === day ? gate.count : 0) : null,
       restDailyLimit: cfg.provider === "alltick" ? cfg.restDailyLimit : null,
-      upiVpa: upiConfig()?.vpa ?? null,
+      upiVpa: upiConfig(await getAppConfig(ctx))?.vpa ?? null,
       deployment: deploymentName(),
       minAppVersion: app.minAppVersion,
       clientsOnline: (await activeClients(ctx, now)).length,

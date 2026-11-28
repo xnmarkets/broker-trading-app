@@ -141,6 +141,28 @@ describe("direct UPI", () => {
     expect(row!.proofUrl).toEqual(expect.any(String));
   });
 
+  it("an admin changes the UPI ID; new links use it and App settings saves keep it", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const { as: support } = await asAdmin(t, "support");
+    await expectCode(support.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets" }), "FORBIDDEN");
+    const { as } = await asAdmin(t, "admin");
+    await expectCode(as.mutation(api.admin.payments.setUpi, { vpa: "not-a-upi-id", payee: "XN Markets" }), "INVALID");
+    await as.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets", reason: "PhonePe accepts it" });
+    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin" });
+    expect((await alice.query(api.billing.plans, {})).upi?.vpa).toBe("8349418367@ybl");
+    const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!order.ok) throw new Error(order.message);
+    expect(order.link).toContain("pa=8349418367%40ybl");
+    // Saving App settings replaces the config document; the UPI ID must survive it.
+    const cfg = await as.query(api.admin.content.config, {});
+    await as.mutation(api.admin.content.saveConfig, { config: { ...cfg, couponsEnabled: true } });
+    expect((await as.query(api.admin.payments.upiSettings, {})).vpa).toBe("8349418367@ybl");
+    const audit = await t.run(async (ctx) => ctx.db.query("adminAudit").filter((q) => q.eq(q.field("action"), "config.upi")).collect());
+    expect(audit).toHaveLength(1);
+  });
+
   it("UPI_VPA=off hides UPI", async () => {
     vi.stubEnv("UPI_VPA", "off");
     const t = setupTest(modules);

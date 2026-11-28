@@ -4,7 +4,10 @@ import { env } from "../_generated/server";
 // UPI app and enters the UTR, and an admin confirms it against the merchant statement. No gateway,
 // so nothing here is verified automatically.
 
-/** Merchant VPA (Paytm for Business). UPI_VPA on Convex overrides it; set it to "off" to hide UPI. */
+/**
+ * Where payments go. An admin sets it in the admin panel (Payments → UPI review), stored on
+ * appConfig. Until then UPI_VPA on Convex, then this default, apply. UPI_VPA="off" hides UPI.
+ */
 const DEFAULT_VPA = "paytm.sly34ap@pty";
 const DEFAULT_PAYEE = "XN Markets";
 
@@ -13,10 +16,21 @@ export const UPI_ORDER_TTL_MS = 24 * 3600_000;
 
 export type UpiConfig = { vpa: string; payee: string };
 
-export function upiConfig(): UpiConfig | null {
-  const vpa = (env.UPI_VPA ?? DEFAULT_VPA).trim();
-  if (!vpa || vpa === "off" || !/^[\w.-]+@[\w.-]+$/.test(vpa)) return null;
-  return { vpa, payee: (env.UPI_PAYEE_NAME ?? DEFAULT_PAYEE).trim() || DEFAULT_PAYEE };
+/** A UPI ID looks like name@bank. */
+export const VPA_RE = /^[\w.-]{2,256}@[a-zA-Z][\w.-]{1,63}$/;
+
+/** The UPI ID settings stored on appConfig (see getAppConfig). */
+export type UpiSettings = { upiVpa?: string; upiPayee?: string };
+
+export function upiSource(app: UpiSettings): "admin" | "env" | "default" {
+  return app.upiVpa ? "admin" : env.UPI_VPA ? "env" : "default";
+}
+
+export function upiConfig(app: UpiSettings): UpiConfig | null {
+  if (env.UPI_VPA?.trim() === "off") return null;
+  const vpa = (app.upiVpa || env.UPI_VPA || DEFAULT_VPA).trim();
+  if (!VPA_RE.test(vpa)) return null;
+  return { vpa, payee: (app.upiPayee || env.UPI_PAYEE_NAME || DEFAULT_PAYEE).trim() || DEFAULT_PAYEE };
 }
 
 /** The upi://pay link the app opens. `ref` goes in both tr and tn so it shows on the merchant statement. */
