@@ -197,14 +197,6 @@ function UpiOrderCard({ accountId, order, vpa, qrUrl }: { accountId: string; ord
             </Txt>
           ) : null}
           <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
-            {order.link ? (
-              <Button
-                title="Open UPI app"
-                tone="secondary"
-                style={{ flex: 1 }}
-                onPress={() => void openUpi(order.link!).then((ok) => !ok && setError(NO_APP))}
-              />
-            ) : null}
             <Button title="Submit" style={{ flex: 1 }} loading={busy} disabled={utr.length !== 12 || !shot} onPress={() => void submit()} />
           </View>
         </>

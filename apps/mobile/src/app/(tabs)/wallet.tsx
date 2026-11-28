@@ -161,7 +161,7 @@ export default function Wallet() {
       if (await openUpi(res.link)) {
         toast({ tone: 'success', title: 'Finish in your UPI app', body: 'Then come back and enter the 12-digit UTR to get your funds.' });
       } else {
-        toast({ tone: 'warn', title: 'Couldn’t open a UPI app', body: 'Open your UPI app once and finish setup, then tap Open UPI app below. Or pay the UPI ID shown and enter the UTR.' });
+        toast({ tone: 'warn', title: 'Couldn’t open a UPI app', body: 'Open your UPI app once and finish setup, then tap Deposit again. Or pay the UPI ID shown and enter the UTR.' });
       }
     } catch (e) {
       setError((e as Error).message || 'Couldn’t start the payment');
