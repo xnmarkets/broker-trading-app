@@ -254,7 +254,7 @@ export default function Wallet() {
         </View>
 
         {cashId && depositOrders.length ? (
-          <UpiOrders accountId={cashId} orders={depositOrders} vpa={depositInfo?.vpa ?? null} />
+          <UpiOrders accountId={cashId} orders={depositOrders} vpa={depositInfo?.vpa ?? null} qrUrl={depositInfo?.qrUrl ?? null} />
         ) : null}
 
         {fiat ? (

@@ -650,6 +650,8 @@ export default defineSchema({
     upiVpa: v.optional(v.string()),
     /** Payee name in the UPI app. Unset = UPI_PAYEE_NAME env, then "XN Markets". */
     upiPayee: v.optional(v.string()),
+    /** Payment QR image an admin uploaded, shown on the app's payment card. */
+    upiQrId: v.optional(v.id("_storage")),
   }),
 
   legalDocs: defineTable({

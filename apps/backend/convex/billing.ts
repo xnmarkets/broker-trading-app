@@ -46,7 +46,7 @@ export const plans = query({
     enabled: v.boolean(),
     couponsEnabled: v.boolean(),
     /** Where UPI payments go (null = payments off). */
-    upi: v.union(v.null(), v.object({ vpa: v.string(), payee: v.string() })),
+    upi: v.union(v.null(), v.object({ vpa: v.string(), payee: v.string(), qrUrl: v.union(v.string(), v.null()) })),
     plans: v.array(
       v.object({
         id: v.string(),
@@ -66,7 +66,7 @@ export const plans = query({
     return {
       enabled,
       couponsEnabled: app.couponsEnabled,
-      upi: enabled ? upi : null,
+      upi: enabled && upi ? { ...upi, qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null } : null,
       plans: (await allPlans(ctx))
         .filter((p) => p.active)
         .map((p) => ({
@@ -193,13 +193,17 @@ export const depositInfo = query({
     enabled: v.boolean(),
     /** Merchant UPI ID deposits are paid to. */
     vpa: v.union(v.string(), v.null()),
+    /** Payment QR image, if an admin uploaded one. */
+    qrUrl: v.union(v.string(), v.null()),
     paisePerUsd: v.number(),
     minUsd: v.number(),
     maxUsd: v.number(),
   }),
   handler: async (ctx) => {
-    const upi = upiConfig(await getAppConfig(ctx));
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
+    const app = await getAppConfig(ctx);
+    const upi = upiConfig(app);
+    const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, qrUrl, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
   },
 });
 

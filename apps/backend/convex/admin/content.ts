@@ -140,7 +140,7 @@ export const config = query({
   returns: configV,
   handler: async (ctx) => {
     await requireAdmin(ctx, "dashboard.view");
-    const { upiVpa: _vpa, upiPayee: _payee, ...cfg } = await getAppConfig(ctx);
+    const { upiVpa: _vpa, upiPayee: _payee, upiQrId: _qr, ...cfg } = await getAppConfig(ctx);
     return cfg;
   },
 });
@@ -172,6 +172,7 @@ export const saveConfig = mutation({
       // Edited on Payments → UPI review, not here: carry them over.
       ...(stored.upiVpa !== undefined ? { upiVpa: stored.upiVpa } : {}),
       ...(stored.upiPayee !== undefined ? { upiPayee: stored.upiPayee } : {}),
+      ...(stored.upiQrId !== undefined ? { upiQrId: stored.upiQrId } : {}),
     };
     await ctx.db.replace(doc._id, next);
     const d = diff(before, next);

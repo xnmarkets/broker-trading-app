@@ -191,7 +191,7 @@ export default function Pro() {
               )
             ) : null}
 
-            {accountId ? <UpiOrders accountId={accountId} orders={pro.upiOrders.filter((o) => o.plan !== 'funds')} vpa={billing.upi?.vpa ?? null} /> : null}
+            {accountId ? <UpiOrders accountId={accountId} orders={pro.upiOrders.filter((o) => o.plan !== 'funds')} vpa={billing.upi?.vpa ?? null} qrUrl={billing.upi?.qrUrl ?? null} /> : null}
 
             {error ? (
               <Txt v="small" color={colors.down} style={{ marginTop: space.md, lineHeight: 17 }}>

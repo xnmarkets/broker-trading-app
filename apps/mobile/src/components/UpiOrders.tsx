@@ -64,18 +64,18 @@ async function uploadScreenshot(accountId: string, shot: Shot): Promise<Id<'_sto
  * Direct UPI orders on the Pro screen: pay again in a UPI app, enter the UTR afterwards, and see
  * whether it's under review or was rejected. State comes from the server, so it survives app restarts.
  */
-export function UpiOrders({ accountId, orders, vpa }: { accountId: string; orders: UpiOrder[]; vpa: string | null }) {
+export function UpiOrders({ accountId, orders, vpa, qrUrl = null }: { accountId: string; orders: UpiOrder[]; vpa: string | null; qrUrl?: string | null }) {
   if (!orders.length) return null;
   return (
     <View style={{ gap: space.sm, marginTop: space.lg }}>
       {orders.map((o) => (
-        <UpiOrderCard key={o.orderId} accountId={accountId} order={o} vpa={vpa} />
+        <UpiOrderCard key={o.orderId} accountId={accountId} order={o} vpa={vpa} qrUrl={qrUrl} />
       ))}
     </View>
   );
 }
 
-function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: UpiOrder; vpa: string | null }) {
+function UpiOrderCard({ accountId, order, vpa, qrUrl }: { accountId: string; order: UpiOrder; vpa: string | null; qrUrl: string | null }) {
   const [utr, setUtr] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +142,14 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
       <Txt v="small" color={colors.textDim} style={{ marginTop: 6, lineHeight: 18 }}>
         {body}
       </Txt>
+      {qrUrl && order.state === 'awaiting_utr' ? (
+        <View style={styles.qrWrap}>
+          <Image source={{ uri: qrUrl }} style={styles.qr} contentFit="contain" />
+          <Txt v="small" color={colors.textDim} style={{ marginTop: 6, textAlign: 'center', fontSize: 11.5 }}>
+            Scan from another phone, or screenshot it and use “Scan from gallery” in your UPI app. Pay exactly {inr(order.amount)}.
+          </Txt>
+        </View>
+      ) : null}
       {vpa && canEnter ? (
         <Txt v="small" selectable style={{ marginTop: 6, fontSize: 12 }}>
           UPI ID <Txt style={styles.code}>{vpa}</Txt>
@@ -223,6 +231,8 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: colors.borderStrong,
   },
+  qrWrap: { alignItems: 'center', marginTop: space.md },
+  qr: { width: 200, height: 200, borderRadius: radius.md, backgroundColor: '#fff' },
   thumb: { width: 34, height: 48, borderRadius: 6, backgroundColor: colors.surface2 },
   input: {
     height: 46,

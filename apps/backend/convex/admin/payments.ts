@@ -508,12 +508,13 @@ export const upiSettings = query({
     vpa: v.union(v.string(), v.null()),
     payee: v.union(v.string(), v.null()),
     source: v.union(v.literal("admin"), v.literal("env"), v.literal("default")),
+    qrUrl: v.union(v.string(), v.null()),
   }),
   handler: async (ctx) => {
     await requireAdmin(ctx, "payments.view");
     const app = await getAppConfig(ctx);
     const cfg = upiConfig(app);
-    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app) };
+    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null };
   },
 });
 
@@ -541,6 +542,37 @@ export const setUpi = mutation({
       after: { vpa: id, payee: name },
       ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
     });
+    return null;
+  },
+});
+
+/** A one-time URL the admin site uploads the payment QR image to. */
+export const generateQrUploadUrl = mutation({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    await requireAdmin(ctx, "settings.manage");
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/** Sets (or, with null, removes) the payment QR image the app shows on the payment card. */
+export const setUpiQr = mutation({
+  args: { storageId: v.union(v.id("_storage"), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { storageId }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    if (storageId) {
+      const meta = await ctx.db.system.get("_storage", storageId);
+      if (!meta) throw invalid("The upload didn't finish. Try again.");
+      if (!meta.contentType || !["image/png", "image/jpeg", "image/webp"].includes(meta.contentType)) throw invalid("Upload the QR as a PNG or JPG image.");
+      if (meta.size > 5 * 1024 * 1024) throw invalid("The QR image must be 5 MB or smaller.");
+    }
+    const doc = await ensureAppConfig(ctx);
+    const old = doc.upiQrId;
+    await ctx.db.patch(doc._id, { upiQrId: storageId ?? undefined });
+    if (old && old !== storageId) await ctx.storage.delete(old);
+    await audit(ctx, me, { action: storageId ? "config.upi_qr" : "config.upi_qr_remove", targetType: "config", targetId: "upi" });
     return null;
   },
 });

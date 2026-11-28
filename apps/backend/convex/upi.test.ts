@@ -150,7 +150,7 @@ describe("direct UPI", () => {
     const { as } = await asAdmin(t, "admin");
     await expectCode(as.mutation(api.admin.payments.setUpi, { vpa: "not-a-upi-id", payee: "XN Markets" }), "INVALID");
     await as.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets", reason: "PhonePe accepts it" });
-    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin" });
+    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null });
     expect((await alice.query(api.billing.plans, {})).upi?.vpa).toBe("8349418367@ybl");
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);
@@ -161,6 +161,23 @@ describe("direct UPI", () => {
     expect((await as.query(api.admin.payments.upiSettings, {})).vpa).toBe("8349418367@ybl");
     const audit = await t.run(async (ctx) => ctx.db.query("adminAudit").filter((q) => q.eq(q.field("action"), "config.upi")).collect());
     expect(audit).toHaveLength(1);
+  });
+
+  it("an admin uploads, replaces and removes the payment QR; the app gets its URL", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const { as } = await asAdmin(t, "admin");
+    const { as: viewer } = await asAdmin(t, "viewer");
+    const qr = await stored(t, "image/png");
+    await expectCode(viewer.mutation(api.admin.payments.setUpiQr, { storageId: qr }), "FORBIDDEN");
+    await expectCode(as.mutation(api.admin.payments.setUpiQr, { storageId: await stored(t, "application/pdf") }), "INVALID");
+    await as.mutation(api.admin.payments.setUpiQr, { storageId: qr });
+    expect((await alice.query(api.billing.plans, {})).upi?.qrUrl).toEqual(expect.any(String));
+    expect((await alice.query(api.billing.depositInfo, {})).qrUrl).toEqual(expect.any(String));
+    await as.mutation(api.admin.payments.setUpiQr, { storageId: await stored(t, "image/jpeg") });
+    expect(await t.run(async (ctx) => ctx.storage.getUrl(qr))).toBeNull(); // the old image is deleted
+    await as.mutation(api.admin.payments.setUpiQr, { storageId: null });
+    expect((await as.query(api.admin.payments.upiSettings, {})).qrUrl).toBeNull();
   });
 
   it("UPI_VPA=off hides UPI", async () => {

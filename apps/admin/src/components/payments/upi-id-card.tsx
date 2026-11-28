@@ -1,8 +1,9 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { Pencil, Smartphone } from "lucide-react";
-import { useState } from "react";
+import { ImageUp, Loader2, Pencil, Smartphone, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { CopyId } from "@/components/common/copy-id";
 import { useMe } from "@/components/shell/me";
@@ -11,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/convex";
+import { api, type Id } from "@/lib/convex";
+import { errorMessage } from "@/lib/errors";
 
 const VPA_RE = /^[\w.-]{2,256}@[a-zA-Z][\w.-]{1,63}$/;
 
@@ -25,6 +27,29 @@ export function UpiIdCard() {
   const [open, setOpen] = useState(false);
   const [vpa, setVpa] = useState("");
   const [payee, setPayee] = useState("");
+  const getUploadUrl = useMutation(api.admin.payments.generateQrUploadUrl);
+  const setQr = useMutation(api.admin.payments.setUpiQr);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const uploadQr = async (file: File) => {
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return toast.error("Choose a PNG or JPG image.");
+    if (file.size > 5 * 1024 * 1024) return toast.error("The QR image must be 5 MB or smaller.");
+    setUploading(true);
+    try {
+      const url = await getUploadUrl();
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
+      if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+      const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+      await setQr({ storageId });
+      toast.success("Payment QR updated");
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
   const canEdit = me.can("settings.manage");
   const vpaOk = VPA_RE.test(vpa.trim());
   const payeeOk = payee.trim().length >= 2 && payee.trim().length <= 50;
@@ -42,6 +67,29 @@ export function UpiIdCard() {
           <Badge variant="outline">{SOURCE_LABEL[s.source]}</Badge>
         </div>
       </div>
+      <div className="flex items-center gap-3">
+        {s.qrUrl ? (
+          <a href={s.qrUrl} target="_blank" rel="noreferrer" title="Open full size">
+            {/* eslint-disable-next-line @next/next/no-img-element -- signed Convex storage URL */}
+            <img src={s.qrUrl} alt="Payment QR" className="size-16 rounded border bg-white object-contain" />
+          </a>
+        ) : (
+          <span className="text-xs text-muted-foreground">No QR</span>
+        )}
+        {canEdit && (
+          <div className="flex flex-col gap-1">
+            <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => e.target.files?.[0] && void uploadQr(e.target.files[0])} />
+            <Button size="sm" variant="outline" disabled={uploading} onClick={() => fileRef.current?.click()}>
+              {uploading ? <Loader2 className="animate-spin" /> : <ImageUp />} {s.qrUrl ? "Replace QR" : "Upload QR"}
+            </Button>
+            {s.qrUrl && (
+              <Button size="sm" variant="ghost" disabled={uploading} onClick={() => void setQr({ storageId: null }).then(() => toast.success("Payment QR removed"), (e) => toast.error(errorMessage(e)))}>
+                <Trash2 /> Remove
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
       {canEdit && (
         <Button
           variant="outline"
@@ -58,7 +106,7 @@ export function UpiIdCard() {
         open={open}
         onOpenChange={setOpen}
         title="Change the UPI ID"
-        description="Every new “Pay with UPI” in the app goes to this UPI ID. Orders already waiting for a UTR keep the ID they were shown. Test it with a ₹1 payment from PhonePe and Google Pay after changing it."
+        description="Every new “Pay with UPI” in the app goes to this UPI ID. Orders already waiting for a UTR keep the ID they were shown. If you also show a payment QR, upload the QR for this same UPI ID. Test it with a ₹1 payment after changing it."
         preview={vpaOk ? <>New payments will go to <b className="font-mono">{vpa.trim()}</b>.</> : null}
         confirmLabel="Save UPI ID"
         disabled={!vpaOk || !payeeOk}
