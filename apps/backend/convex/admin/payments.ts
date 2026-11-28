@@ -408,6 +408,8 @@ const upiReviewRowV = v.object({
   ...paymentRowV.fields,
   submittedAt: v.union(v.number(), v.null()),
   rejectReason: v.union(v.string(), v.null()),
+  /** Signed URL of the payment screenshot the user uploaded. */
+  proofUrl: v.union(v.string(), v.null()),
   /** Other payments of this person that already used this UTR (should always be 0). */
   utrClash: v.number(),
 });
@@ -430,6 +432,7 @@ export const upiQueue = query({
           ...(await paymentRow(ctx, p)),
           submittedAt: p.submittedAt ?? null,
           rejectReason: p.rejectReason ?? null,
+          proofUrl: p.proofId ? await ctx.storage.getUrl(p.proofId) : null,
           utrClash: same.filter((x) => x._id !== p._id).length,
         };
       }),

@@ -1,7 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { FunctionReturnType } from 'convex/server';
+import { File } from 'expo-file-system';
+import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import type { Id } from '@protrade/backend/convex/_generated/dataModel';
 import { useState } from 'react';
-import { Linking, StyleSheet, TextInput, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { Button, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
 import { inr } from '@/lib/pro';
@@ -18,6 +22,42 @@ export async function openUpi(link: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export const NO_APP =
+  'Couldn’t open a UPI app. Open PhonePe, Google Pay, Paytm or BHIM once and finish setting up UPI (link your bank), then try again. Or pay the amount to the UPI ID shown here from any UPI app and enter the UTR.';
+
+type Shot = { uri: string; mimeType: string };
+
+/** Lets the user pick the payment's success screenshot from their gallery. */
+async function pickScreenshot(): Promise<Shot | null> {
+  const res = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    quality: 0.7,
+    preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  });
+  const a = res.canceled ? null : res.assets[0];
+  if (!a) return null;
+  const mime = a.mimeType === 'image/png' || a.mimeType === 'image/webp' ? a.mimeType : 'image/jpeg';
+  return { uri: a.uri, mimeType: mime };
+}
+
+/** Uploads the screenshot to Convex storage and returns its id. */
+async function uploadScreenshot(accountId: string, shot: Shot): Promise<Id<'_storage'>> {
+  const res = await convex.mutation(api.billing.generateProofUploadUrl, { accountId });
+  if (!res.ok) throw new Error(res.message);
+  // Native binary upload: a Blob from fetch(file://) posts an empty body on Android.
+  const file = new File(shot.uri);
+  if (!file.exists) throw new Error('Couldn’t read that screenshot. Pick it again.');
+  if (file.size > 10 * 1024 * 1024) throw new Error('That screenshot is over 10 MB. Pick a smaller one.');
+  let up: { status: number; body: string };
+  try {
+    up = await file.upload(res.url, { httpMethod: 'POST', headers: { 'Content-Type': shot.mimeType } });
+  } catch {
+    throw new Error('Upload failed. Check your connection and try again.');
+  }
+  if (up.status < 200 || up.status >= 300) throw new Error(`Upload failed (error ${up.status}). Try again.`);
+  return (JSON.parse(up.body) as { storageId: Id<'_storage'> }).storageId;
 }
 
 /**
@@ -40,16 +80,30 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [shot, setShot] = useState<Shot | null>(null);
   const canEnter = order.state === 'awaiting_utr' || editing;
 
+  const choose = async () => {
+    setError(null);
+    try {
+      const s = await pickScreenshot();
+      if (s) setShot(s);
+    } catch {
+      setError('Couldn’t open your photos. Allow access in Settings and try again.');
+    }
+  };
+
   const submit = async () => {
+    if (!shot) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await convex.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr });
+      const proof = await uploadScreenshot(accountId, shot);
+      const res = await convex.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr, proof });
       if (!res.ok) throw new Error(res.message);
       setEditing(false);
       setUtr('');
+      setShot(null);
       toast({
         tone: 'success',
         title: 'Payment submitted',
@@ -76,7 +130,7 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
       ? `UTR ${order.utr}. ${order.plan === 'funds' ? 'Your funds are credited' : 'Pro activates'} as soon as we confirm it.`
       : order.state === 'rejected'
         ? `${order.reason ?? 'We couldn’t find this payment.'} Check the UTR and send it again, or contact support.`
-        : `Paid ${inr(order.amount)}${vpa ? ` to ${vpa}` : ''}? Enter the 12-digit UTR from your UPI app’s success screen.`;
+        : `After paying ${inr(order.amount)}, enter the 12-digit UTR and add a screenshot of your UPI app’s success screen.`;
 
   return (
     <View style={[styles.card, { borderColor: tone }]}>
@@ -88,6 +142,11 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
       <Txt v="small" color={colors.textDim} style={{ marginTop: 6, lineHeight: 18 }}>
         {body}
       </Txt>
+      {vpa && canEnter ? (
+        <Txt v="small" selectable style={{ marginTop: 6, fontSize: 12 }}>
+          UPI ID <Txt style={styles.code}>{vpa}</Txt>
+        </Txt>
+      ) : null}
       <Txt v="small" selectable style={{ marginTop: 4, fontSize: 11.5 }}>
         Reference <Txt style={styles.code}>{order.orderId}</Txt>
       </Txt>
@@ -103,6 +162,27 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
             placeholderTextColor={colors.textMute}
             style={styles.input}
           />
+          <Pressable onPress={() => void choose()} style={({ pressed }) => [styles.shot, pressed && { opacity: 0.75 }]}>
+            {shot ? (
+              <>
+                <Image source={{ uri: shot.uri }} style={styles.thumb} contentFit="cover" />
+                <Txt v="small" style={{ flex: 1, color: colors.text }}>
+                  Screenshot added
+                </Txt>
+                <Txt v="label" color={colors.accent}>
+                  Change
+                </Txt>
+              </>
+            ) : (
+              <>
+                <Ionicons name="image-outline" size={18} color={colors.accent} />
+                <Txt v="small" style={{ flex: 1, color: colors.text }}>
+                  Add payment screenshot
+                </Txt>
+                <Ionicons name="add" size={18} color={colors.accent} />
+              </>
+            )}
+          </Pressable>
           {error ? (
             <Txt v="small" color={colors.down} style={{ marginTop: 6, lineHeight: 17 }}>
               {error}
@@ -114,14 +194,14 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
                 title="Open UPI app"
                 tone="secondary"
                 style={{ flex: 1 }}
-                onPress={() => void openUpi(order.link!).then((ok) => !ok && setError('Couldn’t open a UPI app. Open PhonePe, Google Pay, Paytm or BHIM once and finish setup, then try again. Or pay the amount to the UPI ID below from any UPI app and enter the UTR.'))}
+                onPress={() => void openUpi(order.link!).then((ok) => !ok && setError(NO_APP))}
               />
             ) : null}
-            <Button title="Submit UTR" style={{ flex: 1 }} loading={busy} disabled={utr.length !== 12} onPress={() => void submit()} />
+            <Button title="Submit" style={{ flex: 1 }} loading={busy} disabled={utr.length !== 12 || !shot} onPress={() => void submit()} />
           </View>
         </>
       ) : order.state === 'rejected' ? (
-        <Button title="Enter UTR again" tone="secondary" style={{ marginTop: space.md }} onPress={() => setEditing(true)} />
+        <Button title="Send UTR and screenshot again" tone="secondary" style={{ marginTop: space.md }} onPress={() => setEditing(true)} />
       ) : null}
     </View>
   );
@@ -130,6 +210,20 @@ function UpiOrderCard({ accountId, order, vpa }: { accountId: string; order: Upi
 const styles = StyleSheet.create({
   card: { padding: space.lg, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1 },
   code: { fontFamily: font.mono, fontSize: 12, color: colors.text },
+  shot: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 46,
+    marginTop: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.borderStrong,
+  },
+  thumb: { width: 34, height: 48, borderRadius: 6, backgroundColor: colors.surface2 },
   input: {
     height: 46,
     marginTop: space.md,

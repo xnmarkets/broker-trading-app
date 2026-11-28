@@ -6,7 +6,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { openUpi, UpiOrders } from '@/components/UpiOrders';
+import { NO_APP, openUpi, UpiOrders } from '@/components/UpiOrders';
 import { Button, IconButton, Tag, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
 import { dayLabel } from '@/lib/format';
@@ -54,7 +54,7 @@ export default function Pro() {
     try {
       const res = await convex.action(api.billing.createUpiOrder, { accountId, plan, ...(applied ? { couponCode: applied.code } : {}) });
       if (!res.ok) throw new Error(res.message);
-      if (!(await openUpi(res.link))) setError('Couldn’t open a UPI app. Open PhonePe, Google Pay, Paytm or BHIM once and finish setup, then try again. Or pay the amount to the UPI ID below from any UPI app and enter the UTR.');
+      if (!(await openUpi(res.link))) setError(NO_APP);
     } catch (e) {
       setError((e as Error).message || PAY_ERROR);
     } finally {
@@ -212,7 +212,7 @@ export default function Pro() {
             ) : null}
             {billing.upi ? (
               <Txt v="small" style={{ marginTop: space.sm, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
-                Opens PhonePe, Google Pay, Paytm or any UPI app. Pay to {billing.upi.vpa}, then come back and enter the UTR.
+                Opens PhonePe, Google Pay, Paytm or any UPI app. Pay to {billing.upi.vpa}, then come back and enter the UTR with a screenshot.
               </Txt>
             ) : null}
           </>

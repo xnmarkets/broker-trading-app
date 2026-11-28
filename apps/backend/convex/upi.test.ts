@@ -7,6 +7,17 @@ import { setupTest } from "../test/setup";
 const modules = import.meta.glob("./**/*.*s");
 const UTR = "412345678901";
 
+type T = ReturnType<typeof setupTest>;
+/** A stored PNG standing in for the payment screenshot. */
+const stored = (t: T, type: string) =>
+  t.run(async (ctx) => {
+    const id = await ctx.storage.store(new Blob([new Uint8Array([137, 80, 78, 71])], { type }));
+    // convex-test doesn't record the content type; set it like real uploads do.
+    await (ctx.db as unknown as { patch: (id: string, v: object) => Promise<void> }).patch(id, { contentType: type });
+    return id;
+  });
+const shot = (t: T) => stored(t, "image/png");
+
 describe("direct UPI", () => {
   beforeEach(() => stubAdminEnv());
   afterEach(() => vi.unstubAllEnvs());
@@ -34,17 +45,17 @@ describe("direct UPI", () => {
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);
 
-    expect((await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: "123" })).ok).toBe(false);
-    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: `4123 4567 8901` })).toEqual({ ok: true });
+    expect((await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: "123", proof: await shot(t) })).ok).toBe(false);
+    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: `4123 4567 8901`, proof: await shot(t) })).toEqual({ ok: true });
     expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]!.state).toBe("review");
 
     // Bob can't claim the same UTR on his own order.
     const bobAcc = await claim(t, BOB);
     const bobOrder = await t.withIdentity(BOB).action(api.billing.createUpiOrder, { accountId: bobAcc, plan: "month" });
     if (!bobOrder.ok) throw new Error(bobOrder.message);
-    expect((await t.withIdentity(BOB).mutation(api.billing.submitUtr, { accountId: bobAcc, orderId: bobOrder.orderId, utr: UTR })).ok).toBe(false);
+    expect((await t.withIdentity(BOB).mutation(api.billing.submitUtr, { accountId: bobAcc, orderId: bobOrder.orderId, utr: UTR, proof: await shot(t) })).ok).toBe(false);
     // Nor submit to Alice's order.
-    expect((await t.withIdentity(BOB).mutation(api.billing.submitUtr, { accountId: bobAcc, orderId: order.orderId, utr: "999999999999" })).ok).toBe(false);
+    expect((await t.withIdentity(BOB).mutation(api.billing.submitUtr, { accountId: bobAcc, orderId: order.orderId, utr: "999999999999", proof: await shot(t) })).ok).toBe(false);
 
     const { as: viewer } = await asAdmin(t, "viewer");
     const queue = await viewer.query(api.admin.payments.upiQueue, { view: "review" });
@@ -67,14 +78,14 @@ describe("direct UPI", () => {
     const accountId = await claim(t);
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);
-    await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR });
+    await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR, proof: await shot(t) });
     const { as } = await asAdmin(t, "admin");
     const [row] = await as.query(api.admin.payments.upiQueue, { view: "review" });
     await as.mutation(api.admin.payments.upiReject, { paymentId: row!.id, reason: "UTR not found in statement" });
     const st = await alice.query(api.billing.status, { accountId });
     expect(st.proUntil).toBeNull();
     expect(st.upiOrders[0]).toMatchObject({ state: "rejected", reason: "UTR not found in statement" });
-    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: "512345678901" })).toEqual({ ok: true });
+    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: "512345678901", proof: await shot(t) })).toEqual({ ok: true });
     expect((await as.query(api.admin.payments.upiQueue, { view: "review" }))[0]!.utr).toBe("512345678901");
   });
 
@@ -87,13 +98,47 @@ describe("direct UPI", () => {
     if (!order.ok) throw new Error(order.message);
     expect(order).toMatchObject({ amount: 5000, credit: "5000.00" });
     expect(order.link).toContain("tn=XN%20Deposit%20");
-    await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR });
+    await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR, proof: await shot(t) });
     expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]).toMatchObject({ plan: "funds", state: "review", credit: "5000.00" });
     const { as } = await asAdmin(t, "finance");
     const [row] = await as.query(api.admin.payments.upiQueue, { view: "review" });
     await as.mutation(api.admin.payments.upiApprove, { paymentId: row!.id });
     const after = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
     expect(Number(after) - Number(before)).toBe(5000);
+  });
+
+  it("tapping Pay again reuses the waiting order; a different amount replaces it", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const a = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    const b = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!a.ok || !b.ok) throw new Error("order failed");
+    expect(b.orderId).toBe(a.orderId);
+    const c = await alice.action(api.billing.createUpiOrder, { accountId, plan: "year" });
+    if (!c.ok) throw new Error(c.message);
+    expect(c.orderId).not.toBe(a.orderId);
+    // A deposit is a separate card and doesn't close the Pro one.
+    await alice.action(api.billing.createUpiDepositOrder, { accountId, amount: "5000" });
+    const open = (await alice.query(api.billing.status, { accountId })).upiOrders;
+    expect(open.map((o) => [o.plan, o.state])).toEqual([
+      ["funds", "awaiting_utr"],
+      ["year", "awaiting_utr"],
+    ]);
+  });
+
+  it("needs an image screenshot with the UTR", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!order.ok) throw new Error(order.message);
+    const pdf = await stored(t, "application/pdf");
+    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR, proof: pdf })).toMatchObject({ ok: false });
+    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR, proof: await shot(t) })).toEqual({ ok: true });
+    const { as } = await asAdmin(t, "finance");
+    const [row] = await as.query(api.admin.payments.upiQueue, { view: "review" });
+    expect(row!.proofUrl).toEqual(expect.any(String));
   });
 
   it("UPI_VPA=off hides UPI", async () => {

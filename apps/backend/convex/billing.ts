@@ -13,7 +13,8 @@ import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { dec, money } from "@protrade/shared";
 import { paymentFields, paymentStatus } from "./schema";
-import { normalizeUtr, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef } from "./lib/upi";
+import { normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef } from "./lib/upi";
+import { rateLimiter } from "./lib/limits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
 // createUpiDepositOrder for funds) and opens a upi://pay link to our merchant VPA. After paying, the
@@ -239,15 +240,13 @@ export const createUpiOrder = action({
     if (!guard) return fail("Account not found.");
     if (!guard.ok) return fail(guard.message);
     if (guard.recentOrders >= MAX_ORDERS_PER_HOUR) return fail("Too many payment attempts. Try again in an hour.");
-    const orderId = upiRef();
-    await ctx.runMutation(internal.billing.recordOrder, {
+    const orderId: string = await ctx.runMutation(internal.billing.openUpiOrder, {
       accountId: guard.id,
       plan,
       amount: guard.amount,
       listAmount: guard.listAmount,
       days: guard.days,
-      orderId,
-      provider: "upi",
+      orderId: upiRef(),
       ...(guard.couponId ? { couponId: guard.couponId } : {}),
     });
     return { ok: true as const, orderId, amount: guard.amount, vpa: upi.vpa, payee: upi.payee, link: upiLink(upi, guard.amount, orderId, "Pro") };
@@ -272,16 +271,14 @@ export const createUpiDepositOrder = action({
     if (!guard) return fail("Account not found.");
     if (!guard.ok) return fail(guard.message);
     if (guard.recentOrders >= MAX_ORDERS_PER_HOUR) return fail("Too many payment attempts. Try again in an hour.");
-    const orderId = upiRef();
-    await ctx.runMutation(internal.billing.recordOrder, {
+    const orderId: string = await ctx.runMutation(internal.billing.openUpiOrder, {
       accountId: guard.id,
       plan: FUNDS_PLAN,
       amount: guard.paise,
       listAmount: guard.paise,
       days: 0,
-      orderId,
+      orderId: upiRef(),
       credit: guard.credit,
-      provider: "upi",
     });
     return {
       ok: true as const,
@@ -296,14 +293,86 @@ export const createUpiDepositOrder = action({
 });
 
 /** The user paid over UPI and sends the 12-digit UTR. The order then waits for an admin to confirm it. */
+/**
+ * Opens a UPI order, or hands back the one already waiting for a UTR when it's for the same thing
+ * (same plan, amount, coupon / credit). Any other order of the same kind that's still waiting is
+ * closed, so the user only ever has one "finish your payment" card per kind (Pro, deposit).
+ */
+export const openUpiOrder = internalMutation({
+  args: {
+    accountId: v.id("accounts"),
+    plan: v.string(),
+    amount: v.number(),
+    listAmount: v.number(),
+    days: v.number(),
+    orderId: v.string(),
+    couponId: v.optional(v.id("coupons")),
+    credit: v.optional(v.string()),
+  },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const isFunds = args.plan === FUNDS_PLAN;
+    const recent = await ctx.db
+      .query("payments")
+      .withIndex("by_account", (q) => q.eq("accountId", args.accountId))
+      .order("desc")
+      .take(50);
+    const waiting = recent.filter((r) => r.provider === "upi" && r.status === "created" && !r.utr && (r.plan === FUNDS_PLAN) === isFunds);
+    const same = waiting.find(
+      (r) =>
+        r.plan === args.plan &&
+        r.amount === args.amount &&
+        (r.couponId ?? null) === (args.couponId ?? null) &&
+        (r.credit ?? null) === (args.credit ?? null) &&
+        now - r._creationTime < UPI_ORDER_TTL_MS,
+    );
+    for (const r of waiting) if (r !== same) await ctx.db.patch(r._id, { status: "failed" });
+    if (same) return same.orderId;
+    await ctx.db.insert("payments", {
+      ...args,
+      currency: "INR",
+      status: "created",
+      paymentId: null,
+      method: null,
+      paidAt: null,
+      provider: "upi",
+    });
+    return args.orderId;
+  },
+});
+
+/** A one-time URL the app uploads the payment screenshot to, before submitUtr. */
+export const generateProofUploadUrl = mutation({
+  args: { accountId: v.string() },
+  returns: v.union(v.object({ ok: v.literal(true), url: v.string() }), failV),
+  handler: async (ctx, { accountId }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return fail("Account not found.");
+    const limit = await rateLimiter.limit(ctx, "upiProof", { key: acc._id });
+    if (!limit.ok) return fail("Too many uploads. Try again in a little while.");
+    return { ok: true as const, url: await ctx.storage.generateUploadUrl() };
+  },
+});
+
 export const submitUtr = mutation({
-  args: { accountId: v.string(), orderId: v.string(), utr: v.string() },
+  args: {
+    accountId: v.string(),
+    orderId: v.string(),
+    utr: v.string(),
+    /** Screenshot of the successful payment (uploaded with generateProofUploadUrl). */
+    proof: v.id("_storage"),
+  },
   returns: v.union(v.object({ ok: v.literal(true) }), failV),
-  handler: async (ctx, { accountId, orderId, utr }) => {
+  handler: async (ctx, { accountId, orderId, utr, proof }) => {
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return fail("Account not found.");
     const u = normalizeUtr(utr);
     if (!u) return fail("Enter the 12-digit UTR / UPI reference number from your UPI app.");
+    const meta = await ctx.db.system.get("_storage", proof);
+    if (!meta) return fail("The screenshot didn’t upload. Add it again.");
+    if (meta.size > PROOF_MAX_BYTES) return fail("The screenshot must be 10 MB or smaller.");
+    if (!meta.contentType || !(PROOF_TYPES as readonly string[]).includes(meta.contentType)) return fail("Add the screenshot as a JPG or PNG image.");
     const row = await ctx.db.query("payments").withIndex("by_order", (q) => q.eq("orderId", orderId)).unique();
     if (!row || row.provider !== "upi") return fail("Unknown order.");
     const owner = await ctx.db.get(row.accountId);
@@ -313,7 +382,7 @@ export const submitUtr = mutation({
     if (row.status === "created" && !row.utr && Date.now() - row._creationTime > UPI_ORDER_TTL_MS) return fail("This order expired. Start a new payment.");
     const taken = await ctx.db.query("payments").withIndex("by_utr", (q) => q.eq("utr", u)).take(2);
     if (taken.some((t) => t._id !== row._id)) return fail("This UTR was already used for another payment. Contact support if that’s wrong.");
-    await ctx.db.patch(row._id, { status: "created", utr: u, submittedAt: Date.now(), rejectReason: undefined, method: "upi" });
+    await ctx.db.patch(row._id, { status: "created", utr: u, proofId: proof, submittedAt: Date.now(), rejectReason: undefined, method: "upi" });
     await ctx.db.insert("activity", {
       kind: "pro_purchase",
       accountId: acc._id,
@@ -438,25 +507,6 @@ export const depositGuard = internalQuery({
       paise: usd * DEPOSIT_PAISE_PER_USD,
       credit: money(usd),
     };
-  },
-});
-
-export const recordOrder = internalMutation({
-  args: {
-    accountId: v.id("accounts"),
-    plan: v.string(),
-    amount: v.number(),
-    listAmount: v.number(),
-    days: v.number(),
-    orderId: v.string(),
-    couponId: v.optional(v.id("coupons")),
-    credit: v.optional(v.string()),
-    provider: v.optional(v.literal("upi")),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    await ctx.db.insert("payments", { ...args, currency: "INR", status: "created", paymentId: null, method: null, paidAt: null });
-    return null;
   },
 });
 

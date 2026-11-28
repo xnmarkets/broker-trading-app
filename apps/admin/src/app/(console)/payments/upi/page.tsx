@@ -51,6 +51,7 @@ export default function UpiReviewPage() {
               <TableHead>Plan</TableHead>
               <TableHead className="text-right">Amount</TableHead>
               <TableHead>UTR</TableHead>
+              <TableHead>Screenshot</TableHead>
               <TableHead>Reference</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Action</TableHead>
@@ -59,13 +60,13 @@ export default function UpiReviewPage() {
           <TableBody>
             {rows === undefined ? (
               <TableRow>
-                <TableCell colSpan={8} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
                   Loading…
                 </TableCell>
               </TableRow>
             ) : rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={8} className="py-12 text-center text-muted-foreground">
+                <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">
                   <Smartphone className="mx-auto mb-2 size-6" />
                   {view === "review" ? "Nothing to review. New UPI payments show up here once the user enters a UTR." : "No UPI payments yet."}
                 </TableCell>
@@ -102,6 +103,16 @@ export default function UpiReviewPage() {
                       <Badge variant="destructive" className="mt-1">
                         UTR used {r.utrClash + 1}×
                       </Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {r.proofUrl ? (
+                      <a href={r.proofUrl} target="_blank" rel="noreferrer" title="Open full size">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- signed Convex storage URL */}
+                        <img src={r.proofUrl} alt="Payment screenshot" className="h-16 w-10 rounded border object-cover" />
+                      </a>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">none</span>
                     )}
                   </TableCell>
                   <TableCell>
@@ -142,7 +153,23 @@ export default function UpiReviewPage() {
             </>
           ) : null
         }
-        preview={dialog ? `Pro (${planLabel(dialog.row.plan)}) activates now and the user gets a “Pro is active” notification.` : null}
+        preview={
+          dialog ? (
+            <div className="space-y-2">
+              <p>
+                {dialog.row.plan === "funds"
+                  ? "The deposit is credited to the user's Fiat Wallet now and they get a notification."
+                  : `Pro (${planLabel(dialog.row.plan)}) activates now and the user gets a “Pro is active” notification.`}
+              </p>
+              {dialog.row.proofUrl && (
+                <a href={dialog.row.proofUrl} target="_blank" rel="noreferrer">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- signed Convex storage URL */}
+                  <img src={dialog.row.proofUrl} alt="Payment screenshot" className="max-h-72 rounded border" />
+                </a>
+              )}
+            </div>
+          ) : null
+        }
         confirmLabel="Approve and activate Pro"
         requireReason={false}
         reasonLabel="Note (optional, saved in the audit log)"

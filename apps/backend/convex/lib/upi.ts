@@ -32,6 +32,10 @@ export function upiRef(): string {
   return `XN${Array.from(bytes, (b) => abc[b % abc.length]).join("")}`;
 }
 
+/** Payment screenshots: images only, up to 10 MB. */
+export const PROOF_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export const PROOF_MAX_BYTES = 10 * 1024 * 1024;
+
 /** UTRs (UPI reference numbers) are 12 digits. */
 export function normalizeUtr(raw: string): string | null {
   const u = raw.replace(/\s/g, "");

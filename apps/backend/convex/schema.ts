@@ -99,6 +99,8 @@ export const paymentFields = {
   utr: v.optional(v.string()),
   /** UPI: when the user submitted the UTR (the order then waits for admin review). */
   submittedAt: v.optional(v.number()),
+  /** UPI: screenshot of the payment the user uploaded with the UTR. */
+  proofId: v.optional(v.id("_storage")),
   /** UPI: why an admin rejected it, shown to the user. */
   rejectReason: v.optional(v.string()),
 };
