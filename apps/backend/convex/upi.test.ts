@@ -180,6 +180,27 @@ describe("direct UPI", () => {
     expect((await as.query(api.admin.payments.upiSettings, {})).qrUrl).toBeNull();
   });
 
+  it("the user can close an unpaid or rejected card, but not one under review", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const a = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!a.ok) throw new Error(a.message);
+    expect(await alice.mutation(api.billing.dismissUpiOrder, { accountId, orderId: a.orderId })).toEqual({ ok: true });
+    expect((await alice.query(api.billing.status, { accountId })).upiOrders).toHaveLength(0);
+    const b = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!b.ok) throw new Error(b.message);
+    expect(b.orderId).not.toBe(a.orderId);
+    await alice.mutation(api.billing.submitUtr, { accountId, orderId: b.orderId, utr: UTR, proof: await shot(t) });
+    expect((await alice.mutation(api.billing.dismissUpiOrder, { accountId, orderId: b.orderId })).ok).toBe(false);
+    const { as } = await asAdmin(t, "admin");
+    const [row] = await as.query(api.admin.payments.upiQueue, { view: "review" });
+    await as.mutation(api.admin.payments.upiReject, { paymentId: row!.id, reason: "UTR not found" });
+    expect(await alice.mutation(api.billing.dismissUpiOrder, { accountId, orderId: b.orderId })).toEqual({ ok: true });
+    expect((await alice.query(api.billing.status, { accountId })).upiOrders).toHaveLength(0);
+    expect((await t.withIdentity(BOB).mutation(api.billing.dismissUpiOrder, { accountId, orderId: b.orderId })).ok).toBe(false);
+  });
+
   it("UPI_VPA=off hides UPI", async () => {
     vi.stubEnv("UPI_VPA", "off");
     const t = setupTest(modules);

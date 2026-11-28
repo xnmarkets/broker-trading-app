@@ -117,7 +117,7 @@ type UpiOrder = typeof upiOrderV.type;
 
 function upiOrdersOf(rows: Doc<"payments">[], now: number, cfg: UpiConfig | null): UpiOrder[] {
   return rows
-    .filter((r) => r.provider === "upi")
+    .filter((r) => r.provider === "upi" && r.dismissedAt === undefined)
     .flatMap((r): UpiOrder[] => {
       const base = {
         orderId: r.orderId,
@@ -342,6 +342,26 @@ export const openUpiOrder = internalMutation({
       provider: "upi",
     });
     return args.orderId;
+  },
+});
+
+/**
+ * The user closes a payment card: an order not paid yet is cancelled; a rejected one is hidden.
+ * Orders under review can't be closed (the money may already be on its way to us).
+ */
+export const dismissUpiOrder = mutation({
+  args: { accountId: v.string(), orderId: v.string() },
+  returns: v.union(v.object({ ok: v.literal(true) }), failV),
+  handler: async (ctx, { accountId, orderId }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return fail("Account not found.");
+    const row = await ctx.db.query("payments").withIndex("by_order", (q) => q.eq("orderId", orderId)).unique();
+    const owner = row ? await ctx.db.get(row.accountId) : null;
+    if (!row || row.provider !== "upi" || !owner || owner.owner !== acc.owner) return fail("Unknown order.");
+    if (row.status === "created" && row.utr) return fail("This payment is under review and can’t be closed.");
+    if (row.status !== "created" && row.status !== "failed") return fail("This payment is already complete.");
+    await ctx.db.patch(row._id, { status: "failed", dismissedAt: Date.now() });
+    return { ok: true as const };
   },
 });
 

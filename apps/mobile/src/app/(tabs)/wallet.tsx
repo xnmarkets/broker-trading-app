@@ -159,9 +159,9 @@ export default function Wallet() {
       if (!res.ok) throw new Error(res.message);
       setSheet(null);
       if (await openUpi(res.link)) {
-        toast({ tone: 'success', title: 'Finish in your UPI app', body: 'Then come back and enter the 12-digit UTR to get your funds.' });
+        toast({ tone: 'success', title: 'Complete the payment in your UPI app', body: 'Then enter the reference number below.' });
       } else {
-        toast({ tone: 'warn', title: 'Couldn’t open a UPI app', body: 'Open your UPI app once and finish setup, then tap Deposit again. Or pay the UPI ID shown and enter the UTR.' });
+        toast({ tone: 'warn', title: 'Couldn’t open a UPI app', body: 'Scan the QR or pay the UPI ID shown below.' });
       }
     } catch (e) {
       setError((e as Error).message || 'Couldn’t start the payment');

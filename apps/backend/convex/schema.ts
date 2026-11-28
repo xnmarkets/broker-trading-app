@@ -101,6 +101,8 @@ export const paymentFields = {
   submittedAt: v.optional(v.number()),
   /** UPI: screenshot of the payment the user uploaded with the UTR. */
   proofId: v.optional(v.id("_storage")),
+  /** UPI: the user closed this card in the app (cancelled before paying, or dismissed a rejection). */
+  dismissedAt: v.optional(v.number()),
   /** UPI: why an admin rejected it, shown to the user. */
   rejectReason: v.optional(v.string()),
 };
