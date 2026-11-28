@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { D, dec, minDepositFor, type LedgerEntry, type WalletSummary } from '@protrade/shared';
 import { api, convex } from '@/lib/convex';
@@ -55,6 +55,8 @@ export function AmountPicker({
   onChange,
   max,
   maxLabel = 'Max',
+  label,
+  hint,
 }: {
   presets: string[];
   value: string;
@@ -62,21 +64,37 @@ export function AmountPicker({
   /** Adds a chip that fills this amount. */
   max?: string;
   maxLabel?: string;
+  /** Shown above the box, e.g. "Enter amount". */
+  label?: string;
+  /** Shown under the chips, e.g. the allowed range. */
+  hint?: string;
 }) {
+  const input = useRef<TextInput>(null);
+  const [focused, setFocused] = useState(false);
   return (
     <View>
-      <View style={styles.amountBox}>
+      {label ? (
+        <Txt v="small" color={colors.textDim} style={{ marginBottom: space.sm, marginLeft: 2 }}>
+          {label}
+        </Txt>
+      ) : null}
+      <Pressable onPress={() => input.current?.focus()} style={[styles.amountBox, focused && { borderColor: colors.accent }]}>
         <Txt style={{ fontFamily: font.monoBold, fontSize: 30, color: colors.textDim }}>$</Txt>
         <TextInput
+          ref={input}
           value={value}
           onChangeText={(t) => onChange(t.replace(/[^\d.]/g, ''))}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           keyboardType="decimal-pad"
           style={styles.amountInput}
           selectTextOnFocus
           placeholder="0"
           placeholderTextColor={colors.textMute}
+          accessibilityLabel={label ?? 'Amount'}
         />
-      </View>
+        <Ionicons name="pencil" size={16} color={focused ? colors.accent : colors.textMute} style={styles.amountEdit} />
+      </Pressable>
       <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
         {presets.map((p) => (
           <Pressable
@@ -102,6 +120,11 @@ export function AmountPicker({
           </Pressable>
         ) : null}
       </View>
+      {hint ? (
+        <Txt v="small" color={colors.textMute} style={{ marginTop: space.sm, marginLeft: 2, fontSize: 11.5 }}>
+          {hint}
+        </Txt>
+      ) : null}
     </View>
   );
 }
@@ -349,10 +372,11 @@ const styles = StyleSheet.create({
     height: 76,
     borderRadius: radius.lg,
     backgroundColor: colors.surface2,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.borderStrong,
   },
   amountInput: { fontFamily: font.monoBold, fontSize: 34, color: colors.text, minWidth: 120, textAlign: 'center', paddingVertical: 0 },
+  amountEdit: { position: 'absolute', right: space.lg },
   preset: {
     flex: 1,
     height: 36,

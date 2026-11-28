@@ -19,7 +19,7 @@ import { ConnectionBanner } from '@/components/chrome';
 import { KycNotice } from '@/components/KycNotice';
 import { ManageOrderSheet, ManagePositionSheet, OrderCard, PositionCard } from '@/components/positions';
 import { Sheet } from '@/components/Sheet';
-import { openUpi, UpiOrders } from '@/components/UpiOrders';
+import { NO_APP, openUpi, UpiOrders, UpiPayCard } from '@/components/UpiOrders';
 import { AmountPicker, TransferSheet, WalletPickerSheet } from '@/components/wallet';
 import { Button, Chip, EmptyState, Segmented, Tag, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
@@ -150,25 +150,30 @@ export default function Wallet() {
   const validAmount = depositInfo?.enabled === true && depositUsd !== null && depositError === null;
   const depositPaise = depositInfo && depositUsd !== null ? depositUsd * depositInfo.paisePerUsd : null;
 
-  const deposit = async () => {
-    if (!cashId || !validAmount) return;
+  /** Creates (or reuses) the UPI order for this deposit amount; throws with a message. */
+  const ensureDeposit = async () => {
+    if (!cashId || !validAmount) throw new Error('Enter an amount.');
+    const res = await convex.action(api.billing.createUpiDepositOrder, { accountId: cashId, amount });
+    if (!res.ok) throw new Error(res.message);
+    return res;
+  };
+
+  const payDepositInApp = async () => {
     setBusy(true);
     setError(null);
     try {
-      const res = await convex.action(api.billing.createUpiDepositOrder, { accountId: cashId, amount });
-      if (!res.ok) throw new Error(res.message);
-      setSheet(null);
-      if (await openUpi(res.link)) {
-        toast({ tone: 'success', title: 'Complete the payment in your UPI app', body: 'Then enter the reference number below.' });
-      } else {
-        toast({ tone: 'warn', title: 'Couldn’t open a UPI app', body: 'Scan the QR or pay the UPI ID shown below.' });
-      }
+      const res = await ensureDeposit();
+      if (!(await openUpi(res.link))) setError(NO_APP);
     } catch (e) {
       setError((e as Error).message || 'Couldn’t start the payment');
     } finally {
       setBusy(false);
     }
   };
+
+  // The unpaid deposit order for exactly this amount, if one is open; otherwise the card creates it.
+  const currentDeposit =
+    depositPaise === null ? null : (depositOrders.find((o) => o.state === 'awaiting_utr' && o.amount === depositPaise) ?? null);
 
   // Withdrawals leave the fiat wallet, so what's available is simply what's sitting in it.
   const maxWithdraw = fiat?.available ?? '0.00';
@@ -253,8 +258,8 @@ export default function Wallet() {
           <Action icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
         </View>
 
-        {cashId && depositOrders.length ? (
-          <UpiOrders accountId={cashId} orders={depositOrders} vpa={depositInfo?.vpa ?? null} qrUrl={depositInfo?.qrUrl ?? null} />
+        {cashId && depositOrders.some((o) => o.state !== 'awaiting_utr') ? (
+          <UpiOrders accountId={cashId} orders={depositOrders.filter((o) => o.state !== 'awaiting_utr')} vpa={depositInfo?.vpa ?? null} qrUrl={depositInfo?.qrUrl ?? null} />
         ) : null}
 
         {fiat ? (
@@ -366,7 +371,7 @@ export default function Wallet() {
         visible={sheet === 'deposit'}
         onClose={() => setSheet(null)}
         title="Deposit"
-        subtitle="Pay with PhonePe, Google Pay, Paytm or any UPI app"
+        subtitle="Pay with any UPI app"
         footer={
           kycBlocked ? (
             <Button
@@ -378,27 +383,19 @@ export default function Wallet() {
                 if (kyc?.status !== 'pending') router.push('/kyc');
               }}
             />
-          ) : (
-            <Button
-              title={
-                depositInfo && !depositInfo.enabled
-                  ? 'Deposits unavailable'
-                  : validAmount && depositPaise !== null
-                    ? `Pay ${inr(depositPaise)} with UPI`
-                    : 'Enter an amount'
-              }
-              size="lg"
-              disabled={!validAmount}
-              loading={busy}
-              onPress={deposit}
-            />
-          )
+          ) : undefined
         }>
         {kycBlocked ? (
           <KycNotice action="deposit" status={kyc!.status} />
         ) : (
           <>
-            <AmountPicker presets={FUND_PRESETS} value={amount} onChange={(v) => setAmount(v.replace(/\..*/, ''))} />
+            <AmountPicker
+              presets={FUND_PRESETS}
+              value={amount}
+              onChange={(v) => setAmount(v.replace(/\..*/, ''))}
+              label="Enter amount or pick one"
+              hint={depositInfo ? `Min ${usd(String(depositInfo.minUsd))} · Max ${usd(String(depositInfo.maxUsd))}` : undefined}
+            />
             {depositInfo && !depositInfo.enabled ? (
               <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
                 Deposits aren’t available right now. Please try again later.
@@ -407,23 +404,37 @@ export default function Wallet() {
               <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
                 {depositError}
               </Txt>
-            ) : validAmount && depositPaise !== null ? (
-              <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
-                <Txt v="small">
-                  You get {usd(amount)} once we confirm your payment
-                </Txt>
-                <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(depositPaise)}</Txt>
-              </View>
+            ) : validAmount && depositPaise !== null && cashId && depositInfo ? (
+              <>
+                <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
+                  <Txt v="small">You get {usd(amount)}</Txt>
+                  <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(depositPaise)}</Txt>
+                </View>
+                <UpiPayCard
+                  // A new card per amount, so a half-filled form never carries over.
+                  key={depositPaise}
+                  style={{ marginTop: space.md }}
+                  accountId={cashId}
+                  order={currentDeposit}
+                  amount={depositPaise}
+                  vpa={depositInfo.vpa}
+                  payee={depositInfo.payee}
+                  qrUrl={depositInfo.qrUrl}
+                  ensureOrder={async () => (await ensureDeposit()).orderId}
+                  onPayApp={() => void payDepositInApp()}
+                  payBusy={busy}
+                  onSubmitted={() => setSheet(null)}
+                />
+              </>
             ) : null}
-            <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
-              Funds land in your Fiat Wallet. Transfer them to a trading wallet to trade. They can be used for trading in XN Markets only, have no cash
-              value and can’t be paid out to your bank.
-            </Txt>
             {error ? (
               <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
                 {error}
               </Txt>
             ) : null}
+            <Txt v="small" color={colors.textMute} style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
+              Credited to your Fiat Wallet once confirmed · For trading in XN Markets only, no cash value
+            </Txt>
           </>
         )}
       </Sheet>

@@ -193,6 +193,8 @@ export const depositInfo = query({
     enabled: v.boolean(),
     /** Merchant UPI ID deposits are paid to. */
     vpa: v.union(v.string(), v.null()),
+    /** Payee name sent in the UPI link. */
+    payee: v.union(v.string(), v.null()),
     /** Payment QR image, if an admin uploaded one. */
     qrUrl: v.union(v.string(), v.null()),
     paisePerUsd: v.number(),
@@ -203,7 +205,7 @@ export const depositInfo = query({
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, qrUrl, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
   },
 });
 

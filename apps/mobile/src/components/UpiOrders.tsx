@@ -99,11 +99,13 @@ type PayCardProps = {
   /** "Pay with UPI app": shown when given. */
   onPayApp?: () => void;
   payBusy?: boolean;
+  /** Called after the UTR and screenshot were accepted. */
+  onSubmitted?: () => void;
   style?: StyleProp<ViewStyle>;
 };
 
 /** One payment: pay in a UPI app or by QR / UPI ID, then submit the UTR and a screenshot. */
-export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, ensureOrder, onPayApp, payBusy, style }: PayCardProps) {
+export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, ensureOrder, onPayApp, payBusy, onSubmitted, style }: PayCardProps) {
   const [utr, setUtr] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -151,6 +153,7 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, ensure
       setUtr('');
       setShot(null);
       toast({ tone: 'success', title: 'Payment submitted', body: 'We’ll confirm it shortly.' });
+      onSubmitted?.();
     } catch (e) {
       setError((e as Error).message);
     } finally {
