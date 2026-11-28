@@ -57,6 +57,7 @@ export function AmountPicker({
   maxLabel = 'Max',
   label,
   hint,
+  currency = '$',
 }: {
   presets: string[];
   value: string;
@@ -68,6 +69,8 @@ export function AmountPicker({
   label?: string;
   /** Shown under the chips, e.g. the allowed range. */
   hint?: string;
+  /** Symbol in the box and on the chips. */
+  currency?: '$' | '₹';
 }) {
   const input = useRef<TextInput>(null);
   const [focused, setFocused] = useState(false);
@@ -79,7 +82,7 @@ export function AmountPicker({
         </Txt>
       ) : null}
       <Pressable onPress={() => input.current?.focus()} style={[styles.amountBox, focused && { borderColor: colors.accent }]}>
-        <Txt style={{ fontFamily: font.monoBold, fontSize: 30, color: colors.textDim }}>$</Txt>
+        <Txt style={{ fontFamily: font.monoBold, fontSize: 30, color: colors.textDim }}>{currency}</Txt>
         <TextInput
           ref={input}
           value={value}
@@ -105,7 +108,7 @@ export function AmountPicker({
             }}
             style={[styles.preset, value === p && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
             <Txt style={{ fontFamily: font.mono, fontSize: 12.5, color: value === p ? colors.text : colors.textDim }}>
-              {Number(p) >= 1000 ? `$${Number(p) / 1000}k` : `$${p}`}
+              {Number(p) >= 1000 ? `${currency}${Number(p) / 1000}k` : `${currency}${p}`}
             </Txt>
           </Pressable>
         ))}

@@ -6,7 +6,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import { recordRefund } from "../lib/aggregates";
 import { formatDay } from "../lib/billing";
 import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
-import { upiConfig, upiSource, VPA_RE } from "../lib/upi";
+import { depositRate, RATE_RE, upiConfig, upiSource, VPA_RE } from "../lib/upi";
 import { maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { applyRefundToPayment, refundActivity } from "../lib/refunds";
@@ -509,12 +509,14 @@ export const upiSettings = query({
     payee: v.union(v.string(), v.null()),
     source: v.union(v.literal("admin"), v.literal("env"), v.literal("default")),
     qrUrl: v.union(v.string(), v.null()),
+    /** Deposit rate: rupees per $1 credited. */
+    inrPerUsd: v.string(),
   }),
   handler: async (ctx) => {
     await requireAdmin(ctx, "payments.view");
     const app = await getAppConfig(ctx);
     const cfg = upiConfig(app);
-    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null };
+    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, inrPerUsd: depositRate(app) };
   },
 });
 
@@ -573,6 +575,29 @@ export const setUpiQr = mutation({
     await ctx.db.patch(doc._id, { upiQrId: storageId ?? undefined });
     if (old && old !== storageId) await ctx.storage.delete(old);
     await audit(ctx, me, { action: storageId ? "config.upi_qr" : "config.upi_qr_remove", targetType: "config", targetId: "upi" });
+    return null;
+  },
+});
+
+/** Sets the deposit rate: how many rupees buy $1 of balance. Applies to deposits started from now on. */
+export const setDepositRate = mutation({
+  args: { inrPerUsd: v.string(), reason: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { inrPerUsd, reason }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    const r = inrPerUsd.trim();
+    if (!RATE_RE.test(r) || Number(r) < 1 || Number(r) > 1000) throw invalid("Enter the rupees per $1, like 85 or 84.50.");
+    const doc = await ensureAppConfig(ctx);
+    const before = depositRate(doc);
+    await ctx.db.patch(doc._id, { inrPerUsd: r });
+    await audit(ctx, me, {
+      action: "config.deposit_rate",
+      targetType: "config",
+      targetId: "deposit_rate",
+      before: { inrPerUsd: before },
+      after: { inrPerUsd: r },
+      ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
+    });
     return null;
   },
 });

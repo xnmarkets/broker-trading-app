@@ -654,6 +654,8 @@ export default defineSchema({
     upiPayee: v.optional(v.string()),
     /** Payment QR image an admin uploaded, shown on the app's payment card. */
     upiQrId: v.optional(v.id("_storage")),
+    /** Deposit exchange rate: rupees per $1 credited, e.g. "85". Unset = 85. Set by an admin. */
+    inrPerUsd: v.optional(v.string()),
   }),
 
   legalDocs: defineTable({

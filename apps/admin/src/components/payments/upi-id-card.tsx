@@ -24,6 +24,9 @@ export function UpiIdCard() {
   const me = useMe();
   const s = useQuery(api.admin.payments.upiSettings);
   const save = useMutation(api.admin.payments.setUpi);
+  const saveRate = useMutation(api.admin.payments.setDepositRate);
+  const [rateOpen, setRateOpen] = useState(false);
+  const [rate, setRate] = useState("");
   const [open, setOpen] = useState(false);
   const [vpa, setVpa] = useState("");
   const [payee, setPayee] = useState("");
@@ -53,6 +56,7 @@ export function UpiIdCard() {
   const canEdit = me.can("settings.manage");
   const vpaOk = VPA_RE.test(vpa.trim());
   const payeeOk = payee.trim().length >= 2 && payee.trim().length <= 50;
+  const rateOk = /^\d{1,4}(\.\d{1,2})?$/.test(rate.trim()) && Number(rate) >= 1 && Number(rate) <= 1000;
 
   if (s === undefined) return <Skeleton className="mb-4 h-20 rounded-lg" />;
 
@@ -65,6 +69,21 @@ export function UpiIdCard() {
           {s.vpa ? <CopyId value={s.vpa} short={false} /> : <span className="text-sm text-destructive">UPI is off</span>}
           {s.payee && <span className="text-sm text-muted-foreground">· {s.payee}</span>}
           <Badge variant="outline">{SOURCE_LABEL[s.source]}</Badge>
+        </div>
+        <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+          Deposit rate <span className="font-mono text-foreground">₹{s.inrPerUsd} = $1</span>
+          {canEdit && (
+            <button
+              type="button"
+              className="text-primary underline-offset-4 hover:underline"
+              onClick={() => {
+                setRate(s.inrPerUsd);
+                setRateOpen(true);
+              }}
+            >
+              Change
+            </button>
+          )}
         </div>
       </div>
       <div className="flex items-center gap-3">
@@ -102,6 +121,29 @@ export function UpiIdCard() {
           <Pencil /> Change UPI ID
         </Button>
       )}
+      <ActionDialog
+        open={rateOpen}
+        onOpenChange={setRateOpen}
+        title="Change the deposit rate"
+        description="How many rupees buy $1 of balance. Users pay the rupees they enter and get this many dollars. Applies to deposits started from now on; ones already started keep their amount."
+        preview={rateOk ? <>₹1,000 will credit <b>${(Math.floor((1000 / Number(rate)) * 100) / 100).toFixed(2)}</b>.</> : null}
+        confirmLabel="Save rate"
+        disabled={!rateOk}
+        requireReason={false}
+        reasonLabel="Note (optional, saved in the audit log)"
+        reasonPlaceholder="e.g. Updated to today's rate"
+        onConfirm={(reason) => saveRate({ inrPerUsd: rate.trim(), ...(reason ? { reason } : {}) })}
+        successMessage="Deposit rate updated"
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="deposit-rate">Rupees per $1</Label>
+          <div className="relative">
+            <span className="absolute top-1/2 left-3 -translate-y-1/2 text-muted-foreground">₹</span>
+            <Input id="deposit-rate" value={rate} onChange={(e) => setRate(e.target.value.replace(/[^\d.]/g, ""))} placeholder="85" className="num pl-7" inputMode="decimal" />
+          </div>
+          {rate.trim() !== "" && !rateOk && <p className="text-xs text-destructive">Enter a number between 1 and 1000, like 85 or 84.50.</p>}
+        </div>
+      </ActionDialog>
       <ActionDialog
         open={open}
         onOpenChange={setOpen}

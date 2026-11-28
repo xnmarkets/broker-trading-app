@@ -89,22 +89,40 @@ describe("direct UPI", () => {
     expect((await as.query(api.admin.payments.upiQueue, { view: "review" }))[0]!.utr).toBe("512345678901");
   });
 
-  it("deposit over UPI: credited only after admin approval", async () => {
+  it("deposit over UPI: pay ₹X, credited at the rate only after admin approval", async () => {
     const t = setupTest(modules);
     const alice = t.withIdentity(ALICE);
     const accountId = await claim(t);
     const before = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
     const order = await alice.action(api.billing.createUpiDepositOrder, { accountId, amount: "5000" });
     if (!order.ok) throw new Error(order.message);
-    expect(order).toMatchObject({ amount: 5000, credit: "5000.00" });
+    // ₹5,000 at the default ₹85 = $1 → $58.82 (rounded down); the UPI amount is exactly ₹5,000.
+    expect(order).toMatchObject({ amount: 500_000, credit: "58.82" });
+    expect(order.link).toContain("am=5000.00");
     expect(order.link).toContain("tn=XN%20Deposit%20");
     await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: UTR, proof: await shot(t) });
-    expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]).toMatchObject({ plan: "funds", state: "review", credit: "5000.00" });
+    expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]).toMatchObject({ plan: "funds", state: "review", credit: "58.82" });
     const { as } = await asAdmin(t, "finance");
     const [row] = await as.query(api.admin.payments.upiQueue, { view: "review" });
     await as.mutation(api.admin.payments.upiApprove, { paymentId: row!.id });
     const after = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
-    expect(Number(after) - Number(before)).toBe(5000);
+    expect(Number(after) - Number(before)).toBeCloseTo(58.82, 2);
+  });
+
+  it("an admin sets the deposit rate; new deposits use it", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    expect((await alice.query(api.billing.depositInfo, {})).inrPerUsd).toBe("85");
+    const { as: finance } = await asAdmin(t, "finance");
+    await expectCode(finance.mutation(api.admin.payments.setDepositRate, { inrPerUsd: "90" }), "FORBIDDEN");
+    const { as } = await asAdmin(t, "admin");
+    await expectCode(as.mutation(api.admin.payments.setDepositRate, { inrPerUsd: "0" }), "INVALID");
+    await as.mutation(api.admin.payments.setDepositRate, { inrPerUsd: "100" });
+    expect((await alice.query(api.billing.depositInfo, {})).inrPerUsd).toBe("100");
+    const order = await alice.action(api.billing.createUpiDepositOrder, { accountId, amount: "5000" });
+    expect(order).toMatchObject({ ok: true, amount: 500_000, credit: "50.00" });
+    expect(await alice.action(api.billing.createUpiDepositOrder, { accountId, amount: "5" })).toMatchObject({ ok: false });
   });
 
   it("tapping Pay again reuses the waiting order; a different amount replaces it", async () => {
@@ -150,7 +168,7 @@ describe("direct UPI", () => {
     const { as } = await asAdmin(t, "admin");
     await expectCode(as.mutation(api.admin.payments.setUpi, { vpa: "not-a-upi-id", payee: "XN Markets" }), "INVALID");
     await as.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets", reason: "PhonePe accepts it" });
-    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null });
+    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, inrPerUsd: "85" });
     expect((await alice.query(api.billing.plans, {})).upi?.vpa).toBe("8349418367@ybl");
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);

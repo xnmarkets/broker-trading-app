@@ -140,7 +140,7 @@ export const config = query({
   returns: configV,
   handler: async (ctx) => {
     await requireAdmin(ctx, "dashboard.view");
-    const { upiVpa: _vpa, upiPayee: _payee, upiQrId: _qr, ...cfg } = await getAppConfig(ctx);
+    const { upiVpa: _vpa, upiPayee: _payee, upiQrId: _qr, inrPerUsd: _rate, ...cfg } = await getAppConfig(ctx);
     return cfg;
   },
 });
@@ -173,6 +173,7 @@ export const saveConfig = mutation({
       ...(stored.upiVpa !== undefined ? { upiVpa: stored.upiVpa } : {}),
       ...(stored.upiPayee !== undefined ? { upiPayee: stored.upiPayee } : {}),
       ...(stored.upiQrId !== undefined ? { upiQrId: stored.upiQrId } : {}),
+      ...(stored.inrPerUsd !== undefined ? { inrPerUsd: stored.inrPerUsd } : {}),
     };
     await ctx.db.replace(doc._id, next);
     const d = diff(before, next);

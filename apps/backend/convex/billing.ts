@@ -11,9 +11,9 @@ import { ownedAccount, viewerId } from "./lib/auth";
 import { accountById, ledger, notify } from "./lib/engine";
 import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
-import { dec, money } from "@protrade/shared";
+import { D, dec, money } from "@protrade/shared";
 import { paymentFields, paymentStatus } from "./schema";
-import { normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
+import { depositRate, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
@@ -31,13 +31,13 @@ const MAX_ORDERS_PER_HOUR = 10;
 /** `plan` of a payment that buys virtual demo funds instead of Pro. */
 export const FUNDS_PLAN = "funds";
 /**
- * Price of virtual demo funds: paise per virtual $1 ($10,000 = ₹100). Demo funds have no cash value
- * and are never paid out; this is a purchase of practice money, like an in-app top-up.
+ * Paise per $1 on deposits made before the rupee deposit flow (their rows have no `credit`). New
+ * deposits are entered in rupees and credited at the admin-set rate (lib/upi.ts depositRate).
  */
 export const DEPOSIT_PAISE_PER_USD = 1;
-/** Smallest and largest single deposit, in virtual USD (UPI's minimum is ₹1). */
-export const DEPOSIT_MIN_USD = 100;
-export const DEPOSIT_MAX_USD = 100_000;
+/** Smallest and largest single deposit, in whole rupees. */
+export const DEPOSIT_MIN_INR = 10;
+export const DEPOSIT_MAX_INR = 100_000;
 
 /** Active plans from the `plans` table (the admin edits them), in display order. */
 export const plans = query({
@@ -197,15 +197,16 @@ export const depositInfo = query({
     payee: v.union(v.string(), v.null()),
     /** Payment QR image, if an admin uploaded one. */
     qrUrl: v.union(v.string(), v.null()),
-    paisePerUsd: v.number(),
-    minUsd: v.number(),
-    maxUsd: v.number(),
+    /** Rupees per $1 credited. */
+    inrPerUsd: v.string(),
+    minInr: v.number(),
+    maxInr: v.number(),
   }),
   handler: async (ctx) => {
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, paisePerUsd: DEPOSIT_PAISE_PER_USD, minUsd: DEPOSIT_MIN_USD, maxUsd: DEPOSIT_MAX_USD };
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, inrPerUsd: depositRate(app), minInr: DEPOSIT_MIN_INR, maxInr: DEPOSIT_MAX_INR };
   },
 });
 
@@ -260,6 +261,7 @@ export const createUpiOrder = action({
 
 /** Starts a direct UPI order for funds. They're credited only after an admin confirms the UTR. */
 export const createUpiDepositOrder = action({
+  /** `amount`: whole rupees the user pays. */
   args: { accountId: v.string(), amount: v.string() },
   returns: v.union(
     v.object({ ok: v.literal(true), orderId: v.string(), amount: v.number(), credit: v.string(), vpa: v.string(), payee: v.string(), link: v.string() }),
@@ -504,7 +506,7 @@ type DepositGuard =
   | { ok: false; message: string }
   | { ok: true; id: Id<"accounts">; recentOrders: number; paise: number; credit: string };
 
-/** Checks an account may deposit this amount now, and prices it. Null = not the owner's account. */
+/** Checks an account may deposit these rupees now, and works out the $ credit. Null = not the owner's account. */
 export const depositGuard = internalQuery({
   args: { accountId: v.string(), owner: v.string(), amount: v.string() },
   returns: v.union(
@@ -519,13 +521,17 @@ export const depositGuard = internalQuery({
     if (acc.demo) return no("Switch to your live account to deposit.");
     if (acc.status !== "ACTIVE") return no("Your account is blocked. Contact support.");
     if (await needsKyc(ctx, acc)) return no("Verify your identity (KYC) before you deposit.");
-    if (!/^\d{1,9}$/.test(amount)) return no("Enter a whole-dollar amount.");
-    const usd = Number(amount);
-    if (usd < DEPOSIT_MIN_USD || usd > DEPOSIT_MAX_USD) {
-      return no(`Deposit between $${DEPOSIT_MIN_USD.toLocaleString("en-US")} and $${DEPOSIT_MAX_USD.toLocaleString("en-US")}.`);
+    if (!/^\d{1,9}$/.test(amount)) return no("Enter a whole-rupee amount.");
+    const inr = Number(amount);
+    if (inr < DEPOSIT_MIN_INR || inr > DEPOSIT_MAX_INR) {
+      return no(`Deposit between ₹${DEPOSIT_MIN_INR.toLocaleString("en-IN")} and ₹${DEPOSIT_MAX_INR.toLocaleString("en-IN")}.`);
     }
-    const cap = (await getAppConfig(ctx)).maxVirtualBalance;
-    if (dec(acc.balance).plus(usd).gt(cap)) return no(`Balance is capped at $${Number(cap).toLocaleString("en-US")}.`);
+    const app = await getAppConfig(ctx);
+    // Credited at the current rate, rounded down to the cent; fixed on the order when it's created.
+    const credit = dec(inr).div(depositRate(app)).toDecimalPlaces(2, D.ROUND_DOWN);
+    if (credit.lte(0)) return no("That amount is too small.");
+    const cap = app.maxVirtualBalance;
+    if (dec(acc.balance).plus(credit).gt(cap)) return no(`Balance is capped at $${Number(cap).toLocaleString("en-US")}.`);
     const since = Date.now() - 3600_000;
     const recent = await ctx.db
       .query("payments")
@@ -536,8 +542,8 @@ export const depositGuard = internalQuery({
       ok: true as const,
       id: acc._id,
       recentOrders: recent.filter((r) => r._creationTime > since).length,
-      paise: usd * DEPOSIT_PAISE_PER_USD,
-      credit: money(usd),
+      paise: inr * 100,
+      credit: money(credit),
     };
   },
 });

@@ -11,6 +11,16 @@ import { env } from "../_generated/server";
 const DEFAULT_VPA = "paytm.sly34ap@pty";
 const DEFAULT_PAYEE = "XN Markets";
 
+/** Rupees per $1 credited on a deposit, until an admin sets one (appConfig.inrPerUsd). */
+export const DEFAULT_INR_PER_USD = "85";
+/** A rate like 85 or 84.50, between 1 and 1000. */
+export const RATE_RE = /^\d{1,4}(\.\d{1,2})?$/;
+
+export function depositRate(app: { inrPerUsd?: string }): string {
+  const r = app.inrPerUsd;
+  return r && RATE_RE.test(r) && Number(r) >= 1 && Number(r) <= 1000 ? r : DEFAULT_INR_PER_USD;
+}
+
 /** Unsubmitted UPI orders expire after this long. */
 export const UPI_ORDER_TTL_MS = 24 * 3600_000;
 

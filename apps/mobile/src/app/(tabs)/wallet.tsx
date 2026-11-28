@@ -35,7 +35,8 @@ import { colors, font, pnlColor, radius, space } from '@/theme';
 // are trading on with its open positions. The full list of transactions lives on /history, so the
 // balance and the actions aren't buried under it.
 
-const FUND_PRESETS = ['1000', '5000', '10000', '25000'];
+/** Deposit presets, in rupees. */
+const FUND_PRESETS = ['500', '1000', '5000', '10000'];
 const WITHDRAW_PRESETS = ['100', '500', '1000', '5000'];
 /** Presets below the account's minimum would always be rejected, so they are dropped. */
 const RESET_PRESETS = ['1000', '10000', '50000', '100000'];
@@ -77,7 +78,8 @@ export default function Wallet() {
   const [hidden, setHidden] = useState(false);
   const [tab, setTab] = useState<'open' | 'pending'>('open');
   const [symbol, setSymbol] = useState<string | null>(null);
-  const [amount, setAmount] = useState('5000');
+  /** Deposit amount in whole rupees: exactly what the user pays over UPI. */
+  const [amount, setAmount] = useState('1000');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [resetTo, setResetTo] = useState('10000');
   const [busy, setBusy] = useState(false);
@@ -138,17 +140,21 @@ export default function Wallet() {
   };
 
   const isAmount = (v: string) => /^\d+(\.\d{1,2})?$/.test(v) && Number(v) > 0;
-  const depositUsd = /^\d+$/.test(amount) ? Number(amount) : null;
+  const depositInr = /^\d+$/.test(amount) ? Number(amount) : null;
   const depositError =
-    !depositInfo || depositUsd === null
+    !depositInfo || depositInr === null
       ? null
-      : depositUsd < depositInfo.minUsd
-        ? `Minimum deposit is ${usd(String(depositInfo.minUsd))}`
-        : depositUsd > depositInfo.maxUsd
-          ? `Maximum deposit is ${usd(String(depositInfo.maxUsd))}`
+      : depositInr < depositInfo.minInr
+        ? `Minimum deposit is ${inr(depositInfo.minInr * 100)}`
+        : depositInr > depositInfo.maxInr
+          ? `Maximum deposit is ${inr(depositInfo.maxInr * 100)}`
           : null;
-  const validAmount = depositInfo?.enabled === true && depositUsd !== null && depositError === null;
-  const depositPaise = depositInfo && depositUsd !== null ? depositUsd * depositInfo.paisePerUsd : null;
+  const validAmount = depositInfo?.enabled === true && depositInr !== null && depositError === null;
+  /** What the user pays, in paise: exactly the rupees in the box. */
+  const depositPaise = depositInr !== null ? depositInr * 100 : null;
+  /** What gets credited, at the admin-set rate, rounded down to the cent (the server does the same). */
+  const depositCredit =
+    depositInfo && depositInr !== null ? (Math.floor((depositInr / Number(depositInfo.inrPerUsd)) * 100 + 1e-9) / 100).toFixed(2) : null;
 
   /** Creates (or reuses) the UPI order for this deposit amount; throws with a message. */
   const ensureDeposit = async () => {
@@ -391,10 +397,11 @@ export default function Wallet() {
           <>
             <AmountPicker
               presets={FUND_PRESETS}
+              currency="₹"
               value={amount}
               onChange={(v) => setAmount(v.replace(/\..*/, ''))}
               label="Enter amount or pick one"
-              hint={depositInfo ? `Min ${usd(String(depositInfo.minUsd))} · Max ${usd(String(depositInfo.maxUsd))}` : undefined}
+              hint={depositInfo ? `Min ${inr(depositInfo.minInr * 100)} · Max ${inr(depositInfo.maxInr * 100)} · ₹${depositInfo.inrPerUsd} = $1` : undefined}
             />
             {depositInfo && !depositInfo.enabled ? (
               <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
@@ -407,8 +414,8 @@ export default function Wallet() {
             ) : validAmount && depositPaise !== null && cashId && depositInfo ? (
               <>
                 <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
-                  <Txt v="small">You get {usd(amount)}</Txt>
-                  <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(depositPaise)}</Txt>
+                  <Txt v="small">You get</Txt>
+                  <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{depositCredit ? usd(depositCredit) : '—'}</Txt>
                 </View>
                 <UpiPayCard
                   // A new card per amount, so a half-filled form never carries over.
