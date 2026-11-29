@@ -18,15 +18,22 @@ export const ACCOUNT_TYPE_INFO: Record<
     suitableFor: 'Scalping / low cost',
     minDeposit: 'From $1,000 per deposit',
   },
-  raw: { name: 'Raw Spread', spreadFrom: '0.0 pips', commission: 'Lower commission, from $2.50 per lot per side', execution: 'Market', suitableFor: 'Advanced traders' },
+  raw: {
+    name: 'Raw Spread',
+    spreadFrom: '0.0 pips',
+    commission: 'Lower commission, from $2.50 per lot per side',
+    execution: 'Market',
+    suitableFor: 'Advanced traders',
+    minDeposit: 'From $1,500 per deposit',
+  },
 };
 
 /**
- * Minimum a single deposit must be, per account type ('0' = no minimum). Zero Spread trades at
- * 0.0 pips with commission instead, so it is offered as a funded account with a $1,000 floor on
- * every deposit into it.
+ * Minimum a single deposit must be, per account type ('0' = no minimum). Zero Spread and Raw Spread
+ * trade at 0.0 pips with commission instead, so they're funded accounts with a floor on every
+ * deposit into them: $1,000 for Zero, $1,500 for Raw.
  */
-export const MIN_DEPOSIT: Record<AccountType, string> = { standard: '0', zero: '1000', raw: '0' };
+export const MIN_DEPOSIT: Record<AccountType, string> = { standard: '0', zero: '1000', raw: '1500' };
 
 /** The deposit floor for an account; a type that has not been picked yet is priced as Standard. */
 export function minDepositFor(type: AccountType | null | undefined): string {

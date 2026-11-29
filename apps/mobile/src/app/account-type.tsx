@@ -104,8 +104,9 @@ export default function AccountTypeScreen() {
 
         <Txt v="small" style={{ marginTop: space.lg, fontSize: 11.5, lineHeight: 16 }}>
           Spreads float with the market and widen around high-impact news and the daily rollover. Commission is charged per lot when a trade opens and again
-          when it closes. Pricing for {REF} shown; gold, oil and other symbols have their own rates (tap ⓘ on any symbol). Zero Spread is a funded account:
-          each deposit into it must be at least ${Number(minDepositFor('zero')).toLocaleString('en-US')}.
+          when it closes. Pricing for {REF} shown; gold, oil and other symbols have their own rates (tap ⓘ on any symbol). Zero Spread and Raw Spread are funded
+          accounts: each deposit must be at least ${Number(minDepositFor('zero')).toLocaleString('en-US')} into Zero and{' '}
+          ${Number(minDepositFor('raw')).toLocaleString('en-US')} into Raw.
         </Txt>
         {open > 0 && picked !== current ? (
           <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
