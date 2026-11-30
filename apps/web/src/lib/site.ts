@@ -19,7 +19,7 @@ export const site = {
   email: "support@xnmarkets.app",
   startingBalance: "$10,000",
   /** Set NEXT_PUBLIC_APK_URL on Vercel to point at the hosted build from `pnpm get-apk`. */
-  apkUrl: process.env.NEXT_PUBLIC_APK_URL ?? "/downloads/xn-markets.apk",
+  apkUrl: process.env.NEXT_PUBLIC_APK_URL ?? "/releases/xn-markets-1.0.0-20261201-0044.apk",
   apkVersion: process.env.NEXT_PUBLIC_APK_VERSION ?? "1.0.0",
   playStoreUrl: process.env.NEXT_PUBLIC_PLAY_STORE_URL ?? "",
 } as const;
