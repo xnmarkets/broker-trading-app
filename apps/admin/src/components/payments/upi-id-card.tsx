@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ImageUp, Loader2, Pencil, Smartphone, Trash2 } from "lucide-react";
+import { ImageUp, Landmark, Loader2, Pencil, Smartphone, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ActionDialog } from "@/components/common/action-dialog";
@@ -16,6 +16,11 @@ import { api, type Id } from "@/lib/convex";
 import { errorMessage } from "@/lib/errors";
 
 const VPA_RE = /^[\w.-]{2,256}@[a-zA-Z][\w.-]{1,63}$/;
+const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+const ACCOUNT_NO_RE = /^\d{9,18}$/;
+
+type Bank = { holder: string; accountNumber: string; ifsc: string; bankName: string; branch: string };
+const EMPTY_BANK: Bank = { holder: "", accountNumber: "", ifsc: "", bankName: "", branch: "" };
 
 const SOURCE_LABEL = { admin: "Set in admin", env: "From UPI_VPA env", default: "Built-in default" } as const;
 
@@ -37,6 +42,10 @@ export function UpiIdCard() {
   const setQr = useMutation(api.admin.payments.setUpiQr);
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const saveBank = useMutation(api.admin.payments.setBankAccount);
+  const [bankOpen, setBankOpen] = useState(false);
+  const [bank, setBank] = useState<Bank>(EMPTY_BANK);
+  const setField = (k: keyof Bank) => (e: React.ChangeEvent<HTMLInputElement>) => setBank((b) => ({ ...b, [k]: e.target.value }));
 
   const uploadQr = async (file: File) => {
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return toast.error("Choose a PNG or JPG image.");
@@ -62,6 +71,21 @@ export function UpiIdCard() {
   const rateValid = (r: string) => /^\d{1,4}(\.\d{1,2})?$/.test(r.trim()) && Number(r) >= 1 && Number(r) <= 1000;
   const rateOk = rateValid(rate);
   const wRateOk = rateValid(wRate);
+  const bankClean: Bank = {
+    holder: bank.holder.trim(),
+    accountNumber: bank.accountNumber.replace(/\s/g, ""),
+    ifsc: bank.ifsc.replace(/\s/g, "").toUpperCase(),
+    bankName: bank.bankName.trim(),
+    branch: bank.branch.trim(),
+  };
+  const bankErr = {
+    holder: bankClean.holder.length < 2 || bankClean.holder.length > 80,
+    accountNumber: !ACCOUNT_NO_RE.test(bankClean.accountNumber),
+    ifsc: !IFSC_RE.test(bankClean.ifsc),
+    bankName: bankClean.bankName.length < 2 || bankClean.bankName.length > 80,
+    branch: bankClean.branch.length < 2 || bankClean.branch.length > 120,
+  };
+  const bankOk = !Object.values(bankErr).some(Boolean);
 
   if (s === undefined) return <Skeleton className="mb-4 h-20 rounded-lg" />;
 
@@ -103,6 +127,38 @@ export function UpiIdCard() {
               }}
             >
               Change
+            </button>
+          )}
+        </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Landmark className="size-3.5" />
+          Bank account
+          {s.bank ? (
+            <span className="font-mono text-foreground">
+              {s.bank.bankName} · A/c {s.bank.accountNumber} · IFSC {s.bank.ifsc} · {s.bank.branch} · {s.bank.holder}
+            </span>
+          ) : (
+            <span>not set (the app shows only UPI)</span>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              className="text-primary underline-offset-4 hover:underline"
+              onClick={() => {
+                setBank(s.bank ?? EMPTY_BANK);
+                setBankOpen(true);
+              }}
+            >
+              {s.bank ? "Change" : "Add"}
+            </button>
+          )}
+          {canEdit && s.bank && (
+            <button
+              type="button"
+              className="text-destructive underline-offset-4 hover:underline"
+              onClick={() => void saveBank({ bank: null }).then(() => toast.success("Bank account removed"), (e) => toast.error(errorMessage(e)))}
+            >
+              Remove
             </button>
           )}
         </div>
@@ -186,6 +242,43 @@ export function UpiIdCard() {
             <Input id="withdraw-rate" value={wRate} onChange={(e) => setWRate(e.target.value.replace(/[^\d.]/g, ""))} placeholder="83" className="num pl-7" inputMode="decimal" />
           </div>
           {wRate.trim() !== "" && !wRateOk && <p className="text-xs text-destructive">Enter a number between 1 and 1000, like 83 or 82.50.</p>}
+        </div>
+      </ActionDialog>
+      <ActionDialog
+        open={bankOpen}
+        onOpenChange={setBankOpen}
+        title={s.bank ? "Change the bank account" : "Add a bank account"}
+        description="Shown in the app under the UPI ID (“Show bank account details”), so users can pay by NEFT / IMPS / RTGS. They submit the transfer’s reference number like a UTR, and you check it against this account’s statement."
+        preview={bankOk ? <>Users will pay into <b className="font-mono">A/c {bankClean.accountNumber}</b> at {bankClean.bankName}, IFSC <b className="font-mono">{bankClean.ifsc}</b>.</> : null}
+        confirmLabel="Save bank account"
+        disabled={!bankOk}
+        requireReason={false}
+        reasonLabel="Note (optional, saved in the audit log)"
+        reasonPlaceholder="e.g. Added the current account"
+        onConfirm={(reason) => saveBank({ bank: bankClean, ...(reason ? { reason } : {}) })}
+        successMessage="Bank account saved"
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="bank-holder">Account holder name</Label>
+          <Input id="bank-holder" value={bank.holder} onChange={setField("holder")} placeholder="XN Markets Pvt Ltd" maxLength={80} autoComplete="off" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="bank-number">Account number</Label>
+          <Input id="bank-number" value={bank.accountNumber} onChange={(e) => setBank((b) => ({ ...b, accountNumber: e.target.value.replace(/[^\d]/g, "") }))} placeholder="50100123456789" className="font-mono" inputMode="numeric" maxLength={18} autoComplete="off" />
+          {bank.accountNumber !== "" && bankErr.accountNumber && <p className="text-xs text-destructive">9–18 digits.</p>}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="bank-ifsc">IFSC code</Label>
+          <Input id="bank-ifsc" value={bank.ifsc} onChange={(e) => setBank((b) => ({ ...b, ifsc: e.target.value.toUpperCase() }))} placeholder="HDFC0001234" className="font-mono" maxLength={11} autoComplete="off" />
+          {bank.ifsc !== "" && bankErr.ifsc && <p className="text-xs text-destructive">11 characters, like HDFC0001234 (the 5th is a zero).</p>}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="bank-name">Bank name</Label>
+          <Input id="bank-name" value={bank.bankName} onChange={setField("bankName")} placeholder="HDFC Bank" maxLength={80} autoComplete="off" />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="bank-branch">Branch</Label>
+          <Input id="bank-branch" value={bank.branch} onChange={setField("branch")} placeholder="Andheri East, Mumbai" maxLength={120} autoComplete="off" />
         </div>
       </ActionDialog>
       <ActionDialog

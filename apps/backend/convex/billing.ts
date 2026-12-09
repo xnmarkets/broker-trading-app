@@ -12,7 +12,7 @@ import { accountById, ledger, notify } from "./lib/engine";
 import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { D, dec, money } from "@protrade/shared";
-import { paymentFields, paymentStatus } from "./schema";
+import { bankAccountV, paymentFields, paymentStatus } from "./schema";
 import { depositRate, withdrawRate, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
 
@@ -46,7 +46,7 @@ export const plans = query({
     enabled: v.boolean(),
     couponsEnabled: v.boolean(),
     /** Where UPI payments go (null = payments off). */
-    upi: v.union(v.null(), v.object({ vpa: v.string(), payee: v.string(), qrUrl: v.union(v.string(), v.null()) })),
+    upi: v.union(v.null(), v.object({ vpa: v.string(), payee: v.string(), qrUrl: v.union(v.string(), v.null()), bank: v.union(bankAccountV, v.null()) })),
     plans: v.array(
       v.object({
         id: v.string(),
@@ -66,7 +66,7 @@ export const plans = query({
     return {
       enabled,
       couponsEnabled: app.couponsEnabled,
-      upi: enabled && upi ? { ...upi, qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null } : null,
+      upi: enabled && upi ? { ...upi, qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, bank: app.bankAccount ?? null } : null,
       plans: (await allPlans(ctx))
         .filter((p) => p.active)
         .map((p) => ({
@@ -197,6 +197,8 @@ export const depositInfo = query({
     payee: v.union(v.string(), v.null()),
     /** Payment QR image, if an admin uploaded one. */
     qrUrl: v.union(v.string(), v.null()),
+    /** Bank account to pay into instead of UPI, if an admin set one. */
+    bank: v.union(bankAccountV, v.null()),
     /** Rupees per $1 credited. */
     inrPerUsd: v.string(),
     /** Rupees paid out per $1 withdrawn. */
@@ -208,7 +210,7 @@ export const depositInfo = query({
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: DEPOSIT_MIN_INR, maxInr: DEPOSIT_MAX_INR };
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: DEPOSIT_MIN_INR, maxInr: DEPOSIT_MAX_INR };
   },
 });
 
@@ -397,7 +399,7 @@ export const submitUtr = mutation({
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return fail("Account not found.");
     const u = normalizeUtr(utr);
-    if (!u) return fail("Enter the 12-digit UTR / UPI reference number from your UPI app.");
+    if (!u) return fail("Enter the 12-digit UPI reference (UTR), or the 16–22 character reference of your bank transfer.");
     const meta = await ctx.db.system.get("_storage", proof);
     if (!meta) return fail("The screenshot didn’t upload. Add it again.");
     if (meta.size > PROOF_MAX_BYTES) return fail("The screenshot must be 10 MB or smaller.");

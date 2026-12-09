@@ -190,7 +190,7 @@ export default function Pro() {
             {accountId && pending.length ? (
               <View style={{ gap: space.sm, marginTop: space.xl }}>
                 {pending.map((o) => (
-                  <UpiPayCard key={o.orderId} accountId={accountId} order={o} amount={o.amount} vpa={billing.upi?.vpa ?? null} qrUrl={billing.upi?.qrUrl ?? null} />
+                  <UpiPayCard key={o.orderId} accountId={accountId} order={o} amount={o.amount} vpa={billing.upi?.vpa ?? null} qrUrl={billing.upi?.qrUrl ?? null} bank={billing.upi?.bank ?? null} />
                 ))}
               </View>
             ) : null}
@@ -208,6 +208,7 @@ export default function Pro() {
                   vpa={billing.upi.vpa}
                   payee={billing.upi.payee}
                   qrUrl={billing.upi.qrUrl}
+                  bank={billing.upi.bank}
                   ensureOrder={async () => (await ensureOrder()).orderId}
                   onPayApp={() => void payInApp()}
                   payBusy={payBusy}

@@ -74,8 +74,37 @@ export function upiRef(): string {
 export const PROOF_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
 export const PROOF_MAX_BYTES = 10 * 1024 * 1024;
 
-/** UTRs (UPI reference numbers) are 12 digits. */
+/**
+ * UTRs: UPI and IMPS references are 12 digits; NEFT and RTGS references (bank transfers to the
+ * account details) are 16–22 letters and digits, e.g. SBIN425123456789.
+ */
 export function normalizeUtr(raw: string): string | null {
-  const u = raw.replace(/\s/g, "");
-  return /^\d{12}$/.test(u) ? u : null;
+  const u = raw.replace(/\s/g, "").toUpperCase();
+  return /^\d{12}$/.test(u) || /^[A-Z0-9]{16,22}$/.test(u) ? u : null;
+}
+
+/** Bank account users can pay into instead of UPI (NEFT / IMPS / RTGS), set by an admin. */
+export type BankAccount = { holder: string; accountNumber: string; ifsc: string; bankName: string; branch: string };
+
+/** IFSC: 4 letters, a zero, then 6 letters or digits (e.g. SBIN0001234). */
+export const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+/** Indian bank account numbers are 9–18 digits. */
+export const ACCOUNT_NO_RE = /^\d{9,18}$/;
+
+/** Cleans and checks bank details; returns the error to show, or the cleaned details. */
+export function cleanBankAccount(b: BankAccount): { ok: true; bank: BankAccount } | { ok: false; message: string } {
+  const text = (s: string) => s.trim().replace(/\s+/g, " ");
+  const bank: BankAccount = {
+    holder: text(b.holder),
+    accountNumber: b.accountNumber.replace(/\s/g, ""),
+    ifsc: b.ifsc.replace(/\s/g, "").toUpperCase(),
+    bankName: text(b.bankName),
+    branch: text(b.branch),
+  };
+  if (bank.holder.length < 2 || bank.holder.length > 80) return { ok: false, message: "Account holder name: 2–80 characters." };
+  if (!ACCOUNT_NO_RE.test(bank.accountNumber)) return { ok: false, message: "Account number: 9–18 digits." };
+  if (!IFSC_RE.test(bank.ifsc)) return { ok: false, message: "IFSC looks like SBIN0001234 (11 characters)." };
+  if (bank.bankName.length < 2 || bank.bankName.length > 80) return { ok: false, message: "Bank name: 2–80 characters." };
+  if (bank.branch.length < 2 || bank.branch.length > 120) return { ok: false, message: "Branch: 2–120 characters." };
+  return { ok: true, bank };
 }

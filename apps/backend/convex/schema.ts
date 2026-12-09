@@ -3,6 +3,9 @@ import { v } from "convex/values";
 
 // Money and prices are decimal strings everywhere; only decimal.js touches them.
 
+/** Bank account users can pay into (see lib/upi.ts BankAccount). */
+export const bankAccountV = v.object({ holder: v.string(), accountNumber: v.string(), ifsc: v.string(), bankName: v.string(), branch: v.string() });
+
 export const side = v.union(v.literal("buy"), v.literal("sell"));
 export const pendingType = v.union(
   v.literal("buy_limit"),
@@ -681,6 +684,8 @@ export default defineSchema({
     upiPayee: v.optional(v.string()),
     /** Payment QR image an admin uploaded, shown on the app's payment card. */
     upiQrId: v.optional(v.id("_storage")),
+    /** Bank account users can pay into (NEFT / IMPS / RTGS), shown under the UPI ID. Set by an admin. */
+    bankAccount: v.optional(bankAccountV),
     /** Deposit exchange rate: rupees per $1 credited, e.g. "85". Unset = 85. Set by an admin. */
     inrPerUsd: v.optional(v.string()),
     /** Withdrawal exchange rate: rupees paid out per $1 withdrawn, e.g. "83". Unset = the deposit rate. Set by an admin. */

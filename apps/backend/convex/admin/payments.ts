@@ -6,11 +6,11 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import { recordRefund } from "../lib/aggregates";
 import { formatDay } from "../lib/billing";
 import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
-import { depositRate, RATE_RE, upiConfig, upiSource, VPA_RE, withdrawRate } from "../lib/upi";
+import { cleanBankAccount, depositRate, RATE_RE, upiConfig, upiSource, VPA_RE, withdrawRate } from "../lib/upi";
 import { maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { applyRefundToPayment, refundActivity } from "../lib/refunds";
-import { paymentStatus, refundStatus } from "../schema";
+import { bankAccountV, paymentStatus, refundStatus } from "../schema";
 import { audit, invalid, requireAdmin, requireReason } from "./lib";
 import { pageV } from "./shape";
 
@@ -509,6 +509,8 @@ export const upiSettings = query({
     payee: v.union(v.string(), v.null()),
     source: v.union(v.literal("admin"), v.literal("env"), v.literal("default")),
     qrUrl: v.union(v.string(), v.null()),
+    /** Bank account shown to users under the UPI ID, or null if none is set. */
+    bank: v.union(bankAccountV, v.null()),
     /** Deposit rate: rupees per $1 credited. */
     inrPerUsd: v.string(),
     /** Withdrawal rate: rupees paid out per $1 withdrawn. */
@@ -520,7 +522,7 @@ export const upiSettings = query({
     await requireAdmin(ctx, "payments.view");
     const app = await getAppConfig(ctx);
     const cfg = upiConfig(app);
-    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), withdrawRateSet: app.withdrawInrPerUsd !== undefined };
+    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, bank: app.bankAccount ?? null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), withdrawRateSet: app.withdrawInrPerUsd !== undefined };
   },
 });
 
@@ -546,6 +548,36 @@ export const setUpi = mutation({
       targetId: "upi",
       before: { vpa: before?.vpa ?? null, payee: before?.payee ?? null },
       after: { vpa: id, payee: name },
+      ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
+    });
+    return null;
+  },
+});
+
+/**
+ * Sets (or, with null, removes) the bank account the app shows under the UPI ID, so users can pay
+ * by NEFT / IMPS / RTGS and submit that transfer's reference like a UTR.
+ */
+export const setBankAccount = mutation({
+  args: { bank: v.union(bankAccountV, v.null()), reason: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { bank, reason }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    let next: typeof bank = null;
+    if (bank) {
+      const r = cleanBankAccount(bank);
+      if (!r.ok) throw invalid(r.message);
+      next = r.bank;
+    }
+    const doc = await ensureAppConfig(ctx);
+    const before = doc.bankAccount ?? null;
+    await ctx.db.patch(doc._id, { bankAccount: next ?? undefined });
+    await audit(ctx, me, {
+      action: next ? "config.bank_account" : "config.bank_account_remove",
+      targetType: "config",
+      targetId: "bank_account",
+      before: { bank: before },
+      after: { bank: next },
       ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
     });
     return null;

@@ -14,6 +14,8 @@ import { toast } from '@/lib/toast';
 import { colors, font, radius, space } from '@/theme';
 
 export type UpiOrder = FunctionReturnType<typeof api.billing.status>['upiOrders'][number];
+/** Bank account users can pay into by NEFT / IMPS / RTGS, set in the admin panel. */
+export type BankAccount = NonNullable<FunctionReturnType<typeof api.billing.depositInfo>['bank']>;
 
 /** Opens the phone's UPI app chooser for a upi://pay link. False when no UPI app handles it. */
 export async function openUpi(link: string): Promise<boolean> {
@@ -73,12 +75,12 @@ async function uploadScreenshot(accountId: string, shot: Shot): Promise<Id<'_sto
  * Open UPI orders (Pro or deposit): pay by QR / UPI ID, then send the UTR and a screenshot; or see
  * that it's under review or was declined. State comes from the server, so it survives app restarts.
  */
-export function UpiOrders({ accountId, orders, vpa, qrUrl = null }: { accountId: string; orders: UpiOrder[]; vpa: string | null; qrUrl?: string | null }) {
+export function UpiOrders({ accountId, orders, vpa, qrUrl = null, bank = null }: { accountId: string; orders: UpiOrder[]; vpa: string | null; qrUrl?: string | null; bank?: BankAccount | null }) {
   if (!orders.length) return null;
   return (
     <View style={{ gap: space.sm, marginTop: space.lg }}>
       {orders.map((o) => (
-        <UpiPayCard key={o.orderId} accountId={accountId} order={o} amount={o.amount} vpa={vpa} qrUrl={qrUrl} />
+        <UpiPayCard key={o.orderId} accountId={accountId} order={o} amount={o.amount} vpa={vpa} qrUrl={qrUrl} bank={bank} />
       ))}
     </View>
   );
@@ -94,6 +96,8 @@ type PayCardProps = {
   payee?: string | null;
   /** Uploaded QR image, used only when there's no UPI ID to build one from. */
   qrUrl: string | null;
+  /** Bank account to show behind "Show bank account details", if an admin set one. */
+  bank?: BankAccount | null;
   /** Creates (or reuses) the order for this amount and returns its id. Needed when `order` is null. */
   ensureOrder?: () => Promise<string>;
   /** "Pay with UPI app": shown when given. */
@@ -105,13 +109,14 @@ type PayCardProps = {
 };
 
 /** One payment: pay in a UPI app or by QR / UPI ID, then submit the UTR and a screenshot. */
-export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, ensureOrder, onPayApp, payBusy, onSubmitted, style }: PayCardProps) {
+export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, bank = null, ensureOrder, onPayApp, payBusy, onSubmitted, style }: PayCardProps) {
   const [utr, setUtr] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [shot, setShot] = useState<Shot | null>(null);
   const [closing, setClosing] = useState(false);
+  const [showBank, setShowBank] = useState(false);
   const state = order?.state ?? 'awaiting_utr';
   const canEnter = state === 'awaiting_utr' || editing;
   // QR with the UPI ID and this exact amount filled in, so scanning it needs no typing.
@@ -223,15 +228,47 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, ensure
         </>
       ) : null}
 
+      {state === 'awaiting_utr' && bank ? (
+        <>
+          <Pressable
+            onPress={() => setShowBank((x) => !x)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showBank }}
+            style={({ pressed }) => [styles.bankToggle, pressed && { opacity: 0.75 }]}
+          >
+            <Ionicons name="business-outline" size={16} color={colors.accent} />
+            <Txt v="label" color={colors.accent} style={{ flex: 1 }}>
+              {showBank ? 'Hide bank account details' : 'Show bank account details'}
+            </Txt>
+            <Ionicons name={showBank ? 'chevron-up' : 'chevron-down'} size={16} color={colors.accent} />
+          </Pressable>
+          {showBank ? (
+            <View style={styles.bankBox}>
+              <BankRow label="Account holder" value={bank.holder} />
+              <BankRow label="Account number" value={bank.accountNumber} mono />
+              <BankRow label="IFSC code" value={bank.ifsc} mono />
+              <BankRow label="Bank" value={bank.bankName} />
+              <BankRow label="Branch" value={bank.branch} last />
+              <Txt v="small" color={colors.textDim} style={styles.line}>
+                Transfer exactly {inr(amount)} by NEFT, IMPS or RTGS, then enter the transfer’s reference number (UTR) below. Long-press a detail to copy it.
+              </Txt>
+            </View>
+          ) : null}
+        </>
+      ) : null}
+
       {canEnter ? (
         <>
           <View style={styles.rule} />
           <TextInput
             value={utr}
-            onChangeText={(x) => setUtr(x.replace(/\D/g, '').slice(0, 12))}
-            keyboardType="number-pad"
-            maxLength={12}
-            placeholder="UPI reference number (UTR)"
+            // 12 digits for UPI / IMPS; 16–22 letters and digits for a NEFT / RTGS bank transfer.
+            onChangeText={(x) => setUtr(x.replace(/[^0-9a-zA-Z]/g, '').toUpperCase().slice(0, 22))}
+            keyboardType={bank ? 'default' : 'number-pad'}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={22}
+            placeholder="Reference number (UTR)"
             placeholderTextColor={colors.textMute}
             style={[styles.input, utr === '' && styles.inputEmpty]}
           />
@@ -254,11 +291,27 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, ensure
             tone={onPayApp ? 'secondary' : 'primary'}
             style={{ marginTop: space.md }}
             loading={busy}
-            disabled={utr.length !== 12 || !shot}
+            disabled={!UTR_RE.test(utr) || !shot}
             onPress={() => void submit()}
           />
         </>
       ) : null}
+    </View>
+  );
+}
+
+/** A UPI UTR (12 digits) or a NEFT / RTGS reference (16–22 letters and digits), as the server accepts. */
+const UTR_RE = /^(\d{12}|[A-Z0-9]{16,22})$/;
+
+function BankRow({ label, value, mono, last }: { label: string; value: string; mono?: boolean; last?: boolean }) {
+  return (
+    <View style={[styles.bankRow, last && { borderBottomWidth: 0 }]}>
+      <Txt v="small" color={colors.textDim}>
+        {label}
+      </Txt>
+      <Txt selectable style={[styles.bankValue, mono && { fontFamily: font.mono }]}>
+        {value}
+      </Txt>
     </View>
   );
 }
@@ -296,6 +349,21 @@ const styles = StyleSheet.create({
   qr: { width: 196, height: 196, borderRadius: radius.md, backgroundColor: '#fff' },
   qrBox: { padding: 10, borderRadius: radius.md, backgroundColor: '#fff' },
   vpa: { marginTop: space.sm, fontFamily: font.mono, fontSize: 13.5, color: colors.text, textAlign: 'center' },
+  bankToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 44,
+    marginTop: space.lg,
+    paddingHorizontal: space.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
+  },
+  bankBox: { marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: colors.surface2 },
+  bankRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  bankValue: { flexShrink: 1, textAlign: 'right', fontFamily: font.semibold, fontSize: 13.5, color: colors.text },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginTop: space.lg },
   input: {
     height: 48,

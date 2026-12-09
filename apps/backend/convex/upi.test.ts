@@ -168,7 +168,7 @@ describe("direct UPI", () => {
     const { as } = await asAdmin(t, "admin");
     await expectCode(as.mutation(api.admin.payments.setUpi, { vpa: "not-a-upi-id", payee: "XN Markets" }), "INVALID");
     await as.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets", reason: "PhonePe accepts it" });
-    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, inrPerUsd: "85", withdrawInrPerUsd: "85", withdrawRateSet: false });
+    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, bank: null, inrPerUsd: "85", withdrawInrPerUsd: "85", withdrawRateSet: false });
     expect((await alice.query(api.billing.plans, {})).upi?.vpa).toBe("8349418367@ybl");
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);
@@ -217,6 +217,37 @@ describe("direct UPI", () => {
     expect(await alice.mutation(api.billing.dismissUpiOrder, { accountId, orderId: b.orderId })).toEqual({ ok: true });
     expect((await alice.query(api.billing.status, { accountId })).upiOrders).toHaveLength(0);
     expect((await t.withIdentity(BOB).mutation(api.billing.dismissUpiOrder, { accountId, orderId: b.orderId })).ok).toBe(false);
+  });
+
+  it("an admin sets bank account details; the app gets them; a NEFT reference is accepted", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    expect((await alice.query(api.billing.depositInfo, {})).bank).toBeNull();
+    const bank = { holder: " XN Markets  Pvt Ltd ", accountNumber: "5010 0123 456789", ifsc: "hdfc0001234", bankName: "HDFC Bank", branch: "Andheri East, Mumbai" };
+    const { as: support } = await asAdmin(t, "support");
+    await expectCode(support.mutation(api.admin.payments.setBankAccount, { bank }), "FORBIDDEN");
+    const { as } = await asAdmin(t, "admin");
+    await expectCode(as.mutation(api.admin.payments.setBankAccount, { bank: { ...bank, ifsc: "HDFC1234" } }), "INVALID");
+    await expectCode(as.mutation(api.admin.payments.setBankAccount, { bank: { ...bank, accountNumber: "12AB" } }), "INVALID");
+    await as.mutation(api.admin.payments.setBankAccount, { bank });
+    const clean = { holder: "XN Markets Pvt Ltd", accountNumber: "50100123456789", ifsc: "HDFC0001234", bankName: "HDFC Bank", branch: "Andheri East, Mumbai" };
+    expect((await as.query(api.admin.payments.upiSettings, {})).bank).toEqual(clean);
+    expect((await alice.query(api.billing.depositInfo, {})).bank).toEqual(clean);
+    expect((await alice.query(api.billing.plans, {})).upi?.bank).toEqual(clean);
+    // Saving App settings replaces the config document; the bank account must survive it.
+    const cfg = await as.query(api.admin.content.config, {});
+    await as.mutation(api.admin.content.saveConfig, { config: { ...cfg, couponsEnabled: true } });
+    expect((await alice.query(api.billing.depositInfo, {})).bank).toEqual(clean);
+
+    // A bank transfer's NEFT reference (letters and digits) is accepted like a UTR.
+    const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
+    if (!order.ok) throw new Error(order.message);
+    expect(await alice.mutation(api.billing.submitUtr, { accountId, orderId: order.orderId, utr: "hdfcn52025120912345", proof: await shot(t) })).toEqual({ ok: true });
+    expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]).toMatchObject({ state: "review", utr: "HDFCN52025120912345" });
+
+    await as.mutation(api.admin.payments.setBankAccount, { bank: null });
+    expect((await alice.query(api.billing.depositInfo, {})).bank).toBeNull();
   });
 
   it("UPI_VPA=off hides UPI", async () => {

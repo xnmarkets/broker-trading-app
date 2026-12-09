@@ -270,7 +270,7 @@ export default function Wallet() {
         </View>
 
         {cashId && depositOrders.some((o) => o.state !== 'awaiting_utr') ? (
-          <UpiOrders accountId={cashId} orders={depositOrders.filter((o) => o.state !== 'awaiting_utr')} vpa={depositInfo?.vpa ?? null} qrUrl={depositInfo?.qrUrl ?? null} />
+          <UpiOrders accountId={cashId} orders={depositOrders.filter((o) => o.state !== 'awaiting_utr')} vpa={depositInfo?.vpa ?? null} qrUrl={depositInfo?.qrUrl ?? null} bank={depositInfo?.bank ?? null} />
         ) : null}
 
         {fiat ? (
@@ -432,6 +432,7 @@ export default function Wallet() {
                   vpa={depositInfo.vpa}
                   payee={depositInfo.payee}
                   qrUrl={depositInfo.qrUrl}
+                  bank={depositInfo.bank}
                   ensureOrder={async () => (await ensureDeposit()).orderId}
                   onPayApp={() => void payDepositInApp()}
                   payBusy={busy}
