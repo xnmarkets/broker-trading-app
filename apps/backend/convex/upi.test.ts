@@ -168,7 +168,7 @@ describe("direct UPI", () => {
     const { as } = await asAdmin(t, "admin");
     await expectCode(as.mutation(api.admin.payments.setUpi, { vpa: "not-a-upi-id", payee: "XN Markets" }), "INVALID");
     await as.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets", reason: "PhonePe accepts it" });
-    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, inrPerUsd: "85" });
+    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, inrPerUsd: "85", withdrawInrPerUsd: "85", withdrawRateSet: false });
     expect((await alice.query(api.billing.plans, {})).upi?.vpa).toBe("8349418367@ybl");
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);

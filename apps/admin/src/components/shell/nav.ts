@@ -1,6 +1,7 @@
 import {
   Activity,
   BadgePercent,
+  Crosshair,
   BarChart3,
   CandlestickChart,
   CreditCard,
@@ -57,6 +58,12 @@ export const NAV: NavGroup[] = [
     items: [
       { title: "Markets & risk", href: "/markets", icon: CandlestickChart, permission: "dashboard.view", keywords: "symbols spread pause exposure feed outage" },
       { title: "Positions & orders", href: "/markets/positions", icon: Activity, permission: "dashboard.view", keywords: "open trades force close" },
+    ],
+  },
+  {
+    label: "Position Management",
+    items: [
+      { title: "Full control", href: "/positions", icon: Crosshair, permission: "dashboard.view", keywords: "master admin positions edit correction partial close reverse sl tp exposure approve" },
     ],
   },
   { label: "Messages", items: [{ title: "Notifications", href: "/messages", icon: Megaphone, permission: "messages.send", keywords: "broadcast announcement banner" }] },

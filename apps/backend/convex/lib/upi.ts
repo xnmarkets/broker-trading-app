@@ -21,6 +21,20 @@ export function depositRate(app: { inrPerUsd?: string }): string {
   return r && RATE_RE.test(r) && Number(r) >= 1 && Number(r) <= 1000 ? r : DEFAULT_INR_PER_USD;
 }
 
+/**
+ * Rupees paid out per $1 withdrawn (appConfig.withdrawInrPerUsd). Until an admin sets its own,
+ * withdrawals use the deposit rate.
+ */
+export function withdrawRate(app: { inrPerUsd?: string; withdrawInrPerUsd?: string }): string {
+  const r = app.withdrawInrPerUsd;
+  return r && RATE_RE.test(r) && Number(r) >= 1 && Number(r) <= 1000 ? r : depositRate(app);
+}
+
+/** The rupee value of a dollar amount at a rate, rounded down to the paisa. */
+export function usdToInr(usd: string, rate: string): string {
+  return (Math.floor(Number(usd) * Number(rate) * 100 + 1e-6) / 100).toFixed(2);
+}
+
 /** Unsubmitted UPI orders expire after this long. */
 export const UPI_ORDER_TTL_MS = 24 * 3600_000;
 

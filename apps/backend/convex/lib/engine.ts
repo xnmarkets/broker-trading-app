@@ -40,6 +40,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { addAccount } from "./aggregates";
 import { getAppConfig } from "./appConfig";
+import { usdToInr, withdrawRate } from "./upi";
 import type { Market } from "./market";
 import { toOrder, toPosition, toTrade } from "./shape";
 
@@ -259,8 +260,11 @@ export async function withdrawFunds(
   if (dec(amount).gt(available)) {
     return reject("NOT_ENOUGH_MONEY", `available to withdraw $${money(available)}`);
   }
-  await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), null, "Withdrawal");
-  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal complete", `$${money(amount)} withdrawn from your balance.`);
+  // The rupee value is fixed at the admin-set withdrawal rate when the request is made.
+  const rate = withdrawRate(await getAppConfig(ctx));
+  const inr = usdToInr(money(amount), rate);
+  await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), null, `Withdrawal · ₹${inr} at ₹${rate} = $1`);
+  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal complete", `$${money(amount)} (₹${inr} at ₹${rate} = $1) withdrawn from your balance.`);
   return { ok: true };
 }
 
@@ -365,6 +369,7 @@ async function placeOrderInner(
   req: PlaceOrderRequest,
 ): Promise<PlaceOrderResult> {
   if (acc.status !== "ACTIVE") return reject("ACCOUNT_BLOCKED");
+  if (acc.tradingDisabled) return reject("TRADING_DISABLED");
   const spec = market.spec(req.symbol);
   if (!spec) return reject("INVALID_SYMBOL");
   if (market.paused(spec.symbol)) return reject("TRADING_PAUSED");
@@ -413,6 +418,30 @@ async function placeOrderInner(
   const id = await ctx.db.insert("orders", doc);
   await notify(ctx, acc._id, "order_filled", "Pending order placed", `${TYPE_LABEL[req.type]} ${lots} ${spec.symbol} @ ${price}`, spec.symbol, doc.ticket);
   return { ok: true, kind: "order", order: toOrder({ ...doc, _id: id, _creationTime: market.now }) };
+}
+
+/**
+ * Opens a market position for an admin workflow (the opposite leg of a reversal). Runs the same
+ * checks and records as a user's market order, except the account's trading switch.
+ */
+export async function openForAdmin(
+  ctx: MutationCtx,
+  market: Market,
+  acc: Doc<"accounts">,
+  symbol: string,
+  side: Side,
+  lots: string,
+  sl: string | null,
+  tp: string | null,
+): Promise<PlaceOrderResult> {
+  if (acc.status !== "ACTIVE") return reject("ACCOUNT_BLOCKED");
+  const spec = market.spec(symbol);
+  if (!spec) return reject("INVALID_SYMBOL");
+  if (market.paused(spec.symbol)) return reject("TRADING_PAUSED");
+  if (validateVolume(spec, lots)) return reject("INVALID_VOLUME");
+  const t = market.tradable(spec.symbol, typeOf(acc));
+  if (!t.ok) return reject(t.code);
+  return await openMarket(ctx, market, acc, spec, side, lots, sl, tp, t.quote, null);
 }
 
 async function openMarket(
@@ -627,6 +656,60 @@ async function logExecution(
   });
 }
 
+/** Pro-rates a money field to a share of the volume. */
+const share = (x: string, f: InstanceType<typeof D>) => dec(x).mul(f).toDecimalPlaces(2, D.ROUND_HALF_UP);
+
+/**
+ * Closes `lots` of an open position and keeps the rest open under the same ticket. The closed part
+ * books its own trade (marked partial), execution and ledger rows exactly like a full close; margin,
+ * opening commission, swap and spread cost are split pro rata. Closing the whole volume is a full close.
+ */
+export async function partialCloseInTx(
+  ctx: MutationCtx,
+  market: Market,
+  p: Doc<"positions">,
+  lots: string,
+  closePrice: string,
+  reason: CloseReason,
+): Promise<Result<{ trade: Trade; remaining: string }>> {
+  const spec = market.spec(p.symbol);
+  if (!spec) return reject("INVALID_SYMBOL");
+  if (!/^\d+(\.\d+)?$/.test(lots) || dec(lots).lte(0)) return reject("INVALID_VOLUME");
+  const step = dec(spec.lotStep);
+  const part = dec(lots);
+  if (!part.mod(step).isZero()) return reject("INVALID_VOLUME", `steps of ${spec.lotStep}`);
+  if (part.gt(p.lots)) return reject("INVALID_VOLUME", `the position is ${p.lots} lots`);
+  const places = step.decimalPlaces();
+  if (part.eq(p.lots)) {
+    const trade = await closeInTx(ctx, market, p, closePrice, reason);
+    return { ok: true, trade, remaining: dec(0).toFixed(places) };
+  }
+  const rest = dec(p.lots).minus(part);
+  if (rest.lt(spec.minLot)) return reject("INVALID_VOLUME", `at least ${spec.minLot} lots must stay open`);
+  const f = part.div(p.lots);
+  const closedPart: Doc<"positions"> = {
+    ...p,
+    lots: part.toFixed(places),
+    margin: share(p.margin, f).toFixed(2),
+    commission: share(p.commission, f).toFixed(2),
+    swap: share(p.swap, f).toFixed(2),
+    ...(p.spreadCost !== undefined ? { spreadCost: share(p.spreadCost, f).toFixed(2) } : {}),
+  };
+  const trade = await closeInTx(ctx, market, closedPart, closePrice, reason, { partial: true });
+  const remaining = rest.toFixed(places);
+  await ctx.db.patch(p._id, {
+    lots: remaining,
+    margin: money(dec(p.margin).minus(closedPart.margin)),
+    commission: money(dec(p.commission).minus(closedPart.commission)),
+    swap: money(dec(p.swap).minus(closedPart.swap)),
+    ...(p.spreadCost !== undefined ? { spreadCost: money(dec(p.spreadCost).minus(closedPart.spreadCost!)) } : {}),
+    originalLots: p.originalLots ?? p.lots,
+    closedLots: dec(p.closedLots ?? "0").plus(part).toFixed(places),
+    realizedPnl: money(dec(p.realizedPnl ?? "0").plus(trade.profit)),
+  });
+  return { ok: true, trade, remaining };
+}
+
 /** Realizes P/L through the ledger, moves the position to history, and notifies. */
 export async function closeInTx(
   ctx: MutationCtx,
@@ -634,6 +717,7 @@ export async function closeInTx(
   p: Doc<"positions">,
   closePrice: string,
   reason: CloseReason,
+  opts: { partial?: boolean } = {},
 ): Promise<Trade> {
   const spec = market.spec(p.symbol)!;
   let profit = dec(0);
@@ -645,7 +729,7 @@ export async function closeInTx(
   const profitStr = money(profit);
   // The closing side of the commission, at the rate the position opened with.
   const closeCommission = p.commissionPerSide !== undefined ? commissionSides(p.commissionPerSide, p.lots).close : dec(0);
-  await ctx.db.delete(p._id);
+  if (!opts.partial) await ctx.db.delete(p._id);
   const requested = reason === "sl" ? p.sl : reason === "tp" ? p.tp : null;
   await logExecution(ctx, market, p, { action: "close", reason, price: closePrice, requested, commission: closeCommission.toFixed(2) });
   const doc = {
@@ -666,9 +750,10 @@ export async function closeInTx(
     openedAt: p.openedAt,
     closedAt: market.now,
     reason,
+    ...(opts.partial ? { partial: true } : {}),
   };
   const id = await ctx.db.insert("trades", doc);
-  const why = reason === "manual" ? "" : ` · ${REASON_LABEL[reason]}`;
+  const why = (reason === "manual" ? "" : ` · ${REASON_LABEL[reason]}`) + (opts.partial ? " · partial" : "");
   await ledger(ctx, p.accountId, "TRADE_PNL", profitStr, p.ticket, `${SIDE_LABEL[p.side]} ${p.lots} ${p.symbol}${why}`);
   if (closeCommission.gt(0)) {
     await ledger(ctx, p.accountId, "COMMISSION", money(closeCommission.neg()), p.ticket, `Commission ${p.lots} ${p.symbol} (close)`);
@@ -688,7 +773,8 @@ export async function closeInTx(
     admin: ["position_closed", "Position closed by support"],
     outage: ["position_closed", "Position closed: price feed outage"],
   };
-  const [kind, title] = kinds[reason];
+  const [kind, baseTitle] = kinds[reason];
+  const title = opts.partial ? `${baseTitle} (partial)` : baseTitle;
   const amt = `${profit.gte(0) ? "+" : "−"}$${profit.abs().toFixed(2)}`;
   await notify(ctx, p.accountId, kind, title, `${SIDE_LABEL[p.side]} ${p.lots} ${p.symbol} closed @ ${closePrice} · ${amt}`, p.symbol, p.ticket);
   return toTrade({ ...doc, _id: id, _creationTime: market.now });

@@ -190,6 +190,16 @@ export const kycDetailsFields = {
   idType: kycIdType,
 };
 
+/** Master Admin corrections. entry_price / volume change the open position; the rest post to the ledger. */
+export const correctionKind = v.union(
+  v.literal("entry_price"),
+  v.literal("volume"),
+  v.literal("swap"),
+  v.literal("commission"),
+  v.literal("pnl"),
+);
+export const correctionStatus = v.union(v.literal("pending"), v.literal("applied"), v.literal("rejected"), v.literal("failed"));
+
 export const timeframe = v.union(
   v.literal("1m"),
   v.literal("5m"),
@@ -286,6 +296,11 @@ export default defineSchema({
     search: v.optional(v.string()),
     /** Identity verification. Unset = never submitted. Trading and deposits need "approved". */
     kycStatus: v.optional(kycStatus),
+    /**
+     * Set by a Master Admin: no new orders (market or pending) while true. Unlike BLOCKED, the user
+     * can still sign in, close positions, modify SL/TP, cancel orders and move funds.
+     */
+    tradingDisabled: v.optional(v.boolean()),
   })
     .index("by_number", ["number"])
     .index("by_owner", ["owner"])
@@ -316,10 +331,19 @@ export default defineSchema({
     /** The account type it was opened under; it's valued on that type's quotes. Unset = Standard. */
     accountType: v.optional(accountType),
     openedAt: v.number(),
+    /** The price it actually filled at, set the first time an admin corrects openPrice. The executions row stays as filled. */
+    originalOpenPrice: v.optional(v.string()),
+    /** The volume it opened with, set the first time the volume changes (partial close or correction). */
+    originalLots: v.optional(v.string()),
+    /** Volume already closed by partial closes. */
+    closedLots: v.optional(v.string()),
+    /** Gross P/L booked by partial closes so far. */
+    realizedPnl: v.optional(v.string()),
   })
     .index("by_account", ["accountId"])
     .index("by_symbol", ["symbol"])
-    .index("by_openedAt", ["openedAt"]),
+    .index("by_openedAt", ["openedAt"])
+    .index("by_ticket", ["ticket"]),
 
   orders: defineTable({
     accountId: v.id("accounts"),
@@ -359,12 +383,15 @@ export default defineSchema({
     openedAt: v.number(),
     closedAt: v.number(),
     reason: closeReason,
+    /** True when this trade closed only part of the position; the rest stayed open under the same ticket. */
+    partial: v.optional(v.boolean()),
   })
     .index("by_account_closedAt", ["accountId", "closedAt"])
     .index("by_account_symbol_closedAt", ["accountId", "symbol", "closedAt"])
     .index("by_closedAt", ["closedAt"])
     .index("by_openedAt", ["openedAt"])
-    .index("by_symbol_closedAt", ["symbol", "closedAt"]),
+    .index("by_symbol_closedAt", ["symbol", "closedAt"])
+    .index("by_positionTicket", ["positionTicket"]),
 
   ledger: defineTable({
     accountId: v.id("accounts"),
@@ -656,6 +683,8 @@ export default defineSchema({
     upiQrId: v.optional(v.id("_storage")),
     /** Deposit exchange rate: rupees per $1 credited, e.g. "85". Unset = 85. Set by an admin. */
     inrPerUsd: v.optional(v.string()),
+    /** Withdrawal exchange rate: rupees paid out per $1 withdrawn, e.g. "83". Unset = the deposit rate. Set by an admin. */
+    withdrawInrPerUsd: v.optional(v.string()),
   }),
 
   legalDocs: defineTable({
@@ -882,6 +911,43 @@ export default defineSchema({
     error: v.union(v.string(), v.null()),
     adminId: v.id("admins"),
   }).index("by_admin", ["adminId"]),
+
+  /**
+   * Master Admin position corrections (Position Management → Full Control). Each row is one request:
+   * it is appended, then approved (applied) or rejected; the position, trade and execution records
+   * it touches are never rewritten silently — the original values stay here and in the audit log.
+   */
+  positionCorrections: defineTable({
+    kind: correctionKind,
+    accountId: v.id("accounts"),
+    /** The position ticket (open or closed). */
+    ticket: v.string(),
+    symbol: v.string(),
+    side,
+    /** "open" while the position was open when requested, "closed" for a closed trade. */
+    target: v.union(v.literal("open"), v.literal("closed")),
+    /** entry_price: the corrected price. volume: the corrected lots. Adjustments: the signed USD amount. */
+    value: v.string(),
+    /** The value before (entry price / lots / current swap or commission or profit). */
+    previous: v.string(),
+    reason: v.string(),
+    /** External reference (ticket, statement line, LP report…), required for accounting adjustments. */
+    reference: v.union(v.string(), v.null()),
+    status: correctionStatus,
+    requestedBy: v.id("admins"),
+    requestedByEmail: v.string(),
+    requestedAt: v.number(),
+    reviewedBy: v.union(v.id("admins"), v.null()),
+    reviewedByEmail: v.union(v.string(), v.null()),
+    reviewedAt: v.union(v.number(), v.null()),
+    reviewNote: v.union(v.string(), v.null()),
+    /** What happened when it was applied (or why it failed). */
+    result: v.union(v.string(), v.null()),
+  })
+    .index("by_status_requestedAt", ["status", "requestedAt"])
+    .index("by_ticket", ["ticket"])
+    .index("by_account", ["accountId"])
+    .index("by_requestedAt", ["requestedAt"]),
 
   /** Small shared state: the provider REST rate gate. */
   kv: defineTable({

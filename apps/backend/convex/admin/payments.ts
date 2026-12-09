@@ -6,7 +6,7 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import { recordRefund } from "../lib/aggregates";
 import { formatDay } from "../lib/billing";
 import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
-import { depositRate, RATE_RE, upiConfig, upiSource, VPA_RE } from "../lib/upi";
+import { depositRate, RATE_RE, upiConfig, upiSource, VPA_RE, withdrawRate } from "../lib/upi";
 import { maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { applyRefundToPayment, refundActivity } from "../lib/refunds";
@@ -511,12 +511,16 @@ export const upiSettings = query({
     qrUrl: v.union(v.string(), v.null()),
     /** Deposit rate: rupees per $1 credited. */
     inrPerUsd: v.string(),
+    /** Withdrawal rate: rupees paid out per $1 withdrawn. */
+    withdrawInrPerUsd: v.string(),
+    /** False while withdrawals still follow the deposit rate (no withdrawal rate saved). */
+    withdrawRateSet: v.boolean(),
   }),
   handler: async (ctx) => {
     await requireAdmin(ctx, "payments.view");
     const app = await getAppConfig(ctx);
     const cfg = upiConfig(app);
-    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, inrPerUsd: depositRate(app) };
+    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), withdrawRateSet: app.withdrawInrPerUsd !== undefined };
   },
 });
 
@@ -596,6 +600,29 @@ export const setDepositRate = mutation({
       targetId: "deposit_rate",
       before: { inrPerUsd: before },
       after: { inrPerUsd: r },
+      ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
+    });
+    return null;
+  },
+});
+
+/** Sets the withdrawal rate: how many rupees each $1 withdrawn is worth. Applies to withdrawals from now on. */
+export const setWithdrawRate = mutation({
+  args: { inrPerUsd: v.string(), reason: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { inrPerUsd, reason }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    const r = inrPerUsd.trim();
+    if (!RATE_RE.test(r) || Number(r) < 1 || Number(r) > 1000) throw invalid("Enter the rupees per $1, like 83 or 82.50.");
+    const doc = await ensureAppConfig(ctx);
+    const before = withdrawRate(doc);
+    await ctx.db.patch(doc._id, { withdrawInrPerUsd: r });
+    await audit(ctx, me, {
+      action: "config.withdraw_rate",
+      targetType: "config",
+      targetId: "withdraw_rate",
+      before: { withdrawInrPerUsd: before },
+      after: { withdrawInrPerUsd: r },
       ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
     });
     return null;

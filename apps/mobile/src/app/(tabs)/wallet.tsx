@@ -185,6 +185,11 @@ export default function Wallet() {
   const maxWithdraw = fiat?.available ?? '0.00';
   const overWithdraw = isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
   const validWithdraw = isAmount(withdrawAmount) && !overWithdraw;
+  /** Rupee value of the withdrawal at the admin-set rate, rounded down to the paisa (the server does the same). */
+  const withdrawInr =
+    depositInfo && isAmount(withdrawAmount)
+      ? (Math.floor(Number(withdrawAmount) * Number(depositInfo.withdrawInrPerUsd) * 100 + 1e-6) / 100).toFixed(2)
+      : null;
 
   /** Everything the user holds: the cash in their fiat wallet plus the equity of every trading wallet. */
   const total = useMemo(
@@ -472,7 +477,19 @@ export default function Wallet() {
           <Txt v="small">Available to withdraw</Txt>
           <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{usd(maxWithdraw)}</Txt>
         </View>
-        <AmountPicker presets={WITHDRAW_PRESETS} value={withdrawAmount} onChange={setWithdrawAmount} max={maxWithdraw} />
+        <AmountPicker
+          presets={WITHDRAW_PRESETS}
+          value={withdrawAmount}
+          onChange={setWithdrawAmount}
+          max={maxWithdraw}
+          hint={depositInfo ? `$1 = ₹${depositInfo.withdrawInrPerUsd}` : undefined}
+        />
+        {withdrawInr !== null && !overWithdraw ? (
+          <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
+            <Txt v="small">You get</Txt>
+            <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(Math.round(Number(withdrawInr) * 100))}</Txt>
+          </View>
+        ) : null}
         <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
           Only what’s in your Fiat Wallet can be withdrawn. Transfer funds back from a trading wallet first. Nothing is paid out to your bank.
         </Txt>

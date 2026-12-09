@@ -13,7 +13,7 @@ import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { D, dec, money } from "@protrade/shared";
 import { paymentFields, paymentStatus } from "./schema";
-import { depositRate, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
+import { depositRate, withdrawRate, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
@@ -199,6 +199,8 @@ export const depositInfo = query({
     qrUrl: v.union(v.string(), v.null()),
     /** Rupees per $1 credited. */
     inrPerUsd: v.string(),
+    /** Rupees paid out per $1 withdrawn. */
+    withdrawInrPerUsd: v.string(),
     minInr: v.number(),
     maxInr: v.number(),
   }),
@@ -206,7 +208,7 @@ export const depositInfo = query({
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, inrPerUsd: depositRate(app), minInr: DEPOSIT_MIN_INR, maxInr: DEPOSIT_MAX_INR };
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: DEPOSIT_MIN_INR, maxInr: DEPOSIT_MAX_INR };
   },
 });
 
