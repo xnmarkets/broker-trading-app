@@ -40,7 +40,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { addAccount } from "./aggregates";
 import { getAppConfig } from "./appConfig";
-import { usdToInr, withdrawRate } from "./upi";
+import { usdToInr, WITHDRAW_MIN_USD, withdrawRate } from "./upi";
 import type { Market } from "./market";
 import { toOrder, toPosition, toTrade } from "./shape";
 
@@ -256,6 +256,7 @@ export async function withdrawFunds(
   if (!acc) return reject("NOT_FOUND");
   if (acc.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
   if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
+  if (dec(amount).lt(WITHDRAW_MIN_USD)) return { ok: false, code: "INVALID_REQUEST", message: `The minimum withdrawal is $${WITHDRAW_MIN_USD}.` };
   const available = await availableOf(ctx, market, acc);
   if (dec(amount).gt(available)) {
     return reject("NOT_ENOUGH_MONEY", `available to withdraw $${money(available)}`);

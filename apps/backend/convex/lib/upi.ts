@@ -35,6 +35,16 @@ export function usdToInr(usd: string, rate: string): string {
   return (Math.floor(Number(usd) * Number(rate) * 100 + 1e-6) / 100).toFixed(2);
 }
 
+/** Smallest deposit, in dollars credited; the rupee minimum follows the deposit rate. */
+export const DEPOSIT_MIN_USD = 25;
+/** Smallest withdrawal, in dollars. */
+export const WITHDRAW_MIN_USD = 50;
+
+/** Fewest whole rupees that credit at least DEPOSIT_MIN_USD at this rate. */
+export function minDepositInr(rate: string): number {
+  return Math.ceil(DEPOSIT_MIN_USD * Number(rate) - 1e-9);
+}
+
 /** Unsubmitted UPI orders expire after this long. */
 export const UPI_ORDER_TTL_MS = 24 * 3600_000;
 

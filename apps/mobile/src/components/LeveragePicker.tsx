@@ -42,7 +42,7 @@ export function LeveragePicker({ onChanged }: { onChanged?: (leverage: number) =
         ))}
       </View>
       <Txt v="small" style={{ marginTop: space.sm, marginLeft: 4, fontSize: 11.5, lineHeight: 16 }}>
-        Symbols cap leverage (metals 1:200, silver 1:100, crypto 1:20). Higher leverage means less margin — and faster
+        Forex, metals and oil use your leverage; crypto is capped at 1:20. Higher leverage means less margin — and faster
         stop-outs. Open positions keep the leverage they were opened with.
       </Txt>
     </View>

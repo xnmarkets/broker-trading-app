@@ -66,7 +66,7 @@ describe("KYC gate", () => {
       message: "Verify your identity (KYC) before you deposit.",
     });
     // Withdrawing is never blocked.
-    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "10" })).toEqual({ ok: true });
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "50" })).toEqual({ ok: true });
   });
 
   it("lets everyone trade when the admin switches the requirement off", async () => {

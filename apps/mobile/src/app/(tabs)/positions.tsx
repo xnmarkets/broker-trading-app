@@ -39,9 +39,9 @@ function Summary() {
       </View>
       <View style={styles.vr} />
       <View style={{ flex: 1 }}>
-        <Txt v="caption">Margin</Txt>
+        <Txt v="caption">Free margin</Txt>
         <Txt numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: font.mono, fontSize: 14, color: colors.text, marginTop: 6 }}>
-          {usd(a.usedMargin)}
+          {usd(a.freeMargin)}
         </Txt>
       </View>
       <View style={{ flex: 1, alignItems: 'flex-end' }}>

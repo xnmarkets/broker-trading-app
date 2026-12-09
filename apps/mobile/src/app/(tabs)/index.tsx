@@ -24,7 +24,6 @@ let askedForKyc = false;
 function AccountHero() {
   const a = useApp((s) => s.account);
   if (!a) return null;
-  const usedPct = dec(a.equity).gt(0) ? Math.min(100, dec(a.usedMargin).div(a.equity).mul(100).toNumber()) : 0;
   const level = a.marginLevel ? Number(a.marginLevel) : null;
   const levelColor = level === null ? colors.textDim : level < 100 ? colors.down : level < 200 ? colors.warn : colors.up;
   const pnlPct = dec(a.balance).gt(0) ? dec(a.floatingPnl).div(a.balance).mul(100).toFixed(2) : '0.00';
@@ -70,18 +69,6 @@ function AccountHero() {
         <HeroStat label="Balance" value={usd(a.balance)} />
         <HeroStat label="Free margin" value={usd(a.freeMargin)} />
         <HeroStat label="Margin level" value={level === null ? '—' : `${level.toFixed(0)}%`} color={levelColor} align="right" />
-      </View>
-
-      <View style={styles.meter}>
-        <View style={[styles.meterFill, { width: `${Math.max(usedPct, usedPct > 0 ? 2 : 0)}%`, backgroundColor: usedPct > 50 ? colors.warn : colors.accent }]} />
-      </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 }}>
-        <Txt v="small" color="rgba(237,240,245,0.5)" style={{ fontSize: 11 }}>
-          Margin used {usd(a.usedMargin)}
-        </Txt>
-        <Txt v="small" color="rgba(237,240,245,0.5)" style={{ fontSize: 11 }}>
-          {usedPct.toFixed(1)}%
-        </Txt>
       </View>
     </LinearGradient>
   );
@@ -272,8 +259,6 @@ const styles = StyleSheet.create({
     borderTopColor: 'rgba(255,255,255,0.1)',
     gap: space.md,
   },
-  meter: { height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.08)', marginTop: space.lg, overflow: 'hidden' },
-  meterFill: { height: 5, borderRadius: 3 },
   qaRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xl, paddingHorizontal: space.sm },
   qa: { alignItems: 'center', minWidth: 72 },
   qaIcon: {

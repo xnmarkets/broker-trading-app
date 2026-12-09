@@ -17,7 +17,7 @@ import {
 import { maskPhone } from "../lib/ids";
 import { loadMarket, type Market } from "../lib/market";
 import { accountType, closeReason, correctionKind, correctionStatus, side } from "../schema";
-import { accountOr404, audit, checkAdjustLimit, forbidden, invalid, requireAdmin, requireReason, type Me } from "./lib";
+import { accountOr404, audit, checkAdjustLimit, clientLookup, forbidden, invalid, requireAdmin, requireReason, type Me } from "./lib";
 import { pageV } from "./shape";
 
 // Master Admin → Position Management → Full Control.
@@ -45,36 +45,6 @@ const SIGNED_AMOUNT_RE = /^-?\d{1,9}(\.\d{1,2})?$/;
 const PRICE_RE = /^\d+(\.\d+)?$/;
 
 // ---------------- shared helpers ----------------
-
-type Client = { name: string | null; id: string };
-
-/**
- * The person behind an account: their KYC name (newest submission on any of their wallets) and a
- * client ID, which is the number of their fiat wallet (stable however many trading wallets they open).
- */
-function clientLookup(ctx: QueryCtx) {
-  const cache = new Map<string, Client>();
-  return async (acc: Doc<"accounts"> | null): Promise<Client> => {
-    if (!acc) return { name: null, id: "—" };
-    const key = acc.owner ?? acc._id;
-    const hit = cache.get(key);
-    if (hit) return hit;
-    const wallets = acc.owner ? await ctx.db.query("accounts").withIndex("by_owner", (q) => q.eq("owner", acc.owner)).take(20) : [acc];
-    let name: string | null = null;
-    let newest = 0;
-    for (const w of wallets) {
-      const k = await ctx.db.query("kycSubmissions").withIndex("by_account", (q) => q.eq("accountId", w._id)).order("desc").first();
-      if (k && k.submittedAt > newest) {
-        newest = k.submittedAt;
-        name = k.fullName;
-      }
-    }
-    const fiat = wallets.find((w) => w.kind === "fiat");
-    const out = { name, id: fiat?.number ?? acc.number };
-    cache.set(key, out);
-    return out;
-  };
-}
 
 function accountCache(ctx: QueryCtx) {
   const cache = new Map<string, Doc<"accounts"> | null>();

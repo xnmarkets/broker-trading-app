@@ -154,3 +154,33 @@ export async function accountOr404(ctx: QueryCtx, accountId: Id<"accounts">): Pr
   if (!acc) throw new ConvexError({ code: "NOT_FOUND", message: "Account not found." });
   return acc;
 }
+
+export type Client = { name: string | null; id: string };
+
+/**
+ * The person behind an account: their KYC name (newest submission on any of their wallets) and a
+ * client ID, which is the number of their fiat wallet (stable however many trading wallets they open).
+ */
+export function clientLookup(ctx: QueryCtx) {
+  const cache = new Map<string, Client>();
+  return async (acc: Doc<"accounts"> | null): Promise<Client> => {
+    if (!acc) return { name: null, id: "—" };
+    const key = acc.owner ?? acc._id;
+    const hit = cache.get(key);
+    if (hit) return hit;
+    const wallets = acc.owner ? await ctx.db.query("accounts").withIndex("by_owner", (q) => q.eq("owner", acc.owner)).take(20) : [acc];
+    let name: string | null = null;
+    let newest = 0;
+    for (const w of wallets) {
+      const k = await ctx.db.query("kycSubmissions").withIndex("by_account", (q) => q.eq("accountId", w._id)).order("desc").first();
+      if (k && k.submittedAt > newest) {
+        newest = k.submittedAt;
+        name = k.fullName;
+      }
+    }
+    const fiat = wallets.find((w) => w.kind === "fiat");
+    const out = { name, id: fiat?.number ?? acc.number };
+    cache.set(key, out);
+    return out;
+  };
+}

@@ -56,12 +56,13 @@ export default function LivePage() {
       {
         id: "account",
         header: "User",
-        accessorFn: (c) => c.accountNumber ?? "",
+        accessorFn: (c) => `${c.name ?? ""} ${c.accountNumber ?? ""}`,
         cell: ({ row }) =>
           row.original.accountId ? (
             <div className="flex items-center gap-2">
               <LiveDot />
               <div>
+                <div className="font-medium">{row.original.name ?? <span className="text-muted-foreground">No name yet (KYC not submitted)</span>}</div>
                 <AccountLink id={row.original.accountId} number={row.original.accountNumber!} />
                 <div className="num text-xs text-muted-foreground">{row.original.phone}</div>
               </div>

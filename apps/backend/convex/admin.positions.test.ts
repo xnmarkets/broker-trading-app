@@ -209,10 +209,12 @@ describe("position management (full control)", () => {
     const info = await t.query(api.billing.depositInfo, {});
     expect(info.inrPerUsd).toBe("93");
     expect(info.withdrawInrPerUsd).toBe("95");
-    const res = await t.withIdentity(ALICE).mutation(api.accounts.withdraw, { accountId: acc, amount: "10" });
+    // Below the $50 minimum: refused.
+    expect(await t.withIdentity(ALICE).mutation(api.accounts.withdraw, { accountId: acc, amount: "49.99" })).toMatchObject({ ok: false, message: "The minimum withdrawal is $50." });
+    const res = await t.withIdentity(ALICE).mutation(api.accounts.withdraw, { accountId: acc, amount: "50" });
     expect(res.ok).toBe(true);
     const row = await t.run(async (ctx) => ctx.db.query("ledger").order("desc").first());
     expect(row?.type).toBe("WITHDRAWAL");
-    expect(row?.note).toBe("Withdrawal · ₹950.00 at ₹95 = $1");
+    expect(row?.note).toBe("Withdrawal · ₹4750.00 at ₹95 = $1");
   });
 });

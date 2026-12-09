@@ -94,6 +94,10 @@ describe("direct UPI", () => {
     const alice = t.withIdentity(ALICE);
     const accountId = await claim(t);
     const before = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
+    // The minimum is $25: ₹2,125 at ₹85 = $1.
+    const info = await alice.query(api.billing.depositInfo, {});
+    expect(info).toMatchObject({ minUsd: 25, minInr: 2125, minWithdrawUsd: 50 });
+    expect(await alice.action(api.billing.createUpiDepositOrder, { accountId, amount: "2124" })).toMatchObject({ ok: false, message: "The minimum deposit is $25 (₹2,125)." });
     const order = await alice.action(api.billing.createUpiDepositOrder, { accountId, amount: "5000" });
     if (!order.ok) throw new Error(order.message);
     // ₹5,000 at the default ₹85 = $1 → $58.82 (rounded down); the UPI amount is exactly ₹5,000.

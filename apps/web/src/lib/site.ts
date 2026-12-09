@@ -59,17 +59,17 @@ export const instruments: Instrument[] = [
   { symbol: "NZDUSD", name: "New Zealand Dollar vs US Dollar", category: "Forex", leverage: "1:2000" },
   { symbol: "EURJPY", name: "Euro vs Japanese Yen", category: "Forex", leverage: "1:2000" },
   { symbol: "GBPJPY", name: "British Pound vs Japanese Yen", category: "Forex", leverage: "1:2000" },
-  { symbol: "XAUUSD", name: "Gold vs US Dollar", category: "Metals", leverage: "1:200" },
-  { symbol: "XAGUSD", name: "Silver vs US Dollar", category: "Metals", leverage: "1:100" },
-  { symbol: "USOIL", name: "US Crude Oil (WTI)", category: "Energies", leverage: "1:100" },
+  { symbol: "XAUUSD", name: "Gold vs US Dollar", category: "Metals", leverage: "1:2000" },
+  { symbol: "XAGUSD", name: "Silver vs US Dollar", category: "Metals", leverage: "1:2000" },
+  { symbol: "USOIL", name: "US Crude Oil (WTI)", category: "Energies", leverage: "1:2000" },
   { symbol: "BTCUSD", name: "Bitcoin vs US Dollar", category: "Crypto", leverage: "1:20" },
   { symbol: "ETHUSD", name: "Ethereum vs US Dollar", category: "Crypto", leverage: "1:20" },
 ];
 
 export const categories: { name: Category; blurb: string; detail: string }[] = [
   { name: "Forex", detail: "9 pairs · up to 1:2000", blurb: "Majors and yen crosses, from EURUSD to GBPJPY." },
-  { name: "Metals", detail: "Gold & silver · up to 1:200", blurb: "XAUUSD and XAGUSD, the two most-watched metals." },
-  { name: "Energies", detail: "WTI crude · up to 1:100", blurb: "US crude oil, with the same tools as every other market." },
+  { name: "Metals", detail: "Gold & silver · up to 1:2000", blurb: "XAUUSD and XAGUSD, the two most-watched metals." },
+  { name: "Energies", detail: "WTI crude · up to 1:2000", blurb: "US crude oil, with the same tools as every other market." },
   { name: "Crypto", detail: "BTC & ETH · up to 1:20", blurb: "Bitcoin and Ethereum, long or short, around the clock." },
 ];
 

@@ -13,7 +13,7 @@ import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { D, dec, money } from "@protrade/shared";
 import { bankAccountV, paymentFields, paymentStatus } from "./schema";
-import { depositRate, withdrawRate, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
+import { DEPOSIT_MIN_USD, depositRate, minDepositInr, withdrawRate, WITHDRAW_MIN_USD, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
@@ -35,8 +35,7 @@ export const FUNDS_PLAN = "funds";
  * deposits are entered in rupees and credited at the admin-set rate (lib/upi.ts depositRate).
  */
 export const DEPOSIT_PAISE_PER_USD = 1;
-/** Smallest and largest single deposit, in whole rupees. */
-export const DEPOSIT_MIN_INR = 10;
+/** Largest single deposit, in whole rupees. The smallest is $25 (lib/upi.ts DEPOSIT_MIN_USD). */
 export const DEPOSIT_MAX_INR = 100_000;
 
 /** Active plans from the `plans` table (the admin edits them), in display order. */
@@ -203,14 +202,18 @@ export const depositInfo = query({
     inrPerUsd: v.string(),
     /** Rupees paid out per $1 withdrawn. */
     withdrawInrPerUsd: v.string(),
+    /** Fewest rupees accepted: $25 at the current deposit rate. */
     minInr: v.number(),
     maxInr: v.number(),
+    /** Smallest deposit and withdrawal, in dollars. */
+    minUsd: v.number(),
+    minWithdrawUsd: v.number(),
   }),
   handler: async (ctx) => {
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: DEPOSIT_MIN_INR, maxInr: DEPOSIT_MAX_INR };
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: minDepositInr(depositRate(app)), maxInr: DEPOSIT_MAX_INR, minUsd: DEPOSIT_MIN_USD, minWithdrawUsd: WITHDRAW_MIN_USD };
   },
 });
 
@@ -529,10 +532,10 @@ export const depositGuard = internalQuery({
     if (await needsKyc(ctx, acc)) return no("Verify your identity (KYC) before you deposit.");
     if (!/^\d{1,9}$/.test(amount)) return no("Enter a whole-rupee amount.");
     const inr = Number(amount);
-    if (inr < DEPOSIT_MIN_INR || inr > DEPOSIT_MAX_INR) {
-      return no(`Deposit between ₹${DEPOSIT_MIN_INR.toLocaleString("en-IN")} and ₹${DEPOSIT_MAX_INR.toLocaleString("en-IN")}.`);
-    }
     const app = await getAppConfig(ctx);
+    const minInr = minDepositInr(depositRate(app));
+    if (inr < minInr) return no(`The minimum deposit is $${DEPOSIT_MIN_USD} (₹${minInr.toLocaleString("en-IN")}).`);
+    if (inr > DEPOSIT_MAX_INR) return no(`The maximum deposit is ₹${DEPOSIT_MAX_INR.toLocaleString("en-IN")}.`);
     // Credited at the current rate, rounded down to the cent; fixed on the order when it's created.
     const credit = dec(inr).div(depositRate(app)).toDecimalPlaces(2, D.ROUND_DOWN);
     if (credit.lte(0)) return no("That amount is too small.");

@@ -36,7 +36,7 @@ import { colors, font, pnlColor, radius, space } from '@/theme';
 // balance and the actions aren't buried under it.
 
 /** Deposit presets, in rupees. */
-const FUND_PRESETS = ['500', '1000', '5000', '10000'];
+const FUND_PRESETS = ['2500', '5000', '10000', '25000'];
 const WITHDRAW_PRESETS = ['100', '500', '1000', '5000'];
 /** Presets below the account's minimum would always be rejected, so they are dropped. */
 const RESET_PRESETS = ['1000', '10000', '50000', '100000'];
@@ -79,7 +79,7 @@ export default function Wallet() {
   const [tab, setTab] = useState<'open' | 'pending'>('open');
   const [symbol, setSymbol] = useState<string | null>(null);
   /** Deposit amount in whole rupees: exactly what the user pays over UPI. */
-  const [amount, setAmount] = useState('1000');
+  const [amount, setAmount] = useState('2500');
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [resetTo, setResetTo] = useState('10000');
   const [busy, setBusy] = useState(false);
@@ -145,7 +145,7 @@ export default function Wallet() {
     !depositInfo || depositInr === null
       ? null
       : depositInr < depositInfo.minInr
-        ? `Minimum deposit is ${inr(depositInfo.minInr * 100)}`
+        ? `Minimum deposit is $${depositInfo.minUsd} (${inr(depositInfo.minInr * 100)})`
         : depositInr > depositInfo.maxInr
           ? `Maximum deposit is ${inr(depositInfo.maxInr * 100)}`
           : null;
@@ -184,7 +184,9 @@ export default function Wallet() {
   // Withdrawals leave the fiat wallet, so what's available is simply what's sitting in it.
   const maxWithdraw = fiat?.available ?? '0.00';
   const overWithdraw = isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
-  const validWithdraw = isAmount(withdrawAmount) && !overWithdraw;
+  const minWithdraw = String(depositInfo?.minWithdrawUsd ?? 50);
+  const underWithdraw = isAmount(withdrawAmount) && dec(withdrawAmount).lt(minWithdraw);
+  const validWithdraw = isAmount(withdrawAmount) && !overWithdraw && !underWithdraw;
   /** Rupee value of the withdrawal at the admin-set rate, rounded down to the paisa (the server does the same). */
   const withdrawInr =
     depositInfo && isAmount(withdrawAmount)
@@ -401,12 +403,12 @@ export default function Wallet() {
         ) : (
           <>
             <AmountPicker
-              presets={FUND_PRESETS}
+              presets={FUND_PRESETS.filter((p) => !depositInfo || Number(p) >= depositInfo.minInr)}
               currency="₹"
               value={amount}
               onChange={(v) => setAmount(v.replace(/\..*/, ''))}
               label="Enter amount or pick one"
-              hint={depositInfo ? `Min ${inr(depositInfo.minInr * 100)} · Max ${inr(depositInfo.maxInr * 100)} · ₹${depositInfo.inrPerUsd} = $1` : undefined}
+              hint={depositInfo ? `Min $${depositInfo.minUsd} (${inr(depositInfo.minInr * 100)}) · Max ${inr(depositInfo.maxInr * 100)} · ₹${depositInfo.inrPerUsd} = $1` : undefined}
             />
             {depositInfo && !depositInfo.enabled ? (
               <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
@@ -464,6 +466,8 @@ export default function Wallet() {
                 ? `Withdraw ${usd(withdrawAmount)}`
                 : overWithdraw
                   ? 'Amount exceeds available'
+                  : underWithdraw
+                    ? `Minimum withdrawal is ${usd(minWithdraw)}`
                     : 'Enter an amount'
             }
             size="lg"
@@ -479,13 +483,18 @@ export default function Wallet() {
           <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{usd(maxWithdraw)}</Txt>
         </View>
         <AmountPicker
-          presets={WITHDRAW_PRESETS.filter((p) => dec(p).lte(maxWithdraw))}
+          presets={WITHDRAW_PRESETS.filter((p) => dec(p).lte(maxWithdraw) && dec(p).gte(minWithdraw))}
           value={withdrawAmount}
           onChange={setWithdrawAmount}
-          max={maxWithdraw}
-          hint={depositInfo ? `$1 = ₹${depositInfo.withdrawInrPerUsd}` : undefined}
+          // Max only when the whole balance meets the minimum.
+          max={dec(maxWithdraw).gte(minWithdraw) ? maxWithdraw : undefined}
+          hint={
+            dec(maxWithdraw).lt(minWithdraw)
+              ? `The minimum withdrawal is ${usd(minWithdraw)}; you have ${usd(maxWithdraw)} available.`
+              : `Min ${usd(minWithdraw)}${depositInfo ? ` · $1 = ₹${depositInfo.withdrawInrPerUsd}` : ''}`
+          }
         />
-        {withdrawInr !== null && !overWithdraw ? (
+        {withdrawInr !== null && validWithdraw ? (
           <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
             <Txt v="small">Rupee value</Txt>
             <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(Math.round(Number(withdrawInr) * 100))}</Txt>

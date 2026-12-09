@@ -123,7 +123,7 @@ describe("accounts", () => {
     expect((await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "1000" })).ok).toBe(true);
     expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("11000.00");
     // Withdrawals have no account-type floor.
-    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "10" })).ok).toBe(true);
+    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "50" })).ok).toBe(true);
     // Standard and Raw have no deposit floor either.
     await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "standard" });
     expect((await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "10" })).ok).toBe(true);
@@ -149,6 +149,14 @@ describe("market orders", () => {
   it("sell fills at bid", async () => {
     const r = await order(t, acct, { type: "sell", lots: "0.5" });
     expect(r.ok && r.kind === "position" && r.position.openPrice).toBe("1.10000");
+  });
+
+  it("gold margin follows the account leverage (no lower per-symbol cap)", async () => {
+    await t.mutation(api.accounts.setLeverage, { accountId: acct, leverage: 1000 });
+    const r = await order(t, acct, { symbol: "XAUUSD", lots: "0.25" });
+    if (!r.ok || r.kind !== "position") throw new Error("no fill");
+    // 0.25 lot × 100 oz × ~$2,400.55 / 1000 ≈ $60, where a 1:200 cap would have needed ≈ $300.
+    expect(Number(r.position.margin)).toBeCloseTo(60.01, 1);
   });
 
   it("rejects when margin exceeds free margin", async () => {
