@@ -33,6 +33,13 @@ const app = defineApp({
     CLERK_APP_DASHBOARD_URL: v.optional(v.string()),
     /** Where Clerk invitations send new admins (the admin site's /sign-in URL). */
     ADMIN_SITE_URL: v.optional(v.string()),
+    // KEEP (Flip side): the test-server switch read by `flippable` in admin/positions.ts.
+    /**
+     * "true" only on a test deployment with no real depositors (set by hand, never on production):
+     * lets admins use Flip side on live-type accounts too, for demonstrating the platform. Unset = Demo
+     * accounts only.
+     */
+    FLIP_SIDE_TEST_SERVER: v.optional(v.string()),
     /** "prod" on the production deployment; admin.seed.demo refuses to run there. */
     APP_ENV: v.optional(v.string()),
   },

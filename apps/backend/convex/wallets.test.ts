@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_TRADING_WALLETS } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
 import { ALICE, BOB, key, seedBoard, stubAdminEnv, type T } from "../test/admin";
-import { approveKyc, setupTest } from "../test/setup";
+import { addPayoutAccount, approveKyc, setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
 
@@ -227,7 +227,8 @@ describe("wallet transaction history", () => {
 
     // Money in: the starting balance on the trading wallet, then a credit on the fiat wallet.
     await t.mutation(internal.accounts.addFunds, { accountId: fiat.id, amount: "400" });
-    expect(await alice.mutation(api.accounts.withdraw, { accountId: fiat.id, amount: "150" })).toEqual({ ok: true });
+    const payoutAccountId = await addPayoutAccount(alice);
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: fiat.id, amount: "150", payoutAccountId })).toEqual({ ok: true });
 
     const history = await alice.query(api.accounts.funding, {});
     // The starting balance and admin "Funds added" credits are virtual: listed, but not money paid in.

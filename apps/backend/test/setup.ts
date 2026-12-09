@@ -2,6 +2,7 @@
 import aggregateTest from "@convex-dev/aggregate/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest, type TestConvex as ConvexTestInstance } from "convex-test";
+import { api } from "../convex/_generated/api";
 import schema from "../convex/schema";
 
 const AGGREGATES = ["usersByCreated", "usersByStatus", "usersByProUntil", "usersByFirstPaid", "paidPayments", "processedRefunds"];
@@ -20,4 +21,11 @@ export async function approveKyc(t: { run: ConvexTestInstance<typeof schema>["ru
   await t.run(async (ctx) => {
     await ctx.db.patch(ctx.db.normalizeId("accounts", accountId)!, { kycStatus: "approved" });
   });
+}
+
+/** Saves a bank account for the signed-in user (`as` carries the identity) and returns its id, for withdrawals. */
+export async function addPayoutAccount(as: { mutation: ConvexTestInstance<typeof schema>["mutation"] }) {
+  const r = await as.mutation(api.payouts.add, { holder: "Alice Example", accountNumber: "123456789012", confirmAccountNumber: "123456789012", ifsc: "SBIN0001234" });
+  if (!r.ok) throw new Error(r.message);
+  return r.id;
 }

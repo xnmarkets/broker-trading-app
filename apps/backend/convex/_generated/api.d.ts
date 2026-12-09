@@ -63,6 +63,7 @@ import type * as lib_refunds from "../lib/refunds.js";
 import type * as lib_shape from "../lib/shape.js";
 import type * as lib_upi from "../lib/upi.js";
 import type * as market from "../market.js";
+import type * as payouts from "../payouts.js";
 import type * as presence from "../presence.js";
 import type * as support from "../support.js";
 import type * as trading from "../trading.js";
@@ -129,6 +130,7 @@ declare const fullApi: ApiFromModules<{
   "lib/shape": typeof lib_shape;
   "lib/upi": typeof lib_upi;
   market: typeof market;
+  payouts: typeof payouts;
   presence: typeof presence;
   support: typeof support;
   trading: typeof trading;

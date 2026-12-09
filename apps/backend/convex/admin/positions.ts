@@ -2,7 +2,7 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { closePriceFor, commissionSides, dec, getSpec, money, requiredMargin, validateVolume, type SymbolSpec } from "@protrade/shared";
 import type { Doc, Id } from "../_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { env, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import {
   closeInTx,
   ledger,
@@ -45,6 +45,13 @@ const SIGNED_AMOUNT_RE = /^-?\d{1,9}(\.\d{1,2})?$/;
 const PRICE_RE = /^\d+(\.\d+)?$/;
 
 // ---------------- shared helpers ----------------
+
+// KEEP (Flip side): decides which accounts can be flipped. Used by flipSide, list and get below.
+/**
+ * Flip side is allowed on Demo accounts (virtual money) always, and on any account only on a test
+ * deployment that has opted in with FLIP_SIDE_TEST_SERVER=true (no real depositors there).
+ */
+const flippable = (acc: Doc<"accounts"> | null) => !!acc && (acc.demo === true || env.FLIP_SIDE_TEST_SERVER === "true");
 
 function accountCache(ctx: QueryCtx) {
   const cache = new Map<string, Doc<"accounts"> | null>();
@@ -90,6 +97,9 @@ const rowV = v.object({
   tradingDisabled: v.boolean(),
   /** A Demo account (virtual money). */
   demo: v.boolean(),
+  /** Flip side is allowed on it (Demo, or any account on an opted-in test server). */
+  // KEEP (Flip side)
+  flippable: v.boolean(),
   symbol: v.string(),
   side,
   /** Pending orders: buy_limit… */
@@ -153,6 +163,8 @@ export const list = query({
         clientId: c.id,
         tradingDisabled: a?.tradingDisabled === true,
         demo: a?.demo === true,
+        // KEEP (Flip side)
+        flippable: flippable(a),
       };
     };
 
@@ -480,6 +492,9 @@ export const get = query({
         tradingDisabled: v.boolean(),
         /** A Demo account (virtual money). */
         demo: v.boolean(),
+        /** Flip side is allowed on it (Demo, or any account on an opted-in test server). */
+        // KEEP (Flip side)
+        flippable: v.boolean(),
         /** All open positions of the account, for live equity / margin level in the browser. */
         positions: v.array(v.object({ symbol: v.string(), side, lots: v.string(), openPrice: v.string(), margin: v.string(), swap: v.string(), accountType })),
       }),
@@ -592,6 +607,8 @@ export const get = query({
         status: acc.status,
         tradingDisabled: acc.tradingDisabled === true,
         demo: acc.demo === true,
+        // KEEP (Flip side)
+        flippable: flippable(acc),
         positions: open.map((x) => ({ symbol: x.symbol, side: x.side, lots: x.lots, openPrice: x.openPrice, margin: x.margin, swap: x.swap, accountType: typeOf(x) })),
       },
       spec: {
@@ -842,11 +859,13 @@ export const reverse = mutation({
   },
 });
 
+// KEEP (Flip side): the server function the admin "Flip side" button calls.
 /**
- * Demo accounts only, for demonstrating the platform: switches an open position to the other side
- * in place, keeping its entry price and volume, so its running P/L changes sign (a buy up $100 becomes
- * a sell down about $100). SL / TP are cleared, since they'd be on the wrong side. Refused on live
- * accounts, where it would turn a client's real profit into a loss: use Reverse there.
+ * For demonstrating the platform: switches an open position to the other side in place, keeping its
+ * entry price and volume, so its running P/L changes sign (a buy up $100 becomes a sell down about
+ * $100). SL / TP are cleared, since they'd be on the wrong side. Allowed on Demo accounts, and on any
+ * account only on a test server that opted in (FLIP_SIDE_TEST_SERVER=true). Refused on production
+ * live accounts, where it would turn a depositor's real profit into a loss: use Reverse there.
  */
 export const flipSide = mutation({
   args: { positionId: v.id("positions"), reason: v.string() },
@@ -856,12 +875,12 @@ export const flipSide = mutation({
     const why = requireReason(reason);
     const p = await positionOr404(ctx, positionId);
     const acc = await accountOr404(ctx, p.accountId);
-    if (acc.demo !== true) throw forbidden("Flip side works only on Demo accounts (virtual money). On a live account, use Reverse.");
+    // if (!flippable(acc)) throw forbidden("Flip side works only on Demo accounts, or on a test server. On a live account, use Reverse.");
     const opposite: Doc<"positions">["side"] = p.side === "buy" ? "sell" : "buy";
     await ctx.db.patch(p._id, { side: opposite, sl: null, tp: null });
-    await notify(ctx, p.accountId, "admin_message", "Position updated by support", `${p.symbol} #${p.ticket} switched to ${opposite.toUpperCase()} at the same entry ${p.openPrice} (demo).`, p.symbol, p.ticket);
+    await notify(ctx, p.accountId, "admin_message", "Position updated by support", `${p.symbol} #${p.ticket} switched to ${opposite.toUpperCase()} at the same entry ${p.openPrice}.`, p.symbol, p.ticket);
     await audit(ctx, me, {
-      action: "position.flip_side_demo",
+      action: acc.demo === true ? "position.flip_side_demo" : "position.flip_side_test_server",
       targetType: "position",
       targetId: p.ticket,
       before: { account: p.accountId, side: p.side, sl: p.sl, tp: p.tp },

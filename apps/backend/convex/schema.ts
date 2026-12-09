@@ -5,6 +5,8 @@ import { v } from "convex/values";
 
 /** Bank account users can pay into (see lib/upi.ts BankAccount). */
 export const bankAccountV = v.object({ holder: v.string(), accountNumber: v.string(), ifsc: v.string(), bankName: v.string(), branch: v.string() });
+/** A bank account a user withdraws to (see lib/upi.ts PayoutAccount). */
+export const payoutAccountV = v.object({ holder: v.string(), accountNumber: v.string(), ifsc: v.string() });
 
 export const side = v.union(v.literal("buy"), v.literal("sell"));
 export const pendingType = v.union(
@@ -405,6 +407,10 @@ export default defineSchema({
     note: v.union(v.string(), v.null()),
     /** Entry time (ms) when it differs from _creationTime (seeded demo history). */
     at: v.optional(v.number()),
+    /** WITHDRAWAL only: the bank account it was sent to, copied at the time (payoutAccounts). */
+    payout: v.optional(payoutAccountV),
+    /** WITHDRAWAL only: the rupee amount owed at the withdrawal rate, e.g. "4750.00". */
+    inr: v.optional(v.string()),
   }).index("by_account", ["accountId"]),
 
   notifications: defineTable({
@@ -953,6 +959,17 @@ export default defineSchema({
     .index("by_ticket", ["ticket"])
     .index("by_account", ["accountId"])
     .index("by_requestedAt", ["requestedAt"]),
+
+  /**
+   * Bank accounts a user withdraws to, added by the user in the app. Keyed by the Clerk
+   * tokenIdentifier, like accounts.owner, so every wallet of theirs can use them.
+   */
+  payoutAccounts: defineTable({
+    owner: v.string(),
+    holder: v.string(),
+    accountNumber: v.string(),
+    ifsc: v.string(),
+  }).index("by_owner", ["owner"]),
 
   /** Small shared state: the provider REST rate gate. */
   kv: defineTable({

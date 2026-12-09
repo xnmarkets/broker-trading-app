@@ -317,14 +317,22 @@ export const addFunds = internalMutation({
   handler: async (ctx, { accountId, amount }) => await addFundsTx(ctx, accountId, amount),
 });
 
+/**
+ * Withdraws to one of the user's saved bank accounts (payouts.add). `payoutAccountId` is optional
+ * only so an older app gets a readable message instead of a validation error.
+ */
 export const withdraw = mutation({
-  args: { accountId: v.string(), amount: v.string() },
+  args: { accountId: v.string(), amount: v.string(), payoutAccountId: v.optional(v.id("payoutAccounts")) },
   returns: okV,
-  handler: async (ctx, { accountId, amount }) => {
+  handler: async (ctx, { accountId, amount, payoutAccountId }) => {
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return notMine();
     if (acc.demo) return reject("LIVE_ONLY");
-    return await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount);
+    const payout = payoutAccountId ? await ctx.db.get(payoutAccountId) : null;
+    if (!payout || payout.owner !== acc.owner) {
+      return { ok: false as const, code: "INVALID_REQUEST" as const, message: payoutAccountId ? "That bank account is no longer saved. Pick another one." : "Add a bank account to withdraw to." };
+    }
+    return await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount, payout);
   },
 });
 

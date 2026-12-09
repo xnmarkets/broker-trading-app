@@ -427,6 +427,92 @@ export function PaymentsTab({ accountId }: { accountId: Id<"accounts"> }) {
   );
 }
 
+// ---------------- bank & withdrawals ----------------
+
+/** Full bank details: account number, IFSC and holder, each copyable for making the payout. */
+function BankDetails({ holder, accountNumber, ifsc }: { holder: string; accountNumber: string; ifsc: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span className="font-medium">{holder}</span>
+      <span className="flex items-center gap-1 text-muted-foreground">
+        A/c <CopyId value={accountNumber} short={false} className="text-foreground" />
+      </span>
+      <span className="flex items-center gap-1 text-muted-foreground">
+        IFSC <CopyId value={ifsc} short={false} className="text-foreground" />
+      </span>
+    </div>
+  );
+}
+
+export function PayoutsTab({ accountId }: { accountId: Id<"accounts"> }) {
+  const me = useMe();
+  const data = useQuery(api.admin.users.payoutsOf, me.can("payments.view") ? { accountId } : "skip");
+  if (!me.can("payments.view")) return <EmptyState title="Bank details are hidden for your role" />;
+  if (!data) return <Skeleton className="h-40" />;
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="mb-2 text-sm font-medium">Saved bank accounts</h3>
+        {data.accounts.length === 0 ? (
+          <EmptyState title="No bank accounts" body="The user adds one in the app before their first withdrawal." />
+        ) : (
+          <Card className="divide-y py-0">
+            {data.accounts.map((a) => (
+              <div key={a.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
+                <BankDetails holder={a.holder} accountNumber={a.accountNumber} ifsc={a.ifsc} />
+                <span className="ml-auto text-xs text-muted-foreground">
+                  Added <DateTime ms={a.createdAt} />
+                </span>
+              </div>
+            ))}
+          </Card>
+        )}
+      </div>
+      <div>
+        <h3 className="mb-2 text-sm font-medium">Withdrawals</h3>
+        {data.withdrawals.length === 0 ? (
+          <EmptyState title="No withdrawals" />
+        ) : (
+          <Card className="overflow-x-auto py-0">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-xs text-muted-foreground">
+                <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:text-left [&>th]:font-medium">
+                  <th>Time</th>
+                  <th>Wallet</th>
+                  <th className="!text-right">Amount</th>
+                  <th className="!text-right">Rupees</th>
+                  <th>Paid to</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {data.withdrawals.map((w) => (
+                  <tr key={w.id} className="[&>td]:px-3 [&>td]:py-2">
+                    <td>
+                      <DateTime ms={w.createdAt} />
+                    </td>
+                    <td className="num text-xs">{w.walletNumber}</td>
+                    <td className="text-right">
+                      <VirtualUsd value={w.amount} tag={false} />
+                    </td>
+                    <td className="text-right">{w.inr ? <Inr paise={Math.round(Number(w.inr) * 100)} /> : "—"}</td>
+                    <td>
+                      {w.payout ? (
+                        <BankDetails holder={w.payout.holder} accountNumber={w.payout.accountNumber} ifsc={w.payout.ifsc} />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Before bank accounts existed · {w.note}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------------- notifications ----------------
 
 export function NotificationsTab({ accountId }: { accountId: Id<"accounts"> }) {

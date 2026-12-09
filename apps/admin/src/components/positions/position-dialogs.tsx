@@ -28,8 +28,9 @@ export type PositionTarget = {
   swap: string;
   commission: string;
   accountType: "standard" | "zero" | "raw";
-  /** A Demo account (virtual money): only these can be flipped. */
-  demo?: boolean;
+  // KEEP (Flip side): set from the server; the Flip side button only shows when it's true.
+  /** Flip side is allowed (Demo account, or any account on a test server). */
+  flippable?: boolean;
 };
 
 export type PositionAction = "stops" | "partial" | "close" | "emergency" | "reverse" | "flip" | "correct";
@@ -75,6 +76,7 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
   const close = useMutation(api.admin.users.forceClose);
   const emergency = useMutation(api.admin.positions.emergencyClose);
   const reverse = useMutation(api.admin.positions.reverse);
+  // KEEP (Flip side): used by the "flip" dialog below.
   const flip = useMutation(api.admin.positions.flipSide);
   const request = useMutation(api.admin.positions.requestCorrection);
   const [sl, setSl] = useState(target.sl ?? "");
@@ -206,13 +208,14 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
     );
   }
 
-  if (action === "flip" && target.id && target.demo) {
+  // KEEP (Flip side): the confirmation dialog for Flip side.
+  if (action === "flip" && target.id && target.flippable) {
     const opposite = target.side === "buy" ? "SELL" : "BUY";
     return (
       <ActionDialog
         {...common}
-        title={`Flip side (Demo) · ${label}`}
-        description="Demo accounts only (virtual money). Switches this position to the other side at the same entry price and volume, so its running profit or loss changes sign. SL / TP are cleared. The client is notified and it's recorded in the audit log."
+        title={`Flip side · ${label}`}
+        description="Demo accounts, or any account on the test server. Switches this position to the other side at the same entry price and volume, so its running profit or loss changes sign. SL / TP are cleared. The client is notified and it's recorded in the audit log."
         destructive
         confirmText="FLIP"
         confirmLabel="Flip side"

@@ -4,7 +4,7 @@ import { dec } from "@protrade/shared";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { ALICE, asAdmin, claim, expectCode, key, pinMarketOpen, seedBoard, stubAdminEnv, type T } from "../test/admin";
-import { setupTest } from "../test/setup";
+import { addPayoutAccount, setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
 
@@ -56,6 +56,11 @@ describe("position management (full control)", () => {
     expect(p).toMatchObject({ side: "sell", openPrice: "1.10010", lots: "1.00", sl: null, tp: null });
     // The live position is untouched.
     expect((await t.run(async (ctx) => (await ctx.db.get(livePos.id))!)).side).toBe("buy");
+    // On a test server that opted in, live accounts can be flipped too.
+    vi.stubEnv("FLIP_SIDE_TEST_SERVER", "true");
+    expect(await as.mutation(api.admin.positions.flipSide, { positionId: livePos.id, reason: "Class demo" })).toEqual({ ticket: livePos.ticket, side: "sell" });
+    vi.unstubAllEnvs();
+    stubAdminEnv();
     // As a buy it would close at the bid for +$100; as a sell from 1.10010 it closes at the ask 1.10120: −$110.
     const closed = await as.mutation(api.admin.positions.emergencyClose, { positionId: pos.id, reason: "Class demo" });
     expect(closed).toMatchObject({ closePrice: "1.10120", profit: "-110.00" });
@@ -232,12 +237,13 @@ describe("position management (full control)", () => {
     const info = await t.query(api.billing.depositInfo, {});
     expect(info.inrPerUsd).toBe("93");
     expect(info.withdrawInrPerUsd).toBe("95");
+    const payoutAccountId = await addPayoutAccount(t.withIdentity(ALICE));
     // Below the $50 minimum: refused.
-    expect(await t.withIdentity(ALICE).mutation(api.accounts.withdraw, { accountId: acc, amount: "49.99" })).toMatchObject({ ok: false, message: "The minimum withdrawal is $50." });
-    const res = await t.withIdentity(ALICE).mutation(api.accounts.withdraw, { accountId: acc, amount: "50" });
+    expect(await t.withIdentity(ALICE).mutation(api.accounts.withdraw, { accountId: acc, amount: "49.99", payoutAccountId })).toMatchObject({ ok: false, message: "The minimum withdrawal is $50." });
+    const res = await t.withIdentity(ALICE).mutation(api.accounts.withdraw, { accountId: acc, amount: "50", payoutAccountId });
     expect(res.ok).toBe(true);
     const row = await t.run(async (ctx) => ctx.db.query("ledger").order("desc").first());
     expect(row?.type).toBe("WITHDRAWAL");
-    expect(row?.note).toBe("Withdrawal · ₹4750.00 at ₹95 = $1");
+    expect(row?.note).toBe("Withdrawal to SBIN A/c ••9012 · ₹4750.00 at ₹95 = $1");
   });
 });

@@ -1,10 +1,10 @@
-import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from 'convex/react';
-import * as Haptics from 'expo-haptics';
-import { useLocalSearchParams, router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from "@expo/vector-icons";
+import { useQuery } from "convex/react";
+import * as Haptics from "expo-haptics";
+import { useLocalSearchParams, router } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ACCOUNT_TYPES,
   ACCOUNT_TYPE_INFO,
@@ -14,53 +14,88 @@ import {
   type Dec,
   type LivePosition,
   type PendingOrder,
-} from '@protrade/shared';
-import { ConnectionBanner } from '@/components/chrome';
-import { KycNotice } from '@/components/KycNotice';
-import { ManageOrderSheet, ManagePositionSheet, OrderCard, PositionCard } from '@/components/positions';
-import { Sheet } from '@/components/Sheet';
-import { NO_APP, openUpi, UpiOrders, UpiPayCard } from '@/components/UpiOrders';
-import { AmountPicker, TransferSheet, WalletPickerSheet } from '@/components/wallet';
-import { Button, Chip, EmptyState, Segmented, Tag, Txt } from '@/components/ui';
-import { api, convex } from '@/lib/convex';
-import { usd } from '@/lib/format';
-import { useKyc } from '@/lib/kyc';
-import { inr } from '@/lib/pro';
-import { useApp } from '@/lib/store';
-import { toast } from '@/lib/toast';
-import { canOpenWallet, fiatOf, requireLive, switchWallet, useIsDemo, useWallets, walletLabel } from '@/lib/wallets';
-import { colors, font, pnlColor, radius, space } from '@/theme';
+} from "@protrade/shared";
+import {
+  AddBankAccountForm,
+  BankAccountPicker,
+  payoutShort,
+} from "@/components/BankAccounts";
+import { ConnectionBanner } from "@/components/chrome";
+import { KycNotice } from "@/components/KycNotice";
+import {
+  ManageOrderSheet,
+  ManagePositionSheet,
+  OrderCard,
+  PositionCard,
+} from "@/components/positions";
+import { Sheet } from "@/components/Sheet";
+import { NO_APP, openUpi, UpiOrders, UpiPayCard } from "@/components/UpiOrders";
+import {
+  AmountPicker,
+  TransferSheet,
+  WalletPickerSheet,
+} from "@/components/wallet";
+import { Button, Chip, EmptyState, Segmented, Tag, Txt } from "@/components/ui";
+import { api, convex } from "@/lib/convex";
+import { usd } from "@/lib/format";
+import { useKyc } from "@/lib/kyc";
+import { inr } from "@/lib/pro";
+import { useApp } from "@/lib/store";
+import { toast } from "@/lib/toast";
+import {
+  canOpenWallet,
+  fiatOf,
+  requireLive,
+  switchWallet,
+  useIsDemo,
+  useWallets,
+  walletLabel,
+} from "@/lib/wallets";
+import { colors, font, pnlColor, radius, space } from "@/theme";
 
 // The wallet page: what the user holds, the four things they can do with it, and the wallet they
 // are trading on with its open positions. The full list of transactions lives on /history, so the
 // balance and the actions aren't buried under it.
 
 /** Deposit presets, in rupees. */
-const FUND_PRESETS = ['2500', '5000', '10000', '25000'];
-const WITHDRAW_PRESETS = ['100', '500', '1000', '5000'];
+const FUND_PRESETS = ["2500", "5000", "10000", "25000"];
+const WITHDRAW_PRESETS = ["100", "500", "1000", "5000"];
 /** Presets below the account's minimum would always be rejected, so they are dropped. */
-const RESET_PRESETS = ['1000', '10000', '50000', '100000'];
+const RESET_PRESETS = ["1000", "10000", "50000", "100000"];
 
 const NO_POSITIONS: LivePosition[] = [];
 const NO_ORDERS: PendingOrder[] = [];
 
 /** Hidden balances show as dots, so the screen can be shown to someone without showing the number. */
-const HIDDEN = '••••••';
+const HIDDEN = "••••••";
 
-type Sheets = 'deposit' | 'withdraw' | 'reset' | 'transfer' | 'switch' | 'newWallet' | null;
+type Sheets =
+  "deposit" | "withdraw" | "reset" | "transfer" | "switch" | "newWallet" | null;
 
-function Action({ icon, label, onPress }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+function Action({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  onPress: () => void;
+}) {
   return (
     <Pressable
       onPress={() => {
         void Haptics.selectionAsync();
         onPress();
       }}
-      style={styles.action}>
+      style={styles.action}
+    >
       <View style={styles.actionIcon}>
         <Ionicons name={icon} size={20} color={colors.text} />
       </View>
-      <Txt v="small" style={{ marginTop: 7, fontSize: 12, color: colors.textDim }}>
+      <Txt
+        v="small"
+        style={{ marginTop: 7, fontSize: 12, color: colors.textDim }}
+      >
         {label}
       </Txt>
     </Pressable>
@@ -76,18 +111,22 @@ export default function Wallet() {
   const isDemo = useIsDemo();
   const [sheet, setSheet] = useState<Sheets>(null);
   const [hidden, setHidden] = useState(false);
-  const [tab, setTab] = useState<'open' | 'pending'>('open');
+  const [tab, setTab] = useState<"open" | "pending">("open");
   const [symbol, setSymbol] = useState<string | null>(null);
   /** Deposit amount in whole rupees: exactly what the user pays over UPI. */
-  const [amount, setAmount] = useState('2500');
-  const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [resetTo, setResetTo] = useState('10000');
+  const [amount, setAmount] = useState("2500");
+  const [withdrawAmount, setWithdrawAmount] = useState("");
+  /** The bank account picked in the Withdraw sheet; null = the newest saved one. */
+  const [payoutId, setPayoutId] = useState<string | null>(null);
+  /** True while the Withdraw sheet shows the add-a-bank-account form. */
+  const [addingBank, setAddingBank] = useState(false);
+  const [resetTo, setResetTo] = useState("10000");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [managePos, setManagePos] = useState<string | null>(null);
   const [manageOrder, setManageOrder] = useState<string | null>(null);
   /** The type the next wallet opens as; the sheet resets it to Standard each time it opens. */
-  const [newType, setNewType] = useState<AccountType>('standard');
+  const [newType, setNewType] = useState<AccountType>("standard");
   const depositInfo = useQuery(api.billing.depositInfo);
   const kyc = useKyc();
   const kycBlocked = kyc?.blocked === true;
@@ -100,22 +139,40 @@ export default function Wallet() {
   const cashId = fiat?.id ?? accountId;
 
   // UPI deposits waiting for a UTR or for review (they're credited once an admin confirms them).
-  const cashStatus = useQuery(api.billing.status, cashId && !isDemo ? { accountId: cashId } : 'skip');
-  const depositOrders = useMemo(() => (cashStatus?.upiOrders ?? []).filter((o) => o.plan === 'funds'), [cashStatus]);
+  const cashStatus = useQuery(
+    api.billing.status,
+    cashId && !isDemo ? { accountId: cashId } : "skip",
+  );
+  const depositOrders = useMemo(
+    () => (cashStatus?.upiOrders ?? []).filter((o) => o.plan === "funds"),
+    [cashStatus],
+  );
 
   const open = (s: Sheets) => {
-    const names: Partial<Record<NonNullable<Sheets>, string>> = { deposit: 'Deposit', withdraw: 'Withdraw', transfer: 'Transfer', newWallet: 'Opening a wallet' };
+    const names: Partial<Record<NonNullable<Sheets>, string>> = {
+      deposit: "Deposit",
+      withdraw: "Withdraw",
+      transfer: "Transfer",
+      newWallet: "Opening a wallet",
+    };
     const feature = s ? names[s] : undefined;
     if (feature && !requireLive(isDemo, wallets, feature)) return;
     setError(null);
-    if (s === 'withdraw') setWithdrawAmount('');
+    if (s === "withdraw") {
+      setWithdrawAmount("");
+      setAddingBank(false);
+    }
     // Opening a wallet starts from the default type each time, rather than the last one picked.
-    if (s === 'newWallet') setNewType('standard');
+    if (s === "newWallet") setNewType("standard");
     setSheet(s);
   };
 
   useEffect(() => {
-    if (params.sheet === 'deposit' || params.sheet === 'withdraw' || params.sheet === 'transfer') {
+    if (
+      params.sheet === "deposit" ||
+      params.sheet === "withdraw" ||
+      params.sheet === "transfer"
+    ) {
       open(params.sheet);
       router.setParams({ sheet: undefined });
     }
@@ -123,14 +180,17 @@ export default function Wallet() {
 
   const money = (v: string | null | undefined) => (hidden ? HIDDEN : usd(v));
 
-  const run = async (fn: () => Promise<{ ok: true } | { ok: false; message: string }>, msg: string) => {
+  const run = async (
+    fn: () => Promise<{ ok: true } | { ok: false; message: string }>,
+    msg: string,
+  ) => {
     setBusy(true);
     setError(null);
     try {
       const res = await fn();
       if (!res.ok) throw new Error(res.message);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast({ tone: 'success', title: msg });
+      toast({ tone: "success", title: msg });
       setSheet(null);
     } catch (e) {
       setError((e as Error).message);
@@ -149,17 +209,29 @@ export default function Wallet() {
         : depositInr > depositInfo.maxInr
           ? `Maximum deposit is ${inr(depositInfo.maxInr * 100)}`
           : null;
-  const validAmount = depositInfo?.enabled === true && depositInr !== null && depositError === null;
+  const validAmount =
+    depositInfo?.enabled === true &&
+    depositInr !== null &&
+    depositError === null;
   /** What the user pays, in paise: exactly the rupees in the box. */
   const depositPaise = depositInr !== null ? depositInr * 100 : null;
   /** What gets credited, at the admin-set rate, rounded down to the cent (the server does the same). */
   const depositCredit =
-    depositInfo && depositInr !== null ? (Math.floor((depositInr / Number(depositInfo.inrPerUsd)) * 100 + 1e-9) / 100).toFixed(2) : null;
+    depositInfo && depositInr !== null
+      ? (
+          Math.floor(
+            (depositInr / Number(depositInfo.inrPerUsd)) * 100 + 1e-9,
+          ) / 100
+        ).toFixed(2)
+      : null;
 
   /** Creates (or reuses) the UPI order for this deposit amount; throws with a message. */
   const ensureDeposit = async () => {
-    if (!cashId || !validAmount) throw new Error('Enter an amount.');
-    const res = await convex.action(api.billing.createUpiDepositOrder, { accountId: cashId, amount });
+    if (!cashId || !validAmount) throw new Error("Enter an amount.");
+    const res = await convex.action(api.billing.createUpiDepositOrder, {
+      accountId: cashId,
+      amount,
+    });
     if (!res.ok) throw new Error(res.message);
     return res;
   };
@@ -171,7 +243,7 @@ export default function Wallet() {
       const res = await ensureDeposit();
       if (!(await openUpi(res.link))) setError(NO_APP);
     } catch (e) {
-      setError((e as Error).message || 'Couldn’t start the payment');
+      setError((e as Error).message || "Couldn’t start the payment");
     } finally {
       setBusy(false);
     }
@@ -179,18 +251,40 @@ export default function Wallet() {
 
   // The unpaid deposit order for exactly this amount, if one is open; otherwise the card creates it.
   const currentDeposit =
-    depositPaise === null ? null : (depositOrders.find((o) => o.state === 'awaiting_utr' && o.amount === depositPaise) ?? null);
+    depositPaise === null
+      ? null
+      : (depositOrders.find(
+          (o) => o.state === "awaiting_utr" && o.amount === depositPaise,
+        ) ?? null);
+
+  // Withdrawals go to one of the user's saved bank accounts; with none saved, the sheet asks for one.
+  const payouts = useQuery(api.payouts.list, isDemo ? "skip" : {});
+  const payout =
+    payouts?.find((p) => p.id === payoutId) ??
+    payouts?.[payouts.length - 1] ??
+    null;
+  const showBankForm = addingBank || payouts?.length === 0;
 
   // Withdrawals leave the fiat wallet, so what's available is simply what's sitting in it.
-  const maxWithdraw = fiat?.available ?? '0.00';
-  const overWithdraw = isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
+  const maxWithdraw = fiat?.available ?? "0.00";
+  const overWithdraw =
+    isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
   const minWithdraw = String(depositInfo?.minWithdrawUsd ?? 50);
-  const underWithdraw = isAmount(withdrawAmount) && dec(withdrawAmount).lt(minWithdraw);
-  const validWithdraw = isAmount(withdrawAmount) && !overWithdraw && !underWithdraw;
+  const underWithdraw =
+    isAmount(withdrawAmount) && dec(withdrawAmount).lt(minWithdraw);
+  const validWithdraw =
+    isAmount(withdrawAmount) && !overWithdraw && !underWithdraw;
   /** Rupee value of the withdrawal at the admin-set rate, rounded down to the paisa (the server does the same). */
   const withdrawInr =
     depositInfo && isAmount(withdrawAmount)
-      ? (Math.floor(Number(withdrawAmount) * Number(depositInfo.withdrawInrPerUsd) * 100 + 1e-6) / 100).toFixed(2)
+      ? (
+          Math.floor(
+            Number(withdrawAmount) *
+              Number(depositInfo.withdrawInrPerUsd) *
+              100 +
+              1e-6,
+          ) / 100
+        ).toFixed(2)
       : null;
 
   /** Everything the user holds: the cash in their fiat wallet plus the equity of every trading wallet. */
@@ -199,29 +293,52 @@ export default function Wallet() {
     () =>
       wallets
         .filter((w) => (isDemo ? w.demo : !w.demo))
-        .reduce((sum, w) => sum.plus(w.kind === 'fiat' ? w.balance : w.equity), dec(0))
+        .reduce(
+          (sum, w) => sum.plus(w.kind === "fiat" ? w.balance : w.equity),
+          dec(0),
+        )
         .toFixed(2),
     [wallets, isDemo],
   );
 
-  const symbols = useMemo(() => [...new Set(positions.map((p) => p.symbol))], [positions]);
-  const shownPositions = useMemo(() => positions.filter((p) => !symbol || p.symbol === symbol), [positions, symbol]);
-  const shownOrders = useMemo(() => orders.filter((o) => !symbol || o.symbol === symbol), [orders, symbol]);
+  const symbols = useMemo(
+    () => [...new Set(positions.map((p) => p.symbol))],
+    [positions],
+  );
+  const shownPositions = useMemo(
+    () => positions.filter((p) => !symbol || p.symbol === symbol),
+    [positions, symbol],
+  );
+  const shownOrders = useMemo(
+    () => orders.filter((o) => !symbol || o.symbol === symbol),
+    [orders, symbol],
+  );
 
   const closeAll = async () => {
     if (!accountId || shownPositions.length === 0) return;
     setBusy(true);
     try {
-      const res = await convex.mutation(api.trading.closeAll, { accountId, ...(symbol ? { symbol } : {}) });
+      const res = await convex.mutation(api.trading.closeAll, {
+        accountId,
+        ...(symbol ? { symbol } : {}),
+      });
       if (!res.ok) throw new Error(res.message);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       toast({
-        tone: res.skipped > 0 ? 'warn' : 'success',
-        title: `${res.closed} position${res.closed === 1 ? '' : 's'} closed`,
-        ...(res.skipped > 0 ? { body: `${res.skipped} couldn’t be closed — that market is closed right now.` } : {}),
+        tone: res.skipped > 0 ? "warn" : "success",
+        title: `${res.closed} position${res.closed === 1 ? "" : "s"} closed`,
+        ...(res.skipped > 0
+          ? {
+              body: `${res.skipped} couldn’t be closed — that market is closed right now.`,
+            }
+          : {}),
       });
     } catch (e) {
-      toast({ tone: 'error', title: 'Couldn’t close everything', body: (e as Error).message });
+      toast({
+        tone: "error",
+        title: "Couldn’t close everything",
+        body: (e as Error).message,
+      });
     } finally {
       setBusy(false);
     }
@@ -231,11 +348,17 @@ export default function Wallet() {
     setBusy(true);
     setError(null);
     try {
-      const res = await convex.mutation(api.accounts.createWallet, { type: newType });
+      const res = await convex.mutation(api.accounts.createWallet, {
+        type: newType,
+      });
       if (!res.ok) throw new Error(res.message);
       await switchWallet(res.id);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      toast({ tone: 'success', title: 'Wallet opened', body: 'Transfer funds into it to start trading.' });
+      toast({
+        tone: "success",
+        title: "Wallet opened",
+        body: "Transfer funds into it to start trading.",
+      });
       setSheet(null);
     } catch (e) {
       setError((e as Error).message);
@@ -247,16 +370,24 @@ export default function Wallet() {
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
       <ConnectionBanner />
-      <ScrollView contentContainerStyle={{ paddingBottom: space.xxxl }} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={{ paddingBottom: space.xxxl }}
+        showsVerticalScrollIndicator={false}
+      >
         <Pressable
           onPress={() => {
             void Haptics.selectionAsync();
             setHidden((h) => !h);
           }}
           style={styles.balanceHead}
-          hitSlop={8}>
+          hitSlop={8}
+        >
           <Txt v="caption">Wallet Balance</Txt>
-          <Ionicons name={hidden ? 'eye-off-outline' : 'eye-outline'} size={14} color={colors.textMute} />
+          <Ionicons
+            name={hidden ? "eye-off-outline" : "eye-outline"}
+            size={14}
+            color={colors.textMute}
+          />
         </Pressable>
         <Txt style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>
           {money(total)}
@@ -264,64 +395,166 @@ export default function Wallet() {
 
         {/* The same shortcuts as Home, plus Transfer, which only the wallet page offers. */}
         <View style={styles.actions}>
-          <Action icon="arrow-down-circle-outline" label="Deposit" onPress={() => open('deposit')} />
-          <Action icon="arrow-up-circle-outline" label="Withdraw" onPress={() => open('withdraw')} />
-          <Action icon="swap-horizontal" label="Transfer" onPress={() => open('transfer')} />
-          <Action icon="time-outline" label="History" onPress={() => router.push('/history')} />
-          <Action icon="options-outline" label="Leverage" onPress={() => router.push({ pathname: '/settings', params: { focus: 'leverage' } })} />
+          <Action
+            icon="arrow-down-circle-outline"
+            label="Deposit"
+            onPress={() => open("deposit")}
+          />
+          <Action
+            icon="arrow-up-circle-outline"
+            label="Withdraw"
+            onPress={() => open("withdraw")}
+          />
+          <Action
+            icon="swap-horizontal"
+            label="Transfer"
+            onPress={() => open("transfer")}
+          />
+          <Action
+            icon="time-outline"
+            label="History"
+            onPress={() => router.push("/history")}
+          />
+          <Action
+            icon="options-outline"
+            label="Leverage"
+            onPress={() =>
+              router.push({
+                pathname: "/settings",
+                params: { focus: "leverage" },
+              })
+            }
+          />
         </View>
 
-        {cashId && depositOrders.some((o) => o.state !== 'awaiting_utr') ? (
-          <UpiOrders accountId={cashId} orders={depositOrders.filter((o) => o.state !== 'awaiting_utr')} vpa={depositInfo?.vpa ?? null} qrUrl={depositInfo?.qrUrl ?? null} bank={depositInfo?.bank ?? null} />
+        {cashId && depositOrders.some((o) => o.state !== "awaiting_utr") ? (
+          <UpiOrders
+            accountId={cashId}
+            orders={depositOrders.filter((o) => o.state !== "awaiting_utr")}
+            vpa={depositInfo?.vpa ?? null}
+            qrUrl={depositInfo?.qrUrl ?? null}
+            bank={depositInfo?.bank ?? null}
+          />
         ) : null}
 
         {fiat ? (
-          <Pressable style={styles.fiatRow} onPress={() => open('transfer')}>
+          <Pressable style={styles.fiatRow} onPress={() => open("transfer")}>
             <Ionicons name="wallet-outline" size={16} color={colors.textDim} />
             <Txt v="small" style={{ flex: 1, fontSize: 13 }}>
               Fiat Wallet
             </Txt>
-            <Txt style={{ fontFamily: font.mono, fontSize: 13.5, color: colors.text }}>{money(fiat.balance)}</Txt>
+            <Txt
+              style={{
+                fontFamily: font.mono,
+                fontSize: 13.5,
+                color: colors.text,
+              }}
+            >
+              {money(fiat.balance)}
+            </Txt>
           </Pressable>
         ) : null}
 
         {/* The wallet being traded, with its live equity and margin. */}
         <View style={styles.card}>
-          <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
-            <Pressable onPress={() => open('switch')} hitSlop={6} style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Txt style={{ fontFamily: font.semibold, fontSize: 15.5, color: colors.text }}>
-                  {account ? walletLabel(account) : '—'}
+          <View style={{ flexDirection: "row", alignItems: "flex-start" }}>
+            <Pressable
+              onPress={() => open("switch")}
+              hitSlop={6}
+              style={{ flex: 1 }}
+            >
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
+              >
+                <Txt
+                  style={{
+                    fontFamily: font.semibold,
+                    fontSize: 15.5,
+                    color: colors.text,
+                  }}
+                >
+                  {account ? walletLabel(account) : "—"}
                 </Txt>
-                <Ionicons name="chevron-down" size={15} color={colors.textDim} />
+                <Ionicons
+                  name="chevron-down"
+                  size={15}
+                  color={colors.textDim}
+                />
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 6 }}>
-                <Tag label={account?.accountType ? ACCOUNT_TYPE_INFO[account.accountType].name : 'Standard'} tone="accent" />
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: space.sm,
+                  marginTop: 6,
+                }}
+              >
+                <Tag
+                  label={
+                    account?.accountType
+                      ? ACCOUNT_TYPE_INFO[account.accountType].name
+                      : "Standard"
+                  }
+                  tone="accent"
+                />
                 <Txt v="small" style={{ fontSize: 11.5 }}>
-                  #{account?.number ?? '—'}
+                  #{account?.number ?? "—"}
                 </Txt>
               </View>
             </Pressable>
-            <Pressable onPress={() => router.push('/settings')} hitSlop={8} style={styles.cardMenu}>
-              <Ionicons name="options-outline" size={17} color={colors.textDim} />
+            <Pressable
+              onPress={() => router.push("/settings")}
+              hitSlop={8}
+              style={styles.cardMenu}
+            >
+              <Ionicons
+                name="options-outline"
+                size={17}
+                color={colors.textDim}
+              />
             </Pressable>
           </View>
 
           <Txt style={styles.equity} numberOfLines={1} adjustsFontSizeToFit>
             {money(account?.equity)}
           </Txt>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xl, marginTop: 2 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: space.xl,
+              marginTop: 2,
+            }}
+          >
             <Txt v="small" style={{ fontSize: 12 }}>
               Free {hidden ? HIDDEN : usd(account?.freeMargin)}
             </Txt>
             <Txt v="small" style={{ fontSize: 12 }}>
-              Margin level {account?.marginLevel ? `${Number(account.marginLevel).toFixed(0)}%` : '—'}
+              Margin level{" "}
+              {account?.marginLevel
+                ? `${Number(account.marginLevel).toFixed(0)}%`
+                : "—"}
             </Txt>
           </View>
 
-          <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.lg }}>
-            <Button title="Invest more" icon="add" size="sm" style={{ flex: 1 }} onPress={() => open('transfer')} />
-            <Button title="Reset" icon="refresh" tone="secondary" size="sm" style={{ flex: 1 }} onPress={() => open('reset')} />
+          <View
+            style={{ flexDirection: "row", gap: space.sm, marginTop: space.lg }}
+          >
+            <Button
+              title="Invest more"
+              icon="add"
+              size="sm"
+              style={{ flex: 1 }}
+              onPress={() => open("transfer")}
+            />
+            <Button
+              title="Reset"
+              icon="refresh"
+              tone="secondary"
+              size="sm"
+              style={{ flex: 1 }}
+              onPress={() => open("reset")}
+            />
           </View>
         </View>
 
@@ -331,49 +564,100 @@ export default function Wallet() {
             value={tab}
             onChange={setTab}
             options={[
-              { value: 'open', label: 'Positions', count: positions.length },
-              { value: 'pending', label: 'Pending Orders', count: orders.length },
+              { value: "open", label: "Positions", count: positions.length },
+              {
+                value: "pending",
+                label: "Pending Orders",
+                count: orders.length,
+              },
             ]}
           />
         </View>
 
         {symbols.length > 1 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-            <Chip label="All assets" active={!symbol} onPress={() => setSymbol(null)} />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+          >
+            <Chip
+              label="All assets"
+              active={!symbol}
+              onPress={() => setSymbol(null)}
+            />
             {symbols.map((s) => (
-              <Chip key={s} label={s} active={symbol === s} onPress={() => setSymbol(s)} />
+              <Chip
+                key={s}
+                label={s}
+                active={symbol === s}
+                onPress={() => setSymbol(s)}
+              />
             ))}
           </ScrollView>
         ) : null}
 
-        {tab === 'open' && shownPositions.length > 0 ? (
+        {tab === "open" && shownPositions.length > 0 ? (
           <View style={styles.toolbar}>
             <Txt v="small" style={{ flex: 1, fontSize: 12 }}>
-              Floating{' '}
-              <Txt style={{ fontFamily: font.mono, fontSize: 12.5, color: pnlColor(account?.floatingPnl ?? '0') }}>
+              Floating{" "}
+              <Txt
+                style={{
+                  fontFamily: font.mono,
+                  fontSize: 12.5,
+                  color: pnlColor(account?.floatingPnl ?? "0"),
+                }}
+              >
                 {hidden ? HIDDEN : usd(account?.floatingPnl, { sign: true })}
               </Txt>
             </Txt>
-            <Button title="Close all" tone="sell" size="sm" loading={busy} onPress={closeAll} />
+            <Button
+              title="Close all"
+              tone="sell"
+              size="sm"
+              loading={busy}
+              onPress={closeAll}
+            />
           </View>
         ) : null}
 
         <View style={{ paddingHorizontal: space.lg, marginTop: space.md }}>
-          {tab === 'open' ? (
+          {tab === "open" ? (
             shownPositions.length ? (
-              shownPositions.map((p) => <PositionCard key={p.id} p={p} onPress={() => setManagePos(p.id)} />)
+              shownPositions.map((p) => (
+                <PositionCard
+                  key={p.id}
+                  p={p}
+                  onPress={() => setManagePos(p.id)}
+                />
+              ))
             ) : (
               <EmptyState
                 icon="layers-outline"
                 title="No content yet"
                 body="Positions you open on this wallet show up here with their live P/L."
-                action={<Button title="Browse markets" icon="stats-chart" onPress={() => router.push('/markets')} />}
+                action={
+                  <Button
+                    title="Browse markets"
+                    icon="stats-chart"
+                    onPress={() => router.push("/markets")}
+                  />
+                }
               />
             )
           ) : shownOrders.length ? (
-            shownOrders.map((o) => <OrderCard key={o.id} o={o} onPress={() => setManageOrder(o.id)} />)
+            shownOrders.map((o) => (
+              <OrderCard
+                key={o.id}
+                o={o}
+                onPress={() => setManageOrder(o.id)}
+              />
+            ))
           ) : (
-            <EmptyState icon="hourglass-outline" title="No pending orders" body="Limit and stop orders wait here until the market reaches your price." />
+            <EmptyState
+              icon="hourglass-outline"
+              title="No pending orders"
+              body="Limit and stop orders wait here until the market reaches your price."
+            />
           )}
         </View>
       </ScrollView>
@@ -381,48 +665,89 @@ export default function Wallet() {
       {/* ---- sheets ---- */}
 
       <Sheet
-        visible={sheet === 'deposit'}
+        visible={sheet === "deposit"}
         onClose={() => setSheet(null)}
         title="Deposit"
         subtitle="Pay with any UPI app"
         footer={
           kycBlocked ? (
             <Button
-              title={kyc?.status === 'pending' ? 'OK' : kyc?.status === 'rejected' ? 'Resubmit documents' : 'Verify identity'}
-              icon={kyc?.status === 'pending' ? undefined : 'shield-checkmark-outline'}
+              title={
+                kyc?.status === "pending"
+                  ? "OK"
+                  : kyc?.status === "rejected"
+                    ? "Resubmit documents"
+                    : "Verify identity"
+              }
+              icon={
+                kyc?.status === "pending"
+                  ? undefined
+                  : "shield-checkmark-outline"
+              }
               size="lg"
               onPress={() => {
                 setSheet(null);
-                if (kyc?.status !== 'pending') router.push('/kyc');
+                if (kyc?.status !== "pending") router.push("/kyc");
               }}
             />
           ) : undefined
-        }>
+        }
+      >
         {kycBlocked ? (
           <KycNotice action="deposit" status={kyc!.status} />
         ) : (
           <>
             <AmountPicker
-              presets={FUND_PRESETS.filter((p) => !depositInfo || Number(p) >= depositInfo.minInr)}
+              presets={FUND_PRESETS.filter(
+                (p) => !depositInfo || Number(p) >= depositInfo.minInr,
+              )}
               currency="₹"
               value={amount}
-              onChange={(v) => setAmount(v.replace(/\..*/, ''))}
+              onChange={(v) => setAmount(v.replace(/\..*/, ""))}
               label="Enter amount or pick one"
-              hint={depositInfo ? `Min $${depositInfo.minUsd} (${inr(depositInfo.minInr * 100)}) · Max ${inr(depositInfo.maxInr * 100)} · ₹${depositInfo.inrPerUsd} = $1` : undefined}
+              hint={
+                depositInfo
+                  ? `Min $${depositInfo.minUsd} (${inr(depositInfo.minInr * 100)}) · Max ${inr(depositInfo.maxInr * 100)} · ₹${depositInfo.inrPerUsd} = $1`
+                  : undefined
+              }
             />
             {depositInfo && !depositInfo.enabled ? (
-              <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>
+              <Txt
+                v="small"
+                color={colors.warn}
+                style={{ marginTop: space.md }}
+              >
                 Deposits aren’t available right now. Please try again later.
               </Txt>
             ) : depositError ? (
-              <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
+              <Txt
+                v="small"
+                color={colors.down}
+                style={{ marginTop: space.md }}
+              >
                 {depositError}
               </Txt>
-            ) : validAmount && depositPaise !== null && cashId && depositInfo ? (
+            ) : validAmount &&
+              depositPaise !== null &&
+              cashId &&
+              depositInfo ? (
               <>
-                <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
+                <View
+                  style={[
+                    styles.availRow,
+                    { marginTop: space.lg, marginBottom: 0 },
+                  ]}
+                >
                   <Txt v="small">You get</Txt>
-                  <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{depositCredit ? usd(depositCredit) : '—'}</Txt>
+                  <Txt
+                    style={{
+                      fontFamily: font.mono,
+                      fontSize: 13,
+                      color: colors.text,
+                    }}
+                  >
+                    {depositCredit ? usd(depositCredit) : "—"}
+                  </Txt>
                 </View>
                 <UpiPayCard
                   // A new card per amount, so a half-filled form never carries over.
@@ -443,89 +768,200 @@ export default function Wallet() {
               </>
             ) : null}
             {error ? (
-              <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
+              <Txt
+                v="small"
+                color={colors.down}
+                style={{ marginTop: space.md }}
+              >
                 {error}
               </Txt>
             ) : null}
-            <Txt v="small" color={colors.textMute} style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16, textAlign: 'center' }}>
-              Credited to your Fiat Wallet once confirmed · For trading in XN Markets only, no cash value
+            <Txt
+              v="small"
+              color={colors.textMute}
+              style={{
+                marginTop: space.md,
+                fontSize: 11.5,
+                lineHeight: 16,
+                textAlign: "center",
+              }}
+            >
+              Credited to your Fiat Wallet once confirmed · For trading in XN
+              Markets only, no cash value
             </Txt>
           </>
         )}
       </Sheet>
 
       <Sheet
-        visible={sheet === 'withdraw'}
+        visible={sheet === "withdraw"}
         onClose={() => setSheet(null)}
-        title="Withdraw"
-        subtitle="Taken from your Fiat Wallet"
+        title={showBankForm ? "Add bank account" : "Withdraw"}
+        subtitle={
+          showBankForm
+            ? "Where your withdrawals are sent"
+            : "Taken from your Fiat Wallet"
+        }
         footer={
-          <Button
-            title={
-              validWithdraw
-                ? `Withdraw ${usd(withdrawAmount)}`
-                : overWithdraw
-                  ? 'Amount exceeds available'
-                  : underWithdraw
-                    ? `Minimum withdrawal is ${usd(minWithdraw)}`
-                    : 'Enter an amount'
-            }
-            size="lg"
-            disabled={!validWithdraw || !cashId}
-            loading={busy}
-            onPress={() =>
-              run(() => convex.mutation(api.accounts.withdraw, { accountId: cashId!, amount: withdrawAmount }), `${usd(withdrawAmount)} withdrawn`)
-            }
-          />
-        }>
-        <View style={styles.availRow}>
-          <Txt v="small">Available to withdraw</Txt>
-          <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{usd(maxWithdraw)}</Txt>
-        </View>
-        <AmountPicker
-          presets={WITHDRAW_PRESETS.filter((p) => dec(p).lte(maxWithdraw) && dec(p).gte(minWithdraw))}
-          value={withdrawAmount}
-          onChange={setWithdrawAmount}
-          // Max only when the whole balance meets the minimum.
-          max={dec(maxWithdraw).gte(minWithdraw) ? maxWithdraw : undefined}
-          hint={
-            dec(maxWithdraw).lt(minWithdraw)
-              ? `The minimum withdrawal is ${usd(minWithdraw)}; you have ${usd(maxWithdraw)} available.`
-              : `Min ${usd(minWithdraw)}${depositInfo ? ` · $1 = ₹${depositInfo.withdrawInrPerUsd}` : ''}`
-          }
-        />
-        {withdrawInr !== null && validWithdraw ? (
-          <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
-            <Txt v="small">Rupee value</Txt>
-            <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(Math.round(Number(withdrawInr) * 100))}</Txt>
-          </View>
-        ) : null}
-        <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
-          Only what’s in your Fiat Wallet can be withdrawn. Transfer funds back from a trading wallet first. Withdrawing only removes the balance from the app: nothing is paid out to your bank, and the rupee value is for your records.
-        </Txt>
-        {error ? (
-          <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
-            {error}
-          </Txt>
-        ) : null}
+          showBankForm || payouts === undefined ? undefined : (
+            <Button
+              title={
+                validWithdraw
+                  ? `Withdraw ${usd(withdrawAmount)} to ${payout ? payoutShort(payout) : "bank"}`
+                  : overWithdraw
+                    ? "Amount exceeds available"
+                    : underWithdraw
+                      ? `Minimum withdrawal is ${usd(minWithdraw)}`
+                      : "Enter an amount"
+              }
+              size="lg"
+              disabled={!validWithdraw || !cashId || !payout}
+              loading={busy}
+              onPress={() =>
+                run(
+                  () =>
+                    convex.mutation(api.accounts.withdraw, {
+                      accountId: cashId!,
+                      amount: withdrawAmount,
+                      payoutAccountId: payout!.id,
+                    }),
+                  `${usd(withdrawAmount)} withdrawn to ${payoutShort(payout!)}`,
+                )
+              }
+            />
+          )
+        }
+      >
+        {showBankForm ? (
+          <>
+            {payouts?.length === 0 ? (
+              <Txt
+                v="small"
+                style={{
+                  marginBottom: space.lg,
+                  fontSize: 12.5,
+                  lineHeight: 18,
+                }}
+              >
+                Add the bank account you want to withdraw to. Check the details
+                carefully: withdrawals go to this account.
+              </Txt>
+            ) : null}
+            <AddBankAccountForm
+              onSaved={(id) => {
+                setPayoutId(id);
+                setAddingBank(false);
+              }}
+              onCancel={
+                payouts && payouts.length > 0
+                  ? () => setAddingBank(false)
+                  : undefined
+              }
+            />
+          </>
+        ) : (
+          <>
+            {payouts && payout ? (
+              <View style={{ marginBottom: space.lg }}>
+                <BankAccountPicker
+                  accounts={payouts}
+                  selectedId={payout.id}
+                  onSelect={setPayoutId}
+                  onAdd={() => setAddingBank(true)}
+                  canAdd={payouts.length < 5}
+                />
+              </View>
+            ) : null}
+            <View style={styles.availRow}>
+              <Txt v="small">Available to withdraw</Txt>
+              <Txt
+                style={{
+                  fontFamily: font.mono,
+                  fontSize: 13,
+                  color: colors.text,
+                }}
+              >
+                {usd(maxWithdraw)}
+              </Txt>
+            </View>
+            <AmountPicker
+              presets={WITHDRAW_PRESETS.filter(
+                (p) => dec(p).lte(maxWithdraw) && dec(p).gte(minWithdraw),
+              )}
+              value={withdrawAmount}
+              onChange={setWithdrawAmount}
+              // Max only when the whole balance meets the minimum.
+              max={dec(maxWithdraw).gte(minWithdraw) ? maxWithdraw : undefined}
+              hint={
+                dec(maxWithdraw).lt(minWithdraw)
+                  ? `The minimum withdrawal is ${usd(minWithdraw)}; you have ${usd(maxWithdraw)} available.`
+                  : `Min ${usd(minWithdraw)}${depositInfo ? ` · $1 = ₹${depositInfo.withdrawInrPerUsd}` : ""}`
+              }
+            />
+            {withdrawInr !== null && validWithdraw ? (
+              <View
+                style={[
+                  styles.availRow,
+                  { marginTop: space.lg, marginBottom: 0 },
+                ]}
+              >
+                <Txt v="small">Rupee value</Txt>
+                <Txt
+                  style={{
+                    fontFamily: font.mono,
+                    fontSize: 13,
+                    color: colors.text,
+                  }}
+                >
+                  {inr(Math.round(Number(withdrawInr) * 100))}
+                </Txt>
+              </View>
+            ) : null}
+            <Txt
+              v="small"
+              style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}
+            >
+              Only what’s in your Fiat Wallet can be withdrawn. Transfer funds
+              back from a trading wallet first. The rupee value is worked out at
+              the rate shown.
+            </Txt>
+            {error ? (
+              <Txt
+                v="small"
+                color={colors.down}
+                style={{ marginTop: space.md }}
+              >
+                {error}
+              </Txt>
+            ) : null}
+          </>
+        )}
       </Sheet>
 
-      <TransferSheet visible={sheet === 'transfer'} onClose={() => setSheet(null)} wallets={wallets} />
+      <TransferSheet
+        visible={sheet === "transfer"}
+        onClose={() => setSheet(null)}
+        wallets={wallets}
+      />
 
       <WalletPickerSheet
-        visible={sheet === 'switch'}
+        visible={sheet === "switch"}
         title="Trading wallet"
-        wallets={wallets.filter((w) => w.kind !== 'fiat' && w.demo === isDemo)}
+        wallets={wallets.filter((w) => w.kind !== "fiat" && w.demo === isDemo)}
         selectedId={accountId}
         onPick={(id) => void switchWallet(id)}
         onClose={() => setSheet(null)}
-        onCreate={() => open('newWallet')}
+        onCreate={() => open("newWallet")}
         createDisabled={!canOpenWallet(wallets)}
-        createLabel={canOpenWallet(wallets) ? 'Open another wallet' : `Limit of ${MAX_TRADING_WALLETS} wallets reached`}
+        createLabel={
+          canOpenWallet(wallets)
+            ? "Open another wallet"
+            : `Limit of ${MAX_TRADING_WALLETS} wallets reached`
+        }
       />
 
       <Sheet
-        visible={sheet === 'reset'}
+        visible={sheet === "reset"}
         onClose={() => setSheet(null)}
         title="Reset wallet"
         subtitle="Start over with a clean slate"
@@ -536,20 +972,47 @@ export default function Wallet() {
             size="lg"
             loading={busy}
             disabled={!/^\d+$/.test(resetTo) || Number(resetTo) <= 0}
-            onPress={() => run(() => convex.mutation(api.accounts.reset, { accountId: accountId!, balance: resetTo }), 'Wallet reset')}
+            onPress={() =>
+              run(
+                () =>
+                  convex.mutation(api.accounts.reset, {
+                    accountId: accountId!,
+                    balance: resetTo,
+                  }),
+                "Wallet reset",
+              )
+            }
           />
-        }>
-        <View style={[styles.info, { marginTop: 0, backgroundColor: colors.downDim }]}>
+        }
+      >
+        <View
+          style={[
+            styles.info,
+            { marginTop: 0, backgroundColor: colors.downDim },
+          ]}
+        >
           <Ionicons name="warning-outline" size={16} color={colors.down} />
-          <Txt v="small" color={colors.text} style={{ flex: 1, lineHeight: 17, fontSize: 12 }}>
-            All open positions on {account ? walletLabel(account) : 'this wallet'} close at the last price and pending orders are cancelled. Your trade
-            history stays.
+          <Txt
+            v="small"
+            color={colors.text}
+            style={{ flex: 1, lineHeight: 17, fontSize: 12 }}
+          >
+            All open positions on{" "}
+            {account ? walletLabel(account) : "this wallet"} close at the last
+            price and pending orders are cancelled. Your trade history stays.
           </Txt>
         </View>
-        <Txt v="caption" style={{ marginTop: space.lg, marginBottom: space.sm }}>
+        <Txt
+          v="caption"
+          style={{ marginTop: space.lg, marginBottom: space.sm }}
+        >
           New balance
         </Txt>
-        <AmountPicker presets={RESET_PRESETS} value={resetTo} onChange={setResetTo} />
+        <AmountPicker
+          presets={RESET_PRESETS}
+          value={resetTo}
+          onChange={setResetTo}
+        />
         {error ? (
           <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
             {error}
@@ -558,7 +1021,7 @@ export default function Wallet() {
       </Sheet>
 
       <Sheet
-        visible={sheet === 'newWallet'}
+        visible={sheet === "newWallet"}
         onClose={() => setSheet(null)}
         title="Open a wallet"
         subtitle={`You can have up to ${MAX_TRADING_WALLETS} trading wallets`}
@@ -570,18 +1033,25 @@ export default function Wallet() {
             disabled={!canOpenWallet(wallets)}
             onPress={createWallet}
           />
-        }>
+        }
+      >
         <Txt v="caption" style={{ marginBottom: space.sm }}>
           Wallet type
         </Txt>
         <View style={{ gap: space.sm }}>
           {ACCOUNT_TYPES.map((t) => (
-            <AccountTypeOption key={t} type={t} selected={t === newType} onPress={() => setNewType(t)} />
+            <AccountTypeOption
+              key={t}
+              type={t}
+              selected={t === newType}
+              onPress={() => setNewType(t)}
+            />
           ))}
         </View>
         <Txt v="small" style={{ marginTop: space.lg, lineHeight: 18 }}>
-          A new wallet starts empty and trades on its own. Transfer funds into it from your Fiat Wallet, and its positions and history stay separate from
-          your other wallets.
+          A new wallet starts empty and trades on its own. Transfer funds into
+          it from your Fiat Wallet, and its positions and history stay separate
+          from your other wallets.
         </Txt>
         {error ? (
           <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
@@ -590,14 +1060,28 @@ export default function Wallet() {
         ) : null}
       </Sheet>
 
-      <ManagePositionSheet positionId={managePos} onClose={() => setManagePos(null)} />
-      <ManageOrderSheet orderId={manageOrder} onClose={() => setManageOrder(null)} />
+      <ManagePositionSheet
+        positionId={managePos}
+        onClose={() => setManagePos(null)}
+      />
+      <ManageOrderSheet
+        orderId={manageOrder}
+        onClose={() => setManageOrder(null)}
+      />
     </View>
   );
 }
 
 /** One wallet type to pick from when opening a wallet, with what it costs to trade on. */
-function AccountTypeOption({ type, selected, onPress }: { type: AccountType; selected: boolean; onPress: () => void }) {
+function AccountTypeOption({
+  type,
+  selected,
+  onPress,
+}: {
+  type: AccountType;
+  selected: boolean;
+  onPress: () => void;
+}) {
   const info = ACCOUNT_TYPE_INFO[type];
   return (
     <Pressable
@@ -605,48 +1089,78 @@ function AccountTypeOption({ type, selected, onPress }: { type: AccountType; sel
         void Haptics.selectionAsync();
         onPress();
       }}
-      style={[styles.typeOption, selected && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
+      style={[
+        styles.typeOption,
+        selected && {
+          borderColor: colors.accent,
+          backgroundColor: colors.accentDim,
+        },
+      ]}
+    >
       <View style={{ flex: 1 }}>
-        <Txt style={{ fontFamily: font.semibold, fontSize: 14.5, color: colors.text }}>{info.name}</Txt>
+        <Txt
+          style={{
+            fontFamily: font.semibold,
+            fontSize: 14.5,
+            color: colors.text,
+          }}
+        >
+          {info.name}
+        </Txt>
         <Txt v="small" style={{ marginTop: 3, fontSize: 12 }}>
           Spread from {info.spreadFrom} · {info.commission}
         </Txt>
         <Txt v="small" style={{ marginTop: 2, fontSize: 11.5 }}>
           {info.suitableFor}
-          {info.minDeposit ? ` · ${info.minDeposit}` : ''}
+          {info.minDeposit ? ` · ${info.minDeposit}` : ""}
         </Txt>
       </View>
-      <Ionicons name={selected ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={selected ? colors.accent : colors.textMute} />
+      <Ionicons
+        name={selected ? "checkmark-circle" : "ellipse-outline"}
+        size={22}
+        color={selected ? colors.accent : colors.textMute}
+      />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  balanceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingTop: space.lg },
+  balanceHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingTop: space.lg,
+  },
   balance: {
     fontFamily: font.monoBold,
     fontSize: 36,
     letterSpacing: -1.4,
     color: colors.text,
-    textAlign: 'center',
+    textAlign: "center",
     marginTop: 6,
     paddingHorizontal: space.lg,
   },
-  actions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xl, paddingHorizontal: space.md },
-  action: { alignItems: 'center', flex: 1 },
+  actions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: space.xl,
+    paddingHorizontal: space.md,
+  },
+  action: { alignItems: "center", flex: 1 },
   actionIcon: {
     width: 46,
     height: 46,
     borderRadius: 23,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.surface2,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
   fiatRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: space.md,
     marginTop: space.xxl,
     marginHorizontal: space.lg,
@@ -670,18 +1184,30 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: colors.surface2,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  equity: { fontFamily: font.monoBold, fontSize: 28, letterSpacing: -1, color: colors.text, marginTop: space.lg },
+  equity: {
+    fontFamily: font.monoBold,
+    fontSize: 28,
+    letterSpacing: -1,
+    color: colors.text,
+    marginTop: space.lg,
+  },
   chips: { gap: space.sm, paddingHorizontal: space.lg, marginTop: space.md },
-  toolbar: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, marginTop: space.md },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    paddingHorizontal: space.lg,
+    marginTop: space.md,
+  },
   info: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 10,
     marginTop: space.md,
     padding: space.md,
@@ -689,8 +1215,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.accentDim,
   },
   typeOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: space.md,
     padding: space.md,
     borderRadius: radius.lg,
@@ -698,5 +1224,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
   },
-  availRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
+  availRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: space.md,
+  },
 });

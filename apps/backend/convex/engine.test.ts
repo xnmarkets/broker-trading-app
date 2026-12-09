@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { approveKyc, setupTest } from "../test/setup";
+import { addPayoutAccount, approveKyc, setupTest } from "../test/setup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dec } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
@@ -103,18 +103,20 @@ describe("accounts", () => {
   });
 
   it("withdraws up to free margin", async () => {
-    await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "2500.25" });
+    const payoutAccountId = await addPayoutAccount(t);
+    await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "2500.25", payoutAccountId });
     expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("7499.75");
     expect(await ledgerSum(t, acct)).toBe("7499.75");
-    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "0" })).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
-    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "7500" })).toMatchObject({ ok: false, code: "NOT_ENOUGH_MONEY" });
+    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "0", payoutAccountId })).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "7500", payoutAccountId })).toMatchObject({ ok: false, code: "NOT_ENOUGH_MONEY" });
     await order(t, acct, { lots: "1" });
     // Margin held by the open position can't be withdrawn.
-    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "7000" })).toMatchObject({ ok: false, code: "NOT_ENOUGH_MONEY" });
-    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "1000" })).ok).toBe(true);
+    expect(await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "7000", payoutAccountId })).toMatchObject({ ok: false, code: "NOT_ENOUGH_MONEY" });
+    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "1000", payoutAccountId })).ok).toBe(true);
   });
 
   it("holds Zero Spread deposits to the $1,000 minimum", async () => {
+    const payoutAccountId = await addPayoutAccount(t);
     await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "zero" });
     expect(await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "999.99" })).toMatchObject({
       ok: false,
@@ -123,7 +125,7 @@ describe("accounts", () => {
     expect((await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "1000" })).ok).toBe(true);
     expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("11000.00");
     // Withdrawals have no account-type floor.
-    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "50" })).ok).toBe(true);
+    expect((await t.mutation(api.accounts.withdraw, { accountId: acct, amount: "50", payoutAccountId })).ok).toBe(true);
     // Standard and Raw have no deposit floor either.
     await t.mutation(api.accounts.setAccountType, { accountId: acct, type: "standard" });
     expect((await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "10" })).ok).toBe(true);

@@ -1,6 +1,6 @@
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
-import { closePriceFor, dec, money } from "@protrade/shared";
+import { closePriceFor, dec, MAX_TRADING_WALLETS, money } from "@protrade/shared";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
@@ -23,7 +23,8 @@ import { clerkIdOf, DAY_MS, maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { kycStateOf } from "../lib/kyc";
 import { loadMarket } from "../lib/market";
-import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, pendingType, side, walletKind } from "../schema";
+import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, payoutAccountV, pendingType, side, walletKind } from "../schema";
+import { MAX_PAYOUT_ACCOUNTS } from "../payouts";
 import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, invalid, requireAdmin, requireReason } from "./lib";
 import { can } from "./permissions";
 import { pageV } from "./shape";
@@ -484,6 +485,62 @@ export const paymentsOf = query({
         createdAt: r.createdAt,
         razorpayRefundId: r.razorpayRefundId,
       })),
+    };
+  },
+});
+
+/** Withdrawals read per wallet for the admin's list; deep enough for a long-lived account. */
+const WITHDRAWAL_SCAN = 500;
+
+/**
+ * Bank & withdrawals: the user's saved payout accounts and every withdrawal with the full bank
+ * details it went to, so the payout can be made. Covers all of the owner's live wallets.
+ */
+export const payoutsOf = query({
+  args: { accountId: v.id("accounts") },
+  returns: v.object({
+    accounts: v.array(v.object({ id: v.id("payoutAccounts"), holder: v.string(), accountNumber: v.string(), ifsc: v.string(), createdAt: v.number() })),
+    withdrawals: v.array(
+      v.object({
+        id: v.id("ledger"),
+        createdAt: v.number(),
+        walletNumber: v.string(),
+        /** Positive USD. */
+        amount: v.string(),
+        inr: v.union(v.string(), v.null()),
+        payout: v.union(payoutAccountV, v.null()),
+        note: v.union(v.string(), v.null()),
+      }),
+    ),
+  }),
+  handler: async (ctx, { accountId }) => {
+    await requireAdmin(ctx, "payments.view");
+    const acc = await accountOr404(ctx, accountId);
+    const wallets = acc.owner
+      ? (await ctx.db.query("accounts").withIndex("by_owner", (q) => q.eq("owner", acc.owner)).take(MAX_TRADING_WALLETS + 3)).filter((w) => w.demo !== true)
+      : [acc];
+    const accounts = acc.owner ? await ctx.db.query("payoutAccounts").withIndex("by_owner", (q) => q.eq("owner", acc.owner!)).take(MAX_PAYOUT_ACCOUNTS) : [];
+
+    const withdrawals = [];
+    for (const w of wallets) {
+      const rows = await ctx.db.query("ledger").withIndex("by_account", (q) => q.eq("accountId", w._id)).order("desc").take(WITHDRAWAL_SCAN);
+      for (const r of rows) {
+        if (r.type !== "WITHDRAWAL") continue;
+        withdrawals.push({
+          id: r._id,
+          createdAt: r.at ?? Math.floor(r._creationTime),
+          walletNumber: w.number,
+          amount: money(dec(r.amount).abs()),
+          inr: r.inr ?? null,
+          payout: r.payout ?? null,
+          note: r.note,
+        });
+      }
+    }
+    withdrawals.sort((a, b) => b.createdAt - a.createdAt);
+    return {
+      accounts: accounts.map((a) => ({ id: a._id, holder: a.holder, accountNumber: a.accountNumber, ifsc: a.ifsc, createdAt: Math.floor(a._creationTime) })),
+      withdrawals,
     };
   },
 });

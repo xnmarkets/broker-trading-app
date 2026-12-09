@@ -40,7 +40,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { addAccount } from "./aggregates";
 import { getAppConfig } from "./appConfig";
-import { usdToInr, WITHDRAW_MIN_USD, withdrawRate } from "./upi";
+import { payoutLabel, usdToInr, WITHDRAW_MIN_USD, withdrawRate } from "./upi";
 import type { Market } from "./market";
 import { toOrder, toPosition, toTrade } from "./shape";
 
@@ -119,11 +119,12 @@ export async function ledger(
   amount: string,
   refId: string | null,
   note: string,
+  extra: Pick<Doc<"ledger">, "payout" | "inr"> = {},
 ): Promise<string> {
   const acc = (await ctx.db.get(accountId))!;
   const after = money(dec(acc.balance).plus(amount));
   await ctx.db.patch(accountId, { balance: after });
-  await ctx.db.insert("ledger", { accountId, type, amount, balanceAfter: after, refId, note });
+  await ctx.db.insert("ledger", { accountId, type, amount, balanceAfter: after, refId, note, ...extra });
   return after;
 }
 
@@ -251,6 +252,7 @@ export async function withdrawFunds(
   market: Market,
   accountId: string,
   amount: string,
+  payout: Doc<"payoutAccounts">,
 ): Promise<Result<{}>> {
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
@@ -264,8 +266,14 @@ export async function withdrawFunds(
   // The rupee value is fixed at the admin-set withdrawal rate when the request is made.
   const rate = withdrawRate(await getAppConfig(ctx));
   const inr = usdToInr(money(amount), rate);
-  await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), null, `Withdrawal · ₹${inr} at ₹${rate} = $1`);
-  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal complete", `$${money(amount)} (₹${inr} at ₹${rate} = $1) withdrawn from your balance.`);
+  const to = payoutLabel(payout);
+  // A copy of the bank details goes on the entry, so it still says where the money went after the
+  // user edits or removes the saved account.
+  await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), payout._id, `Withdrawal to ${to} · ₹${inr} at ₹${rate} = $1`, {
+    payout: { holder: payout.holder, accountNumber: payout.accountNumber, ifsc: payout.ifsc },
+    inr,
+  });
+  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal complete", `$${money(amount)} (₹${inr} at ₹${rate} = $1) withdrawn to ${to} (${payout.holder}).`);
   return { ok: true };
 }
 

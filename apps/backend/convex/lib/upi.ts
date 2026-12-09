@@ -118,3 +118,27 @@ export function cleanBankAccount(b: BankAccount): { ok: true; bank: BankAccount 
   if (bank.branch.length < 2 || bank.branch.length > 120) return { ok: false, message: "Branch: 2–120 characters." };
   return { ok: true, bank };
 }
+
+/** A bank account a user withdraws to: just what a NEFT / IMPS payout needs. */
+export type PayoutAccount = { holder: string; accountNumber: string; ifsc: string };
+
+/** Cleans and checks a user's payout account; the account number must be typed twice and match. */
+export function cleanPayoutAccount(
+  b: PayoutAccount & { confirmAccountNumber: string },
+): { ok: true; account: PayoutAccount } | { ok: false; message: string } {
+  const account: PayoutAccount = {
+    holder: b.holder.trim().replace(/\s+/g, " "),
+    accountNumber: b.accountNumber.replace(/\s/g, ""),
+    ifsc: b.ifsc.replace(/\s/g, "").toUpperCase(),
+  };
+  if (account.holder.length < 2 || account.holder.length > 80) return { ok: false, message: "Account holder name: 2–80 characters." };
+  if (!ACCOUNT_NO_RE.test(account.accountNumber)) return { ok: false, message: "Account number: 9–18 digits." };
+  if (b.confirmAccountNumber.replace(/\s/g, "") !== account.accountNumber) return { ok: false, message: "The account numbers don’t match." };
+  if (!IFSC_RE.test(account.ifsc)) return { ok: false, message: "IFSC looks like SBIN0001234 (11 characters)." };
+  return { ok: true, account };
+}
+
+/** "HDFC A/c ••6789": how a payout account is named in notes and notices. */
+export function payoutLabel(a: PayoutAccount): string {
+  return `${a.ifsc.slice(0, 4)} A/c ••${a.accountNumber.slice(-4)}`;
+}

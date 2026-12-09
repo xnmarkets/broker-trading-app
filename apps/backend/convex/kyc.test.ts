@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { ALICE, BOB, asAdmin, expectCode, key, pinMarketOpen, seedBoard, stubAdminEnv, type T } from "../test/admin";
-import { setupTest } from "../test/setup";
+import { addPayoutAccount, setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
 
@@ -66,7 +66,8 @@ describe("KYC gate", () => {
       message: "Verify your identity (KYC) before you deposit.",
     });
     // Withdrawing is never blocked.
-    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "50" })).toEqual({ ok: true });
+    const payoutAccountId = await addPayoutAccount(alice);
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "50", payoutAccountId })).toEqual({ ok: true });
   });
 
   it("lets everyone trade when the admin switches the requirement off", async () => {

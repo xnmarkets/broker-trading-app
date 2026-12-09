@@ -38,6 +38,7 @@ import {
   NotificationsTab,
   OrdersTab,
   PaymentsTab,
+  PayoutsTab,
   PositionsTab,
   SupportTab,
   TimelineTab,
@@ -177,6 +178,7 @@ export default function UserDetailPage() {
             <TabsTrigger value="trades">Trade history</TabsTrigger>
             <TabsTrigger value="ledger">Ledger</TabsTrigger>
             {can("payments.view") && <TabsTrigger value="payments">Pro & payments</TabsTrigger>}
+            {can("payments.view") && <TabsTrigger value="payouts">Bank & withdrawals</TabsTrigger>}
             <TabsTrigger value="notifications">Notifications</TabsTrigger>
             {can("support.inbox") && <TabsTrigger value="support">Support {user.openTickets > 0 && <Count n={user.openTickets} />}</TabsTrigger>}
             <TabsTrigger value="activity">Activity</TabsTrigger>
@@ -198,6 +200,9 @@ export default function UserDetailPage() {
         </TabsContent>
         <TabsContent value="payments" className="mt-4">
           <PaymentsTab accountId={accountId} />
+        </TabsContent>
+        <TabsContent value="payouts" className="mt-4">
+          <PayoutsTab accountId={accountId} />
         </TabsContent>
         <TabsContent value="notifications" className="mt-4">
           <NotificationsTab accountId={accountId} />
