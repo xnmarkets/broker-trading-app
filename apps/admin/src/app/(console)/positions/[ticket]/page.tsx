@@ -55,7 +55,7 @@ export default function PositionEditPage() {
   const closedLots = d.trades.reduce((s, t) => s + Number(t.lots), 0);
   const status = p ? (closedLots > 0 ? "partially_closed" : "open") : "closed";
   const target: PositionTarget = p
-    ? { id: p.id, ticket: p.ticket, accountId: d.account.id, accountNumber: d.account.number, symbol: p.symbol, side: p.side, lots: p.lots, openPrice: p.openPrice, sl: p.sl, tp: p.tp, margin: p.margin, swap: p.swap, commission: p.commission, accountType: p.accountType }
+    ? { id: p.id, ticket: p.ticket, accountId: d.account.id, accountNumber: d.account.number, symbol: p.symbol, side: p.side, lots: p.lots, openPrice: p.openPrice, sl: p.sl, tp: p.tp, margin: p.margin, swap: p.swap, commission: p.commission, accountType: p.accountType, demo: d.account.demo }
     : {
         id: null,
         ticket: d.ticket,
@@ -113,6 +113,11 @@ export default function PositionEditPage() {
             {p && canManage && (
               <Button variant="outline" size="sm" onClick={() => setAction("reverse")}>
                 <ArrowLeftRight /> Reverse
+              </Button>
+            )}
+            {p && canManage && d.account.demo && (
+              <Button variant="outline" size="sm" onClick={() => setAction("flip")}>
+                <ArrowLeftRight /> Flip side (Demo)
               </Button>
             )}
             {canCorrect && (

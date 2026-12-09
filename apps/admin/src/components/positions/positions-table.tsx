@@ -66,6 +66,7 @@ export const targetOf = (r: Row): PositionTarget => ({
   swap: r.swap ?? "0.00",
   commission: r.commission ?? "0.00",
   accountType: r.accountType,
+  demo: r.demo,
 });
 
 /** The P/L shown and filtered on: floating for open positions (live), realized for closed trades. */
@@ -292,6 +293,7 @@ export function PositionsTable({ board }: { board: Board | undefined }) {
                 {canManage && <DropdownMenuItem onSelect={() => setAction({ target: t, action: "partial" })}>Partial close</DropdownMenuItem>}
                 {canTrade && <DropdownMenuItem onSelect={() => setAction({ target: t, action: "close" })}>Close</DropdownMenuItem>}
                 {canManage && <DropdownMenuItem onSelect={() => setAction({ target: t, action: "reverse" })}>Reverse direction</DropdownMenuItem>}
+                {canManage && r.demo && <DropdownMenuItem onSelect={() => setAction({ target: t, action: "flip" })}>Flip side (Demo)</DropdownMenuItem>}
                 {canCorrect && <DropdownMenuItem onSelect={() => setAction({ target: t, action: "correct" })}>Request correction</DropdownMenuItem>}
                 {canManage && (
                   <DropdownMenuItem className="text-destructive" onSelect={() => setAction({ target: t, action: "emergency" })}>

@@ -88,6 +88,8 @@ const rowV = v.object({
   clientName: v.union(v.string(), v.null()),
   clientId: v.string(),
   tradingDisabled: v.boolean(),
+  /** A Demo account (virtual money). */
+  demo: v.boolean(),
   symbol: v.string(),
   side,
   /** Pending orders: buy_limit… */
@@ -150,6 +152,7 @@ export const list = query({
         clientName: c.name,
         clientId: c.id,
         tradingDisabled: a?.tradingDisabled === true,
+        demo: a?.demo === true,
       };
     };
 
@@ -475,6 +478,8 @@ export const get = query({
         leverage: v.number(),
         status: v.union(v.literal("ACTIVE"), v.literal("BLOCKED")),
         tradingDisabled: v.boolean(),
+        /** A Demo account (virtual money). */
+        demo: v.boolean(),
         /** All open positions of the account, for live equity / margin level in the browser. */
         positions: v.array(v.object({ symbol: v.string(), side, lots: v.string(), openPrice: v.string(), margin: v.string(), swap: v.string(), accountType })),
       }),
@@ -586,6 +591,7 @@ export const get = query({
         leverage: acc.leverage,
         status: acc.status,
         tradingDisabled: acc.tradingDisabled === true,
+        demo: acc.demo === true,
         positions: open.map((x) => ({ symbol: x.symbol, side: x.side, lots: x.lots, openPrice: x.openPrice, margin: x.margin, swap: x.swap, accountType: typeOf(x) })),
       },
       spec: {
@@ -833,6 +839,36 @@ export const reverse = mutation({
       reason: why,
     });
     return { closePrice: trade.closePrice, profit: trade.profit, newTicket: res.position.ticket, newOpenPrice: res.position.openPrice };
+  },
+});
+
+/**
+ * Demo accounts only, for demonstrating the platform: switches an open position to the other side
+ * in place, keeping its entry price and volume, so its running P/L changes sign (a buy up $100 becomes
+ * a sell down about $100). SL / TP are cleared, since they'd be on the wrong side. Refused on live
+ * accounts, where it would turn a client's real profit into a loss: use Reverse there.
+ */
+export const flipSide = mutation({
+  args: { positionId: v.id("positions"), reason: v.string() },
+  returns: v.object({ ticket: v.string(), side }),
+  handler: async (ctx, { positionId, reason }) => {
+    const me = await requireAdmin(ctx, "positions.manage");
+    const why = requireReason(reason);
+    const p = await positionOr404(ctx, positionId);
+    const acc = await accountOr404(ctx, p.accountId);
+    if (acc.demo !== true) throw forbidden("Flip side works only on Demo accounts (virtual money). On a live account, use Reverse.");
+    const opposite: Doc<"positions">["side"] = p.side === "buy" ? "sell" : "buy";
+    await ctx.db.patch(p._id, { side: opposite, sl: null, tp: null });
+    await notify(ctx, p.accountId, "admin_message", "Position updated by support", `${p.symbol} #${p.ticket} switched to ${opposite.toUpperCase()} at the same entry ${p.openPrice} (demo).`, p.symbol, p.ticket);
+    await audit(ctx, me, {
+      action: "position.flip_side_demo",
+      targetType: "position",
+      targetId: p.ticket,
+      before: { account: p.accountId, side: p.side, sl: p.sl, tp: p.tp },
+      after: { side: opposite, sl: null, tp: null, openPrice: p.openPrice, lots: p.lots },
+      reason: why,
+    });
+    return { ticket: p.ticket, side: opposite };
   },
 });
 

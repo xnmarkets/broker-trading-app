@@ -28,9 +28,11 @@ export type PositionTarget = {
   swap: string;
   commission: string;
   accountType: "standard" | "zero" | "raw";
+  /** A Demo account (virtual money): only these can be flipped. */
+  demo?: boolean;
 };
 
-export type PositionAction = "stops" | "partial" | "close" | "emergency" | "reverse" | "correct";
+export type PositionAction = "stops" | "partial" | "close" | "emergency" | "reverse" | "flip" | "correct";
 
 export const CORRECTION_LABEL = {
   entry_price: "Entry price",
@@ -73,6 +75,7 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
   const close = useMutation(api.admin.users.forceClose);
   const emergency = useMutation(api.admin.positions.emergencyClose);
   const reverse = useMutation(api.admin.positions.reverse);
+  const flip = useMutation(api.admin.positions.flipSide);
   const request = useMutation(api.admin.positions.requestCorrection);
   const [sl, setSl] = useState(target.sl ?? "");
   const [tp, setTp] = useState(target.tp ?? "");
@@ -199,6 +202,23 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
           const x = r as { closePrice: string; newTicket: string; newOpenPrice: string };
           return `Closed at ${x.closePrice}; ${opposite} #${x.newTicket} opened at ${x.newOpenPrice}`;
         }}
+      />
+    );
+  }
+
+  if (action === "flip" && target.id && target.demo) {
+    const opposite = target.side === "buy" ? "SELL" : "BUY";
+    return (
+      <ActionDialog
+        {...common}
+        title={`Flip side (Demo) · ${label}`}
+        description="Demo accounts only (virtual money). Switches this position to the other side at the same entry price and volume, so its running profit or loss changes sign. SL / TP are cleared. The client is notified and it's recorded in the audit log."
+        destructive
+        confirmText="FLIP"
+        confirmLabel="Flip side"
+        preview={<BeforeAfter rows={[["Side", target.side.toUpperCase(), opposite], ["Entry price", target.openPrice, target.openPrice], ["Volume", target.lots, target.lots], ["SL / TP", `${target.sl ?? "—"} / ${target.tp ?? "—"}`, "— / —"]]} />}
+        onConfirm={(reason) => flip({ positionId: target.id!, reason })}
+        successMessage={() => `#${target.ticket} is now ${opposite} at ${target.openPrice}`}
       />
     );
   }

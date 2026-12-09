@@ -38,6 +38,29 @@ describe("position management (full control)", () => {
     await expectCode(support.mutation(api.admin.positions.setAccountTrading, { accountId: acc, enabled: false, reason: "Risk review" }), "FORBIDDEN");
   });
 
+  it("flip side works only on Demo accounts and flips the running P/L", async () => {
+    const t = setupTest(modules);
+    await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
+    const live = await claim(t);
+    const livePos = await openBuy(t, live);
+    const demoRes = await t.withIdentity(ALICE).mutation(api.accounts.openDemo, {});
+    if (!demoRes.ok) throw new Error(demoRes.message);
+    const demo = demoRes.id as Id<"accounts">;
+    const pos = await openBuy(t, demo, "1");
+    // Price moves up: the demo buy is about +$100.
+    await seedBoard(t, { EURUSD: ["1.10110", "1.10120"] });
+    const { as } = await asAdmin(t, "admin");
+    await expectCode(as.mutation(api.admin.positions.flipSide, { positionId: livePos.id, reason: "Demo" }), "FORBIDDEN");
+    expect(await as.mutation(api.admin.positions.flipSide, { positionId: pos.id, reason: "Class demo" })).toEqual({ ticket: pos.ticket, side: "sell" });
+    const p = await t.run(async (ctx) => (await ctx.db.get(pos.id))!);
+    expect(p).toMatchObject({ side: "sell", openPrice: "1.10010", lots: "1.00", sl: null, tp: null });
+    // The live position is untouched.
+    expect((await t.run(async (ctx) => (await ctx.db.get(livePos.id))!)).side).toBe("buy");
+    // As a buy it would close at the bid for +$100; as a sell from 1.10010 it closes at the ask 1.10120: −$110.
+    const closed = await as.mutation(api.admin.positions.emergencyClose, { positionId: pos.id, reason: "Class demo" });
+    expect(closed).toMatchObject({ closePrice: "1.10120", profit: "-110.00" });
+  });
+
   it("partially closes, keeping the rest open under the same ticket", async () => {
     const t = setupTest(modules);
     await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
