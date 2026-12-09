@@ -230,7 +230,8 @@ describe("wallet transaction history", () => {
     expect(await alice.mutation(api.accounts.withdraw, { accountId: fiat.id, amount: "150" })).toEqual({ ok: true });
 
     const history = await alice.query(api.accounts.funding, {});
-    expect(history.totals).toEqual({ deposits: "10400.00", withdrawals: "150.00" });
+    // The starting balance and admin "Funds added" credits are virtual: listed, but not money paid in.
+    expect(history.totals).toEqual({ deposits: "0.00", withdrawals: "150.00" });
     expect(history.items.map((e) => [e.kind, e.amount, e.status])).toEqual([
       ["withdrawal", "150.00", "successful"],
       ["deposit", "400.00", "successful"],
@@ -253,7 +254,7 @@ describe("wallet transaction history", () => {
     expect(byStatus.pending).toMatchObject({ kind: "deposit", amount: "500.00" });
     expect(byStatus.failed).toMatchObject({ kind: "deposit", amount: "250.00", method: "upi" });
     // Neither one moved any money, so neither counts towards the total.
-    expect(history.totals.deposits).toBe("10000.00");
+    expect(history.totals.deposits).toBe("0.00");
   });
 
   it("never shows another user's transactions, and shows nothing when signed out", async () => {

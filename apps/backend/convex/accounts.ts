@@ -1,5 +1,5 @@
 import { v, type Infer } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { ConvexError } from "convex/values";
 import {
@@ -446,7 +446,8 @@ export const funding = query({
     const owner = await viewerId(ctx);
     const empty = { totals: { deposits: "0.00", withdrawals: "0.00" }, items: [] };
     if (!owner) return empty;
-    const wallets = await myWallets(ctx, owner);
+    // The demo account is practice money with its own history; keep it out of the live wallets' list.
+    const wallets = (await myWallets(ctx, owner)).filter((w) => w.demo !== true);
     if (wallets.length === 0) return empty;
 
     let deposits = dec(0);
@@ -463,7 +464,11 @@ export const funding = query({
         if (r.type !== "DEPOSIT" && r.type !== "WITHDRAWAL") continue;
         // Withdrawals are stored negative; the screen shows the size and the direction separately.
         const amount = money(dec(r.amount).abs());
-        if (r.type === "DEPOSIT") deposits = deposits.plus(amount);
+        // Only real deposits (backed by a payment, refId set) count towards the total; the virtual
+        // starting balance and "Funds added" credits stay in the list but aren't money paid in.
+        if (r.type === "DEPOSIT") {
+          if (r.refId !== null) deposits = deposits.plus(amount);
+        }
         else withdrawals = withdrawals.plus(amount);
         items.push({
           id: r._id,
@@ -505,6 +510,17 @@ export const funding = query({
   },
 });
 
+/**
+ * The accounts whose notifications make up this account's inbox. Deposits and withdrawals happen on
+ * the owner's Fiat Wallet, which the app never selects, so a live trading account's inbox also shows
+ * the Fiat Wallet's notices. A demo account keeps its own inbox.
+ */
+async function inboxAccounts(ctx: QueryCtx, acc: Doc<"accounts">): Promise<Id<"accounts">[]> {
+  if (acc.demo === true || acc.kind === "fiat" || acc.owner === undefined) return [acc._id];
+  const fiat = (await myWallets(ctx, acc.owner)).find((w) => w.kind === "fiat");
+  return fiat ? [acc._id, fiat._id] : [acc._id];
+}
+
 export const notifications = query({
   args: { accountId: v.string() },
   returns: v.object({
@@ -526,17 +542,27 @@ export const notifications = query({
   handler: async (ctx, { accountId }) => {
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return { unread: 0, items: [] };
-    const rows = await ctx.db
-      .query("notifications")
-      .withIndex("by_account", (q) => q.eq("accountId", acc._id))
-      .order("desc")
-      .take(60);
-    const unread = await ctx.db
-      .query("notifications")
-      .withIndex("by_account_read", (q) => q.eq("accountId", acc._id).eq("read", false))
-      .take(100);
+    const rows = [];
+    let unreadCount = 0;
+    for (const id of await inboxAccounts(ctx, acc)) {
+      rows.push(
+        ...(await ctx.db
+          .query("notifications")
+          .withIndex("by_account", (q) => q.eq("accountId", id))
+          .order("desc")
+          .take(60)),
+      );
+      unreadCount += (
+        await ctx.db
+          .query("notifications")
+          .withIndex("by_account_read", (q) => q.eq("accountId", id).eq("read", false))
+          .take(100)
+      ).length;
+    }
+    rows.sort((a, b) => b._creationTime - a._creationTime);
+    rows.splice(60);
     return {
-      unread: unread.length,
+      unread: Math.min(unreadCount, 100),
       items: rows.map((n) => ({
         id: n._id,
         kind: n.kind,
@@ -558,11 +584,13 @@ export const markRead = mutation({
   handler: async (ctx, { accountId }) => {
     const acc = await ownedAccount(ctx, accountId);
     if (!acc) return null;
-    const unread = await ctx.db
-      .query("notifications")
-      .withIndex("by_account_read", (q) => q.eq("accountId", acc._id).eq("read", false))
-      .take(200);
-    for (const n of unread) await ctx.db.patch(n._id, { read: true });
+    for (const id of await inboxAccounts(ctx, acc)) {
+      const unread = await ctx.db
+        .query("notifications")
+        .withIndex("by_account_read", (q) => q.eq("accountId", id).eq("read", false))
+        .take(200);
+      for (const n of unread) await ctx.db.patch(n._id, { read: true });
+    }
     return null;
   },
 });

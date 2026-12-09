@@ -260,7 +260,9 @@ export default function TicketPage() {
 
 function Thread({ messages }: { messages: Array<{ id: string; from: "user" | "admin"; author: string | null; body: string; createdAt: number }> }) {
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [messages.length]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [messages.length]);
   return (
     <Card className="gap-0 py-0">
       <div className="max-h-[60vh] space-y-4 overflow-y-auto p-5">

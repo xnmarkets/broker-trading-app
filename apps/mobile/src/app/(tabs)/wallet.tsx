@@ -478,7 +478,7 @@ export default function Wallet() {
           <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{usd(maxWithdraw)}</Txt>
         </View>
         <AmountPicker
-          presets={WITHDRAW_PRESETS}
+          presets={WITHDRAW_PRESETS.filter((p) => dec(p).lte(maxWithdraw))}
           value={withdrawAmount}
           onChange={setWithdrawAmount}
           max={maxWithdraw}
@@ -486,12 +486,12 @@ export default function Wallet() {
         />
         {withdrawInr !== null && !overWithdraw ? (
           <View style={[styles.availRow, { marginTop: space.lg, marginBottom: 0 }]}>
-            <Txt v="small">You get</Txt>
+            <Txt v="small">Rupee value</Txt>
             <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.text }}>{inr(Math.round(Number(withdrawInr) * 100))}</Txt>
           </View>
         ) : null}
         <Txt v="small" style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}>
-          Only what’s in your Fiat Wallet can be withdrawn. Transfer funds back from a trading wallet first. Nothing is paid out to your bank.
+          Only what’s in your Fiat Wallet can be withdrawn. Transfer funds back from a trading wallet first. Withdrawing only removes the balance from the app: nothing is paid out to your bank, and the rupee value is for your records.
         </Txt>
         {error ? (
           <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>

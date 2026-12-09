@@ -68,6 +68,9 @@ export function VolumeStepper({ spec, value, onChange }: { spec: SymbolSpec; val
  * Price input with ± nudges by one pip. `enabled` + `onToggle` render it as an optional field
  * (SL/TP), `hint` shows e.g. the projected P/L at that price.
  */
+/** Font size for a price in the half-width SL/TP box: smaller as the price gets longer. */
+const priceFontSize = (text: string) => (text.length <= 6 ? 18 : text.length === 7 ? 16 : 14);
+
 export function PriceField({
   label,
   spec,
@@ -123,7 +126,9 @@ export function PriceField({
               placeholder={seed ?? '0.0'}
               placeholderTextColor={colors.textFaint}
               selectTextOnFocus
-              style={[styles.bigInput, { flex: 1, fontSize: 18 }]}
+              // Two of these sit side by side, so long prices ("1.08313", "48036.08") step the font
+              // down instead of scrolling the first digits out of view.
+              style={[styles.bigInput, { flex: 1, minWidth: 0, paddingHorizontal: 0, fontSize: priceFontSize(value || seed || '') }]}
             />
             <Nudge icon="add" onPress={() => bump(1)} />
           </View>

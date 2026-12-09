@@ -84,7 +84,12 @@ export async function patchAccount(
   return { before, after };
 }
 
+/** Plan code of wallet deposits (billing.FUNDS_PLAN). Deposits are the user's own money, not revenue. */
+export const DEPOSIT_PLAN = "funds";
+
+/** Counts a paid Pro payment towards revenue. Deposits are skipped: they are funds held, not sales. */
 export async function recordPaidPayment(ctx: MutationCtx, p: Doc<"payments">) {
+  if (p.plan === DEPOSIT_PLAN) return;
   await paidPayments.insertIfDoesNotExist(ctx, { key: p.paidAt ?? p._creationTime, id: p._id, sumValue: p.amount });
 }
 

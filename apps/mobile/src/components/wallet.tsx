@@ -49,6 +49,14 @@ export function LedgerRow({ e }: { e: LedgerEntry }) {
   );
 }
 
+/** "$5k" for round thousands, otherwise the exact amount with grouping ("$2,499.96", "₹1,500"). */
+function chipLabel(p: string, currency: '$' | '₹'): string {
+  const n = Number(p);
+  if (n >= 1000 && n % 1000 === 0) return `${currency}${n / 1000}k`;
+  const dp = Number.isInteger(n) ? 0 : 2;
+  return `${currency}${n.toLocaleString(currency === '₹' ? 'en-IN' : 'en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
+}
+
 export function AmountPicker({
   presets,
   value,
@@ -108,7 +116,7 @@ export function AmountPicker({
             }}
             style={[styles.preset, value === p && { borderColor: colors.accent, backgroundColor: colors.accentDim }]}>
             <Txt style={{ fontFamily: font.mono, fontSize: 12.5, color: value === p ? colors.text : colors.textDim }}>
-              {Number(p) >= 1000 ? `${currency}${Number(p) / 1000}k` : `${currency}${p}`}
+              {chipLabel(p, currency)}
             </Txt>
           </Pressable>
         ))}
@@ -251,8 +259,11 @@ export function TransferSheet({ visible, onClose, wallets }: { visible: boolean;
     const avail = dec(max);
     // Quarter, half and all of what's there, so the chips mean something whatever the balance is.
     const parts = [avail.div(4), avail.div(2)].map((d) => d.toDecimalPlaces(2, D.ROUND_DOWN));
-    return parts.filter((d) => d.gt(0)).map((d) => d.toFixed(2));
-  }, [max]);
+    // A chip below the destination's minimum could never be sent, so don't offer it.
+    return parts.filter((d) => d.gt(0) && d.gte(minIn)).map((d) => d.toFixed(2));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [max, minIn.toString()]);
+  const belowMin = minIn.gt(0) && dec(max).lt(minIn);
 
   const swap = () => {
     void Haptics.selectionAsync();
@@ -339,7 +350,20 @@ export function TransferSheet({ visible, onClose, wallets }: { visible: boolean;
         <Txt v="caption" style={{ marginTop: space.lg, marginBottom: space.sm }}>
           Amount
         </Txt>
-        <AmountPicker presets={presets} value={amount} onChange={setAmount} max={dec(max).gt(0) ? max : undefined} maxLabel="Transfer all" />
+        <AmountPicker
+          presets={presets}
+          value={amount}
+          onChange={setAmount}
+          max={dec(max).gt(0) && !belowMin ? max : undefined}
+          maxLabel="Transfer all"
+          hint={
+            to && minIn.gt(0)
+              ? belowMin
+                ? `${walletLabel(to)} takes at least ${usd(minIn.toFixed(2))} per transfer. ${from ? walletLabel(from) : 'This wallet'} has ${usd(max)}: deposit more first.`
+                : `Minimum ${usd(minIn.toFixed(2))} per transfer into ${walletLabel(to)}.`
+              : undefined
+          }
+        />
 
         {from && from.kind !== 'fiat' && dec(from.balance).gt(from.available) ? (
           <Txt v="small" style={{ marginTop: space.md, fontSize: 12, lineHeight: 17 }}>

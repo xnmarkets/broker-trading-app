@@ -775,8 +775,11 @@ export async function closeInTx(
   };
   const [kind, baseTitle] = kinds[reason];
   const title = opts.partial ? `${baseTitle} (partial)` : baseTitle;
-  const amt = `${profit.gte(0) ? "+" : "−"}$${profit.abs().toFixed(2)}`;
-  await notify(ctx, p.accountId, kind, title, `${SIDE_LABEL[p.side]} ${p.lots} ${p.symbol} closed @ ${closePrice} · ${amt}`, p.symbol, p.ticket);
+  // Net of commission (both sides) and swap, as the app's History shows the trade.
+  const net = profit.minus(doc.commission).plus(doc.swap);
+  // U+2060 (word joiner) keeps the sign on the same line as the amount.
+  const amt = `${net.gte(0) ? "+" : "−"}⁠$${net.abs().toFixed(2)}`;
+  await notify(ctx, p.accountId, kind, title, `${SIDE_LABEL[p.side]} ${p.lots} ${p.symbol} closed @ ${closePrice} · ${amt} net`, p.symbol, p.ticket);
   return toTrade({ ...doc, _id: id, _creationTime: market.now });
 }
 

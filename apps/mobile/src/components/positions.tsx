@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import {
   ACCOUNT_TYPE_INFO,
   closePriceFor,
+  commissionSides,
   dec,
   inQuoteCcy,
   pendingSide,
@@ -251,14 +252,18 @@ export function ManagePositionSheet({ positionId, onClose }: { positionId: strin
   }, [positionId]);
 
   const tradable = q?.state === 'live';
+  // Net of commission (open + close) and swap, the same way the order ticket and History count it.
+  const costs = pos ? commissionSides(pos.commissionPerSide, pos.lots).total.minus(pos.swap) : dec(0);
   const projected = useMemo(() => {
     if (!pos || !spec) return { sl: null, tp: null };
     const at = (px: string) =>
-      isNum(px) ? pnlUsd({ spec, side: pos.side, lots: pos.lots, openPrice: pos.openPrice, closePrice: px, rates }) : null;
+      isNum(px) ? pnlUsd({ spec, side: pos.side, lots: pos.lots, openPrice: pos.openPrice, closePrice: px, rates }).minus(costs) : null;
     return { sl: slOn ? at(sl) : null, tp: tpOn ? at(tp) : null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pos, spec, sl, tp, slOn, tpOn]);
 
   if (!pos || !spec) return null;
+  const netNow = dec(pos.pnl).minus(costs).toFixed(2);
 
   const newSl = slOn && isNum(sl) ? dec(sl).toFixed(spec.digits) : null;
   const newTp = tpOn && isNum(tp) ? dec(tp).toFixed(spec.digits) : null;
@@ -293,9 +298,9 @@ export function ManagePositionSheet({ positionId, onClose }: { positionId: strin
       const { trade } = res;
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       toast({
-        tone: dec(trade.profit).gte(0) ? 'success' : 'info',
+        tone: tradeNet(trade).gte(0) ? 'success' : 'info',
         title: `Closed ${pos.symbol} ${lotsLabel(pos.lots)}`,
-        body: `At ${trade.closePrice} · ${usd(trade.profit, { sign: true })}`,
+        body: `At ${trade.closePrice} · ${usd(tradeNet(trade).toFixed(2), { sign: true })} after commission`,
       });
       onClose();
     } catch (e) {
@@ -357,8 +362,8 @@ export function ManagePositionSheet({ positionId, onClose }: { positionId: strin
         <View style={[styles.note, { backgroundColor: colors.downDim }]}>
           <Ionicons name="alert-circle" size={18} color={colors.down} />
           <Txt v="small" color={colors.text} style={{ flex: 1, lineHeight: 17 }}>
-            Close {lotsLabel(pos.lots)} {pos.symbol} at the live {pos.side === 'buy' ? 'bid' : 'ask'}. Realized P/L ≈{' '}
-            <Txt style={{ fontFamily: font.mono, color: pnlColor(pos.pnl) }}>{usd(pos.pnl, { sign: true })}</Txt>
+            Close {lotsLabel(pos.lots)} {pos.symbol} at the live {pos.side === 'buy' ? 'bid' : 'ask'}. Realized P/L after commission ≈{' '}
+            <Txt style={{ fontFamily: font.mono, color: pnlColor(netNow) }}>{usd(netNow, { sign: true }).replace(/^([+\-−])/, '$1⁠')}</Txt>
           </Txt>
         </View>
       ) : (

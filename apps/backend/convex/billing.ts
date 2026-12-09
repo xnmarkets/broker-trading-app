@@ -438,7 +438,9 @@ export const expireUpi = internalMutation({
     const rows = await ctx.db.query("payments").withIndex("by_status", (q) => q.eq("status", "created")).take(500);
     let n = 0;
     for (const r of rows) {
-      if (r.provider === "upi" && !r.utr && r._creationTime < cutoff) {
+      // Every order is direct UPI now; older rows (from before the provider field, or Razorpay) that
+      // were never paid would otherwise sit in "created" — and show as a pending deposit — forever.
+      if (!r.utr && r._creationTime < cutoff) {
         await ctx.db.patch(r._id, { status: "failed" });
         n++;
       }
@@ -659,10 +661,8 @@ async function creditDeposit(
     ...(fee !== undefined ? { fee } : {}),
     ...(tax !== undefined ? { tax } : {}),
   });
-  // firstPaidAt is a per-person flag (paying users, conversion), so it goes on every wallet the
-  // owner has — matching the Pro path above and landing on the row the user aggregates index.
-  if (acc.firstPaidAt === undefined) await patchOwned(ctx, acc, { firstPaidAt: now });
-  await recordPaidPayment(ctx, (await ctx.db.get(row._id))!);
+  // A deposit is the user's own money, not a sale: it doesn't make them a "paying user" (firstPaidAt
+  // drives Pro conversion) and isn't counted as revenue (recordPaidPayment skips deposits).
   await ledger(ctx, acc._id, "DEPOSIT", credit, paymentId, "Deposit via UPI");
   for (const alert of await ctx.db
     .query("alerts")

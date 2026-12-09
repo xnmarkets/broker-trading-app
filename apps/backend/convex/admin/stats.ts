@@ -1,9 +1,8 @@
 import { v } from "convex/values";
 import { dec, getSpec, toUsd } from "@protrade/shared";
 import { internal } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "../_generated/server";
-import { isPersonAccount, usersByProUntil } from "../lib/aggregates";
+import { DEPOSIT_PLAN, isPersonAccount, usersByProUntil } from "../lib/aggregates";
 import { DAY_MS, istDay, istDayStart } from "../lib/ids";
 import { readBoard } from "../lib/market";
 
@@ -31,10 +30,16 @@ export const signupsPage = internalQuery({
 
 export const activePage = internalQuery({
   args: { fromDay: v.string(), toDay: v.string(), cursor: cursorV },
-  returns: v.object({ accounts: v.array(v.object({ id: v.id("accounts"), day: v.string() })), isDone: v.boolean(), cursor: v.string() }),
+  returns: v.object({ accounts: v.array(v.object({ person: v.string(), day: v.string() })), isDone: v.boolean(), cursor: v.string() }),
   handler: async (ctx, { fromDay, toDay, cursor }) => {
     const r = await ctx.db.query("activeDays").withIndex("by_day", (q) => q.gte("day", fromDay).lte("day", toDay)).paginate({ numItems: PAGE, cursor });
-    return { accounts: r.page.map((a) => ({ id: a.accountId, day: a.day })), isDone: r.isDone, cursor: r.continueCursor };
+    // One person owns several wallets (trading, fiat, demo); count the person, like "total users" does.
+    const accounts = [];
+    for (const a of r.page) {
+      const acc = await ctx.db.get(a.accountId);
+      accounts.push({ person: acc?.owner ?? a.accountId, day: a.day });
+    }
+    return { accounts, isDone: r.isDone, cursor: r.continueCursor };
   },
 });
 
@@ -104,6 +109,7 @@ export const paymentsPage = internalQuery({
     const r = await ctx.db.query("payments").withIndex("by_paidAt", (q) => q.gte("paidAt", from).lt("paidAt", to)).paginate({ numItems: PAGE, cursor });
     const out = { count: 0, revenue: 0, fees: 0, tax: 0, renewals: 0, byPlan: {} as Record<string, number>, purchasesByPlan: {} as Record<string, number>, byMethod: {} as Record<string, number>, byCoupon: {} as Record<string, number> };
     for (const p of r.page) {
+      if (p.plan === DEPOSIT_PLAN) continue; // deposits are funds held, not Pro revenue
       out.count++;
       out.revenue += p.amount;
       out.fees += p.fee ?? 0;
@@ -203,15 +209,17 @@ export const rollupDay = internalAction({
     } while (c);
     // DAU = accounts active today; MAU = distinct accounts active in the 30 days ending today.
     const monthStart = istDay(from - 29 * DAY_MS);
-    const seen = new Set<Id<"accounts">>();
+    const seen = new Set<string>();
+    const seenToday = new Set<string>();
     do {
-      const p: { accounts: Array<{ id: Id<"accounts">; day: string }>; isDone: boolean; cursor: string } = await ctx.runQuery(internal.admin.stats.activePage, { fromDay: monthStart, toDay: day, cursor: c });
+      const p: { accounts: Array<{ person: string; day: string }>; isDone: boolean; cursor: string } = await ctx.runQuery(internal.admin.stats.activePage, { fromDay: monthStart, toDay: day, cursor: c });
       for (const a of p.accounts) {
-        seen.add(a.id);
-        if (a.day === day) row.dau++;
+        seen.add(a.person);
+        if (a.day === day) seenToday.add(a.person);
       }
       c = p.isDone ? null : p.cursor;
     } while (c);
+    row.dau = seenToday.size;
     row.mau = seen.size;
     for (const source of ["trades", "positions", "orders"] as const) {
       do {

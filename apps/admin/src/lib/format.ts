@@ -77,7 +77,7 @@ export function delta(cur: number, prev: number | null | undefined): number | nu
 
 export const shortId = (id: string, keep = 6) => (id.length > keep * 2 + 1 ? `${id.slice(0, keep)}…${id.slice(-4)}` : id);
 
-export const PLAN_LABEL: Record<string, string> = { month: "1 month", year: "12 months", funds: "Demo funds" };
+export const PLAN_LABEL: Record<string, string> = { month: "1 month", year: "12 months", funds: "Deposit" };
 export const planLabel = (code: string) => PLAN_LABEL[code] ?? code;
 
 export const METHOD_LABEL: Record<string, string> = { upi: "UPI", card: "Card", netbanking: "Netbanking", wallet: "Wallet", emi: "EMI", other: "Other" };

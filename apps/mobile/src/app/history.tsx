@@ -74,7 +74,7 @@ function FundingRow({ e }: { e: FundingItem }) {
         <Ionicons name={inbound ? 'arrow-down' : 'arrow-up'} size={16} color={tint} />
       </View>
       <View style={{ flex: 1, marginHorizontal: space.md }}>
-        <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{inbound ? 'Deposit' : 'Withdrawal'}</Txt>
+        <Txt style={{ fontFamily: font.semibold, fontSize: 14, color: colors.text }}>{inbound ? (e.note === 'Starting balance' ? 'Starting balance' : e.note === 'Funds added' ? 'Funds added' : 'Deposit') : 'Withdrawal'}</Txt>
         <Txt v="small" numberOfLines={1} style={{ marginTop: 2, fontSize: 11.5 }}>
           #{e.walletNumber} · {dateTime(e.createdAt)}
           {e.method ? ` · ${e.method}` : ''}

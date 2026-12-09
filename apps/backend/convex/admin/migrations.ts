@@ -2,7 +2,8 @@ import { v } from "convex/values";
 import { dec, money } from "@protrade/shared";
 import { internal } from "../_generated/api";
 import { internalMutation } from "../_generated/server";
-import { addAccount, recordPaidPayment, recordRefund } from "../lib/aggregates";
+import { addAccount, DEPOSIT_PLAN, paidPayments, recordPaidPayment, recordRefund } from "../lib/aggregates";
+import { ownedSiblings, patchOwned } from "../lib/owner";
 import { ensureAppConfig } from "../lib/appConfig";
 import { searchTextOf } from "../lib/ids";
 import { DEFAULT_PLANS } from "../lib/plans";
@@ -67,6 +68,35 @@ export const payments = internalMutation({
       }
     }
     if (!page.isDone) await ctx.scheduler.runAfter(0, internal.admin.migrations.payments, { cursor: page.continueCursor });
+    return null;
+  },
+});
+
+/**
+ * Repair for deposits counted as Pro revenue before recordPaidPayment skipped them: takes each paid
+ * deposit out of the revenue aggregate, and clears firstPaidAt ("paying user") from owners whose only
+ * payments were deposits. Idempotent. Run once per deployment:
+ *   npx convex run admin/migrations:excludeDeposits '{"cursor":null}'
+ * then re-run the stats roll-up for the affected days (admin/stats:rollupDay).
+ */
+export const excludeDeposits = internalMutation({
+  args: { cursor: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { cursor }) => {
+    const page = await ctx.db.query("payments").paginate({ numItems: 100, cursor });
+    for (const p of page.page) {
+      if (p.plan !== DEPOSIT_PLAN || p.paidAt === null) continue;
+      await paidPayments.deleteIfExists(ctx, { key: p.paidAt ?? p._creationTime, id: p._id });
+      const acc = await ctx.db.get(p.accountId);
+      if (!acc || acc.firstPaidAt === undefined) continue;
+      let paidPro = false;
+      for (const w of await ownedSiblings(ctx, acc)) {
+        const rows = await ctx.db.query("payments").withIndex("by_account", (q) => q.eq("accountId", w._id)).take(200);
+        if (rows.some((r) => r.plan !== DEPOSIT_PLAN && r.paidAt !== null)) paidPro = true;
+      }
+      if (!paidPro) await patchOwned(ctx, acc, { firstPaidAt: undefined });
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.admin.migrations.excludeDeposits, { cursor: page.continueCursor });
     return null;
   },
 });
