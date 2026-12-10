@@ -126,7 +126,7 @@ async function ingestCore(
   return { keep: clients.length > 0, live: liveList };
 }
 
-/** Called by the AllTick runner (a Node action holding the WebSocket) about once a second. */
+/** Called by the AllTick runner (a Node action holding the WebSocket) every `ingestMs` (~300 ms). */
 export const ingest = internalMutation({
   args: { runnerId: v.string(), ticks: v.array(tickV), connected: v.boolean() },
   returns: ingestResultV,

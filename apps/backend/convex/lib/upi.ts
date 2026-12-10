@@ -142,3 +142,27 @@ export function cleanPayoutAccount(
 export function payoutLabel(a: PayoutAccount): string {
   return `${a.ifsc.slice(0, 4)} A/c ••${a.accountNumber.slice(-4)}`;
 }
+
+// ---------------- crypto (USDT) deposits ----------------
+// The user sends USDT to the address an admin set, then submits the amount, the transaction hash and
+// a screenshot. Like UPI, nothing is verified automatically: an admin checks the hash on the chain
+// explorer and approves it in the same review queue. 1 USDT credits $1.
+
+/** Networks an admin can pick for the deposit address. */
+export const CRYPTO_NETWORKS = ["TRC20", "BEP20", "ERC20"] as const;
+
+/** Checks and tidies the crypto deposit address an admin enters. */
+export function cleanCryptoDeposit(c: { network: string; address: string }): { ok: true; crypto: { network: string; address: string } } | { ok: false; message: string } {
+  const network = c.network.trim().toUpperCase();
+  const address = c.address.trim();
+  if (!(CRYPTO_NETWORKS as readonly string[]).includes(network)) return { ok: false, message: `Network must be one of ${CRYPTO_NETWORKS.join(", ")}.` };
+  const valid = network === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address) : /^0x[0-9a-fA-F]{40}$/.test(address);
+  if (!valid) return { ok: false, message: network === "TRC20" ? "A TRC20 address starts with T and is 34 characters." : "A BEP20 / ERC20 address starts with 0x and is 42 characters." };
+  return { ok: true, crypto: { network, address } };
+}
+
+/** A transaction hash: 64 hex characters, with or without 0x. Stored lowercase with 0x stripped, so a repeat is caught. */
+export function normalizeTxHash(raw: string): string | null {
+  const h = raw.trim().replace(/^0x/i, "").toLowerCase();
+  return /^[0-9a-f]{64}$/.test(h) ? h : null;
+}

@@ -5,6 +5,7 @@ import { v } from "convex/values";
 
 /** Bank account users can pay into (see lib/upi.ts BankAccount). */
 export const bankAccountV = v.object({ holder: v.string(), accountNumber: v.string(), ifsc: v.string(), bankName: v.string(), branch: v.string() });
+export const cryptoDepositV = v.object({ network: v.string(), address: v.string() });
 /** A bank account a user withdraws to (see lib/upi.ts PayoutAccount). */
 export const payoutAccountV = v.object({ holder: v.string(), accountNumber: v.string(), ifsc: v.string() });
 
@@ -692,6 +693,8 @@ export default defineSchema({
     upiQrId: v.optional(v.id("_storage")),
     /** Bank account users can pay into (NEFT / IMPS / RTGS), shown under the UPI ID. Set by an admin. */
     bankAccount: v.optional(bankAccountV),
+    /** Crypto (USDT) address users can deposit to, e.g. { network: "TRC20", address: "T…" }. Unset = crypto deposits hidden. Set by an admin. */
+    cryptoDeposit: v.optional(cryptoDepositV),
     /** Deposit exchange rate: rupees per $1 credited, e.g. "85". Unset = 85. Set by an admin. */
     inrPerUsd: v.optional(v.string()),
     /** Withdrawal exchange rate: rupees paid out per $1 withdrawn, e.g. "83". Unset = the deposit rate. Set by an admin. */

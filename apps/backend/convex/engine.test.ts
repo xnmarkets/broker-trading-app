@@ -3,6 +3,7 @@ import { addPayoutAccount, approveKyc, setupTest } from "../test/setup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dec } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import { WED_NOON } from "../test/admin";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -95,6 +96,10 @@ describe("accounts", () => {
     await t.mutation(internal.accounts.addFunds, { accountId: acct, amount: "2500.50" });
     expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("12500.50");
     await order(t, acct, {});
+    // A live wallet can't be reset: that would create balance from nothing.
+    expect(await t.mutation(api.accounts.reset, { accountId: acct, balance: "100000" })).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+    expect((await t.query(api.accounts.get, { accountId: acct }))?.balance).toBe("12500.50");
+    await t.run(async (ctx) => ctx.db.patch(acct as Id<"accounts">, { demo: true }));
     await t.mutation(api.accounts.reset, { accountId: acct });
     const a = await t.query(api.accounts.get, { accountId: acct });
     expect(a?.balance).toBe("10000.00");

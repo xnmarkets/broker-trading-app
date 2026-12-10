@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "convex/react";
-import { ImageUp, Landmark, Loader2, Pencil, Smartphone, Trash2 } from "lucide-react";
+import { Bitcoin, ImageUp, Landmark, Loader2, Pencil, Smartphone, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ActionDialog } from "@/components/common/action-dialog";
@@ -21,6 +21,10 @@ const ACCOUNT_NO_RE = /^\d{9,18}$/;
 
 type Bank = { holder: string; accountNumber: string; ifsc: string; bankName: string; branch: string };
 const EMPTY_BANK: Bank = { holder: "", accountNumber: "", ifsc: "", bankName: "", branch: "" };
+
+const CRYPTO_NETWORKS = ["TRC20", "BEP20", "ERC20"] as const;
+const cryptoAddressOk = (network: string, address: string) =>
+  network === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address) : /^0x[0-9a-fA-F]{40}$/.test(address);
 
 const SOURCE_LABEL = { admin: "Set in admin", env: "From UPI_VPA env", default: "Built-in default" } as const;
 
@@ -45,6 +49,11 @@ export function UpiIdCard() {
   const saveBank = useMutation(api.admin.payments.setBankAccount);
   const [bankOpen, setBankOpen] = useState(false);
   const [bank, setBank] = useState<Bank>(EMPTY_BANK);
+  const saveCrypto = useMutation(api.admin.payments.setCryptoDeposit);
+  const [cryptoOpen, setCryptoOpen] = useState(false);
+  const [cryptoNetwork, setCryptoNetwork] = useState<string>("TRC20");
+  const [cryptoAddress, setCryptoAddress] = useState("");
+  const cryptoOk = cryptoAddressOk(cryptoNetwork, cryptoAddress.trim());
   const setField = (k: keyof Bank) => (e: React.ChangeEvent<HTMLInputElement>) => setBank((b) => ({ ...b, [k]: e.target.value }));
 
   const uploadQr = async (file: File) => {
@@ -157,6 +166,39 @@ export function UpiIdCard() {
               type="button"
               className="text-destructive underline-offset-4 hover:underline"
               onClick={() => void saveBank({ bank: null }).then(() => toast.success("Bank account removed"), (e) => toast.error(errorMessage(e)))}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Bitcoin className="size-3.5" />
+          Crypto (USDT)
+          {s.crypto ? (
+            <span className="font-mono text-foreground">
+              {s.crypto.network} · {s.crypto.address}
+            </span>
+          ) : (
+            <span>not set (the app hides crypto deposits)</span>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              className="text-primary underline-offset-4 hover:underline"
+              onClick={() => {
+                setCryptoNetwork(s.crypto?.network ?? "TRC20");
+                setCryptoAddress(s.crypto?.address ?? "");
+                setCryptoOpen(true);
+              }}
+            >
+              {s.crypto ? "Change" : "Add"}
+            </button>
+          )}
+          {canEdit && s.crypto && (
+            <button
+              type="button"
+              className="text-destructive underline-offset-4 hover:underline"
+              onClick={() => void saveCrypto({ crypto: null }).then(() => toast.success("Crypto deposits turned off"), (e) => toast.error(errorMessage(e)))}
             >
               Remove
             </button>
@@ -279,6 +321,39 @@ export function UpiIdCard() {
         <div className="space-y-1.5">
           <Label htmlFor="bank-branch">Branch</Label>
           <Input id="bank-branch" value={bank.branch} onChange={setField("branch")} placeholder="Andheri East, Mumbai" maxLength={120} autoComplete="off" />
+        </div>
+      </ActionDialog>
+      <ActionDialog
+        open={cryptoOpen}
+        onOpenChange={setCryptoOpen}
+        title={s.crypto ? "Change the crypto deposit address" : "Add a crypto deposit address"}
+        description="Users see this USDT address (with a QR) under Deposit → Crypto. They send USDT, then submit the amount, transaction hash and a screenshot; you check the hash on the block explorer and approve it here. 1 USDT credits $1."
+        preview={cryptoOk ? <>Users will send USDT on <b>{cryptoNetwork}</b> to <b className="font-mono break-all">{cryptoAddress.trim()}</b>.</> : null}
+        confirmLabel="Save address"
+        disabled={!cryptoOk}
+        requireReason={false}
+        reasonLabel="Note (optional, saved in the audit log)"
+        reasonPlaceholder="e.g. Binance USDT TRC20 deposit address"
+        onConfirm={(reason) => saveCrypto({ crypto: { network: cryptoNetwork, address: cryptoAddress.trim() }, ...(reason ? { reason } : {}) })}
+        successMessage="Crypto deposit address saved"
+      >
+        <div className="space-y-1.5">
+          <Label>Network</Label>
+          <div className="flex gap-2">
+            {CRYPTO_NETWORKS.map((n) => (
+              <Button key={n} type="button" size="sm" variant={cryptoNetwork === n ? "default" : "outline"} onClick={() => setCryptoNetwork(n)}>
+                {n}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="crypto-address">USDT address</Label>
+          <Input id="crypto-address" value={cryptoAddress} onChange={(e) => setCryptoAddress(e.target.value)} placeholder={cryptoNetwork === "TRC20" ? "T…" : "0x…"} className="font-mono" autoComplete="off" />
+          {cryptoAddress.trim() !== "" && !cryptoOk && (
+            <p className="text-xs text-destructive">{cryptoNetwork === "TRC20" ? "A TRC20 address starts with T and is 34 characters." : "A BEP20 / ERC20 address starts with 0x and is 42 characters."}</p>
+          )}
+          <p className="text-xs text-muted-foreground">Double-check it: money sent to a wrong address can’t be recovered.</p>
         </div>
       </ActionDialog>
       <ActionDialog

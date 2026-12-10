@@ -113,6 +113,45 @@ describe("direct UPI", () => {
     expect(Number(after) - Number(before)).toBeCloseTo(58.82, 2);
   });
 
+  it("crypto deposit: admin sets a USDT address; tx hash + screenshot → review → 1 USDT = $1", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const accountId = await claim(t);
+    const HASH = "a".repeat(64);
+    expect((await alice.query(api.billing.depositInfo, {})).crypto).toBeNull();
+    expect(await alice.mutation(api.billing.submitCryptoDeposit, { accountId, amount: "100", txHash: HASH, proof: await shot(t) })).toMatchObject({ ok: false });
+
+    const { as } = await asAdmin(t, "admin");
+    await expectCode(as.mutation(api.admin.payments.setCryptoDeposit, { crypto: { network: "TRC20", address: "0x123" } }), "INVALID");
+    const crypto = { network: "TRC20", address: "TLsV52sRDL79HXGGm9yzwKibb6BeruhUzy" };
+    await as.mutation(api.admin.payments.setCryptoDeposit, { crypto });
+    expect((await alice.query(api.billing.depositInfo, {})).crypto).toEqual(crypto);
+    // Saving App settings must keep it.
+    const cfg = await as.query(api.admin.content.config, {});
+    await as.mutation(api.admin.content.saveConfig, { config: { ...cfg, couponsEnabled: true } });
+    expect((await alice.query(api.billing.depositInfo, {})).crypto).toEqual(crypto);
+
+    expect(await alice.mutation(api.billing.submitCryptoDeposit, { accountId, amount: "10", txHash: HASH, proof: await shot(t) })).toMatchObject({ ok: false, message: "The minimum deposit is 25 USDT." });
+    expect(await alice.mutation(api.billing.submitCryptoDeposit, { accountId, amount: "100", txHash: "abc", proof: await shot(t) })).toMatchObject({ ok: false });
+    const res = await alice.mutation(api.billing.submitCryptoDeposit, { accountId, amount: "100.50", txHash: `0x${HASH.toUpperCase()}`, proof: await shot(t) });
+    expect(res.ok).toBe(true);
+    // The same transaction can't be submitted twice.
+    expect(await alice.mutation(api.billing.submitCryptoDeposit, { accountId, amount: "100.50", txHash: HASH, proof: await shot(t) })).toMatchObject({ ok: false });
+    expect((await alice.query(api.billing.status, { accountId })).upiOrders[0]).toMatchObject({ plan: "funds", state: "review", credit: "100.50", method: "crypto", utr: HASH });
+
+    const before = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
+    const { as: finance } = await asAdmin(t, "finance");
+    const [row] = await finance.query(api.admin.payments.upiQueue, { view: "review" });
+    expect(row).toMatchObject({ method: "crypto", credit: "100.50" });
+    await finance.mutation(api.admin.payments.upiApprove, { paymentId: row!.id });
+    const after = await t.run(async (ctx) => (await ctx.db.get(accountId as never) as { balance: string }).balance);
+    expect(Number(after) - Number(before)).toBeCloseTo(100.5, 2);
+    const paid = await t.run(async (ctx) => ctx.db.get(row!.id));
+    expect(paid).toMatchObject({ status: "paid", method: "crypto" });
+    const entry = await t.run(async (ctx) => ctx.db.query("ledger").order("desc").first());
+    expect(entry?.note).toBe("Deposit via crypto (USDT)");
+  });
+
   it("an admin sets the deposit rate; new deposits use it", async () => {
     const t = setupTest(modules);
     const alice = t.withIdentity(ALICE);
@@ -172,7 +211,7 @@ describe("direct UPI", () => {
     const { as } = await asAdmin(t, "admin");
     await expectCode(as.mutation(api.admin.payments.setUpi, { vpa: "not-a-upi-id", payee: "XN Markets" }), "INVALID");
     await as.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets", reason: "PhonePe accepts it" });
-    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, bank: null, inrPerUsd: "85", withdrawInrPerUsd: "85", withdrawRateSet: false });
+    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, bank: null, inrPerUsd: "85", withdrawInrPerUsd: "85", withdrawRateSet: false, crypto: null });
     expect((await alice.query(api.billing.plans, {})).upi?.vpa).toBe("8349418367@ybl");
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);

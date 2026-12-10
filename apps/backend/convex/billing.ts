@@ -12,8 +12,8 @@ import { accountById, ledger, notify } from "./lib/engine";
 import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { D, dec, money } from "@protrade/shared";
-import { bankAccountV, paymentFields, paymentStatus } from "./schema";
-import { DEPOSIT_MIN_USD, depositRate, minDepositInr, withdrawRate, WITHDRAW_MIN_USD, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
+import { bankAccountV, cryptoDepositV, paymentFields, paymentStatus } from "./schema";
+import { DEPOSIT_MIN_USD, depositRate, minDepositInr, withdrawRate, WITHDRAW_MIN_USD, normalizeTxHash, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
@@ -110,6 +110,8 @@ const upiOrderV = v.object({
   link: v.union(v.string(), v.null()),
   /** Funds orders: virtual USD it credits. */
   credit: v.union(v.string(), v.null()),
+  /** "crypto" for a USDT deposit (its `utr` is the transaction hash); otherwise UPI / bank transfer. */
+  method: v.union(v.string(), v.null()),
 });
 
 type UpiOrder = typeof upiOrderV.type;
@@ -126,6 +128,7 @@ function upiOrdersOf(rows: Doc<"payments">[], now: number, cfg: UpiConfig | null
         utr: r.utr ?? null,
         reason: r.rejectReason ?? null,
         credit: r.credit ?? null,
+        method: r.method,
       };
       if (r.status === "created" && r.utr) return [{ ...base, state: "review" as const, link: null }];
       if (r.status === "created" && now - r._creationTime < UPI_ORDER_TTL_MS)
@@ -208,12 +211,14 @@ export const depositInfo = query({
     /** Smallest deposit and withdrawal, in dollars. */
     minUsd: v.number(),
     minWithdrawUsd: v.number(),
+    /** USDT address for crypto deposits (1 USDT = $1), or null when an admin hasn't set one. */
+    crypto: v.union(cryptoDepositV, v.null()),
   }),
   handler: async (ctx) => {
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: minDepositInr(depositRate(app)), maxInr: DEPOSIT_MAX_INR, minUsd: DEPOSIT_MIN_USD, minWithdrawUsd: WITHDRAW_MIN_USD };
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: minDepositInr(depositRate(app)), maxInr: DEPOSIT_MAX_INR, minUsd: DEPOSIT_MIN_USD, minWithdrawUsd: WITHDRAW_MIN_USD, crypto: app.cryptoDeposit ?? null };
   },
 });
 
@@ -424,6 +429,85 @@ export const submitUtr = mutation({
       refId: row._id,
     });
     return { ok: true as const };
+  },
+});
+
+/** Largest single crypto deposit, in USDT. */
+const CRYPTO_MAX_USD = 100_000;
+
+/**
+ * A crypto deposit: the user already sent USDT to the admin-set address and submits the amount, the
+ * transaction hash and a screenshot. It joins the UPI review queue (provider "upi", method "crypto")
+ * and is credited 1 USDT = $1 once an admin finds the transaction on the chain and approves it.
+ */
+export const submitCryptoDeposit = mutation({
+  args: {
+    accountId: v.string(),
+    /** USDT sent, e.g. "100" or "250.50". */
+    amount: v.string(),
+    txHash: v.string(),
+    proof: v.id("_storage"),
+  },
+  returns: v.union(v.object({ ok: v.literal(true), orderId: v.string() }), failV),
+  handler: async (ctx, { accountId, amount, txHash, proof }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return fail("Account not found.");
+    if (acc.demo) return fail("Switch to your live account to deposit.");
+    if (acc.status !== "ACTIVE") return fail("Your account is blocked. Contact support.");
+    if (await needsKyc(ctx, acc)) return fail("Verify your identity (KYC) before you deposit.");
+    const app = await getAppConfig(ctx);
+    const crypto = app.cryptoDeposit;
+    if (!crypto) return fail("Crypto deposits aren’t available right now.");
+    if (!/^\d{1,6}(\.\d{1,2})?$/.test(amount.trim())) return fail("Enter the USDT amount you sent, like 100 or 250.50.");
+    const usd = dec(amount.trim());
+    if (usd.lt(DEPOSIT_MIN_USD)) return fail(`The minimum deposit is ${DEPOSIT_MIN_USD} USDT.`);
+    if (usd.gt(CRYPTO_MAX_USD)) return fail(`The maximum deposit is ${CRYPTO_MAX_USD.toLocaleString("en-US")} USDT.`);
+    if (dec(acc.balance).plus(usd).gt(app.maxVirtualBalance)) return fail(`Balance is capped at $${Number(app.maxVirtualBalance).toLocaleString("en-US")}.`);
+    const hash = normalizeTxHash(txHash);
+    if (!hash) return fail("Enter the transaction hash (TxID): 64 letters and numbers, from your wallet or exchange.");
+    const meta = await ctx.db.system.get("_storage", proof);
+    if (!meta) return fail("The screenshot didn’t upload. Add it again.");
+    if (meta.size > PROOF_MAX_BYTES) return fail("The screenshot must be 10 MB or smaller.");
+    if (!meta.contentType || !(PROOF_TYPES as readonly string[]).includes(meta.contentType)) return fail("Add the screenshot as a JPG or PNG image.");
+    const taken = await ctx.db.query("payments").withIndex("by_utr", (q) => q.eq("utr", hash)).take(1);
+    if (taken.length) return fail("This transaction was already submitted. Contact support if that’s wrong.");
+    const since = Date.now() - 3600_000;
+    const recent = await ctx.db
+      .query("payments")
+      .withIndex("by_account", (q) => q.eq("accountId", acc._id))
+      .order("desc")
+      .take(MAX_ORDERS_PER_HOUR + 1);
+    if (recent.filter((r) => r._creationTime > since).length >= MAX_ORDERS_PER_HOUR) return fail("Too many deposit attempts. Try again in an hour.");
+    const credit = money(usd.toDecimalPlaces(2, D.ROUND_DOWN));
+    // Payments are kept in paise; a crypto deposit records its rupee value at today's deposit rate.
+    const paise = Math.round(Number(credit) * Number(depositRate(app)) * 100);
+    const orderId = upiRef();
+    const now = Date.now();
+    const id = await ctx.db.insert("payments", {
+      accountId: acc._id,
+      plan: FUNDS_PLAN,
+      amount: paise,
+      listAmount: paise,
+      days: 0,
+      currency: "INR",
+      orderId,
+      status: "created",
+      paymentId: null,
+      method: "crypto",
+      paidAt: null,
+      provider: "upi",
+      credit,
+      utr: hash,
+      proofId: proof,
+      submittedAt: now,
+    });
+    await ctx.db.insert("activity", {
+      kind: "pro_purchase",
+      accountId: acc._id,
+      text: `${maskPhone(acc.phone)} submitted crypto deposit ${orderId} · ${credit} USDT (${crypto.network}) · awaiting review`,
+      refId: id,
+    });
+    return { ok: true as const, orderId };
   },
 });
 
@@ -668,7 +752,7 @@ async function creditDeposit(
   });
   // A deposit is the user's own money, not a sale: it doesn't make them a "paying user" (firstPaidAt
   // drives Pro conversion) and isn't counted as revenue (recordPaidPayment skips deposits).
-  await ledger(ctx, acc._id, "DEPOSIT", credit, paymentId, "Deposit via UPI");
+  await ledger(ctx, acc._id, "DEPOSIT", credit, paymentId, method === "crypto" ? "Deposit via crypto (USDT)" : "Deposit via UPI");
   for (const alert of await ctx.db
     .query("alerts")
     .withIndex("by_ref", (q) => q.eq("refType", "payment").eq("refId", row._id))

@@ -3,6 +3,9 @@ import { useConvexAuth } from 'convex/react';
 import { useEffect, useRef } from 'react';
 import { useBoot } from './bootstrap';
 
+/** How long a fresh Clerk session may wait for the backend to accept it before we call it refused. */
+const SESSION_GRACE_MS = 8000;
+
 /**
  * Follows the sign-in state as Convex sees it (Clerk session validated by the backend): signed in
  * opens the user's account, signed out shows the welcome / phone sign-in screen.
@@ -16,11 +19,30 @@ export function AuthSync() {
   getTokenRef.current = getToken;
   useEffect(() => {
     if (!restored || isLoading || !clerkLoaded) return;
-    if (isAuthenticated) void useBoot.getState().openAccount();
-    // Signed in with Clerk, but the backend refused the session (e.g. no Convex token from Clerk):
-    // say so and offer sign-out, instead of showing the welcome screen again.
-    else if (isSignedIn) void diagnose(getTokenRef.current).then((why) => useBoot.getState().sessionRejected(why));
-    else useBoot.getState().signedOut();
+    if (isAuthenticated) {
+      void useBoot.getState().openAccount();
+      return;
+    }
+    if (!isSignedIn) {
+      useBoot.getState().signedOut();
+      return;
+    }
+    // Signed in with Clerk but not (yet) with the backend. Right after signing in this is normal for
+    // a moment: Convex still has to fetch and check the new session's token, and it briefly reports
+    // "not authenticated" meanwhile. Keep the loading spinner up, and only if the backend still
+    // hasn't accepted the session after a grace period, treat it as refused (e.g. no Convex token
+    // from Clerk): say why and offer sign-out, instead of flashing that screen on every login.
+    useBoot.setState({ phase: 'loading', error: null });
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void diagnose(getTokenRef.current).then((why) => {
+        if (!cancelled) useBoot.getState().sessionRejected(why);
+      });
+    }, SESSION_GRACE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [restored, isLoading, clerkLoaded, isAuthenticated, isSignedIn]);
   return null;
 }

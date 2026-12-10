@@ -47,7 +47,11 @@ export function marketConfig() {
     symbols: planSymbols(token),
     /** null = unlimited (simulated feed streams everything). */
     maxLive: token ? plan.maxLiveSymbols : null,
-    ingestMs: Math.max(500, Number(env.FEED_INGEST_MS) || 1000),
+    /**
+     * How often fresh ticks are pushed to the apps. Prices should move in small steps several times
+     * a second, like a broker terminal, not jump once a second. FEED_INGEST_MS overrides (min 200).
+     */
+    ingestMs: Math.max(200, Number(env.FEED_INGEST_MS) || 300),
   };
 }
 

@@ -140,7 +140,7 @@ export const config = query({
   returns: configV,
   handler: async (ctx) => {
     await requireAdmin(ctx, "dashboard.view");
-    const { upiVpa: _vpa, upiPayee: _payee, upiQrId: _qr, inrPerUsd: _rate, withdrawInrPerUsd: _wrate, bankAccount: _bank, ...cfg } = await getAppConfig(ctx);
+    const { upiVpa: _vpa, upiPayee: _payee, upiQrId: _qr, inrPerUsd: _rate, withdrawInrPerUsd: _wrate, bankAccount: _bank, cryptoDeposit: _crypto, ...cfg } = await getAppConfig(ctx);
     return cfg;
   },
 });
@@ -176,6 +176,7 @@ export const saveConfig = mutation({
       ...(stored.inrPerUsd !== undefined ? { inrPerUsd: stored.inrPerUsd } : {}),
       ...(stored.withdrawInrPerUsd !== undefined ? { withdrawInrPerUsd: stored.withdrawInrPerUsd } : {}),
       ...(stored.bankAccount !== undefined ? { bankAccount: stored.bankAccount } : {}),
+      ...(stored.cryptoDeposit !== undefined ? { cryptoDeposit: stored.cryptoDeposit } : {}),
     };
     await ctx.db.replace(doc._id, next);
     const d = diff(before, next);

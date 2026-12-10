@@ -21,6 +21,7 @@ import {
   payoutShort,
 } from "@/components/BankAccounts";
 import { ConnectionBanner } from "@/components/chrome";
+import { CryptoDeposit } from "@/components/CryptoDeposit";
 import { KycNotice } from "@/components/KycNotice";
 import {
   ManageOrderSheet,
@@ -57,8 +58,6 @@ import { colors, font, pnlColor, radius, space } from "@/theme";
 // are trading on with its open positions. The full list of transactions lives on /history, so the
 // balance and the actions aren't buried under it.
 
-/** Deposit presets, in rupees. */
-const FUND_PRESETS = ["2500", "5000", "10000", "25000"];
 const WITHDRAW_PRESETS = ["100", "500", "1000", "5000"];
 /** Presets below the account's minimum would always be rejected, so they are dropped. */
 const RESET_PRESETS = ["1000", "10000", "50000", "100000"];
@@ -120,6 +119,11 @@ export default function Wallet() {
   const [payoutId, setPayoutId] = useState<string | null>(null);
   /** True while the Withdraw sheet shows the add-a-bank-account form. */
   const [addingBank, setAddingBank] = useState(false);
+  /** The wallet a withdrawal is taken from; null = the default (the Fiat Wallet). */
+  const [withdrawFromId, setWithdrawFromId] = useState<string | null>(null);
+  const [pickingFrom, setPickingFrom] = useState(false);
+  /** How the user deposits: UPI / bank transfer in rupees, or USDT. */
+  const [depositMethod, setDepositMethod] = useState<"upi" | "crypto">("upi");
   const [resetTo, setResetTo] = useState("10000");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -161,6 +165,7 @@ export default function Wallet() {
     if (s === "withdraw") {
       setWithdrawAmount("");
       setAddingBank(false);
+      setWithdrawFromId(null);
     }
     // Opening a wallet starts from the default type each time, rather than the last one picked.
     if (s === "newWallet") setNewType("standard");
@@ -263,10 +268,21 @@ export default function Wallet() {
     payouts?.find((p) => p.id === payoutId) ??
     payouts?.[payouts.length - 1] ??
     null;
-  const showBankForm = addingBank || payouts?.length === 0;
+  // Bank details are saved once and picked from then on; the form opens only when the user asks.
+  const showBankForm = addingBank;
 
-  // Withdrawals leave the fiat wallet, so what's available is simply what's sitting in it.
-  const maxWithdraw = fiat?.available ?? "0.00";
+  // A withdrawal can come straight out of any live wallet: the Fiat Wallet (its balance) or a
+  // trading wallet (its free margin), so the user needn't transfer to the Fiat Wallet first.
+  const withdrawSources = useMemo(
+    () => wallets.filter((w) => !w.demo),
+    [wallets],
+  );
+  const withdrawFrom =
+    withdrawSources.find((w) => w.id === withdrawFromId) ??
+    fiat ??
+    withdrawSources[0] ??
+    null;
+  const maxWithdraw = withdrawFrom?.available ?? "0.00";
   const overWithdraw =
     isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
   const minWithdraw = String(depositInfo?.minWithdrawUsd ?? 50);
@@ -547,14 +563,17 @@ export default function Wallet() {
               style={{ flex: 1 }}
               onPress={() => open("transfer")}
             />
-            <Button
-              title="Reset"
-              icon="refresh"
-              tone="secondary"
-              size="sm"
-              style={{ flex: 1 }}
-              onPress={() => open("reset")}
-            />
+            {/* Reset picks a new balance: practice money only, so the demo wallet alone has it. */}
+            {isDemo ? (
+              <Button
+                title="Reset"
+                icon="refresh"
+                tone="secondary"
+                size="sm"
+                style={{ flex: 1 }}
+                onPress={() => open("reset")}
+              />
+            ) : null}
           </View>
         </View>
 
@@ -668,7 +687,11 @@ export default function Wallet() {
         visible={sheet === "deposit"}
         onClose={() => setSheet(null)}
         title="Deposit"
-        subtitle="Pay with any UPI app"
+        subtitle={
+          depositMethod === "crypto" && depositInfo?.crypto
+            ? "Send USDT from any wallet or exchange"
+            : "Pay with any UPI app"
+        }
         footer={
           kycBlocked ? (
             <Button
@@ -697,14 +720,36 @@ export default function Wallet() {
           <KycNotice action="deposit" status={kyc!.status} />
         ) : (
           <>
+            {depositInfo?.crypto ? (
+              <Segmented
+                options={[
+                  { value: "upi", label: "UPI / Bank" },
+                  { value: "crypto", label: "Crypto (USDT)" },
+                ]}
+                value={depositMethod}
+                onChange={(m) => {
+                  setError(null);
+                  setDepositMethod(m);
+                }}
+                style={{ marginBottom: space.lg }}
+              />
+            ) : null}
+            {depositMethod === "crypto" && depositInfo?.crypto && cashId ? (
+              <CryptoDeposit
+                accountId={cashId}
+                network={depositInfo.crypto.network}
+                address={depositInfo.crypto.address}
+                minUsd={depositInfo.minUsd}
+                onSubmitted={() => setSheet(null)}
+              />
+            ) : (
+            <>
             <AmountPicker
-              presets={FUND_PRESETS.filter(
-                (p) => !depositInfo || Number(p) >= depositInfo.minInr,
-              )}
+              presets={[]}
               currency="₹"
               value={amount}
               onChange={(v) => setAmount(v.replace(/\..*/, ""))}
-              label="Enter amount or pick one"
+              label="Enter amount"
               hint={
                 depositInfo
                   ? `Min $${depositInfo.minUsd} (${inr(depositInfo.minInr * 100)}) · Max ${inr(depositInfo.maxInr * 100)} · ₹${depositInfo.inrPerUsd} = $1`
@@ -776,6 +821,8 @@ export default function Wallet() {
                 {error}
               </Txt>
             ) : null}
+            </>
+            )}
             <Txt
               v="small"
               color={colors.textMute}
@@ -800,13 +847,15 @@ export default function Wallet() {
         subtitle={
           showBankForm
             ? "Where your withdrawals are sent"
-            : "Taken from your Fiat Wallet"
+            : `Taken from ${withdrawFrom ? walletLabel(withdrawFrom) : "your wallet"}`
         }
         footer={
           showBankForm || payouts === undefined ? undefined : (
             <Button
               title={
-                validWithdraw
+                !payout && payouts
+                  ? "Add a bank account to withdraw"
+                  : validWithdraw
                   ? `Withdraw ${usd(withdrawAmount)} to ${payout ? payoutShort(payout) : "bank"}`
                   : overWithdraw
                     ? "Amount exceeds available"
@@ -815,13 +864,13 @@ export default function Wallet() {
                       : "Enter an amount"
               }
               size="lg"
-              disabled={!validWithdraw || !cashId || !payout}
+              disabled={!validWithdraw || !withdrawFrom || !payout}
               loading={busy}
               onPress={() =>
                 run(
                   () =>
                     convex.mutation(api.accounts.withdraw, {
-                      accountId: cashId!,
+                      accountId: withdrawFrom!.id,
                       amount: withdrawAmount,
                       payoutAccountId: payout!.id,
                     }),
@@ -852,20 +901,48 @@ export default function Wallet() {
                 setPayoutId(id);
                 setAddingBank(false);
               }}
-              onCancel={
-                payouts && payouts.length > 0
-                  ? () => setAddingBank(false)
-                  : undefined
-              }
+              // Always a way back to the withdraw screen, even before any account is saved.
+              onCancel={() => setAddingBank(false)}
             />
           </>
         ) : (
           <>
-            {payouts && payout ? (
+            <Txt v="caption" style={{ marginBottom: space.sm }}>
+              Withdraw from
+            </Txt>
+            <Pressable
+              style={styles.fromRow}
+              onPress={() => {
+                void Haptics.selectionAsync();
+                setPickingFrom(true);
+              }}
+            >
+              <Ionicons name="wallet-outline" size={18} color={colors.accent} />
+              <View style={{ flex: 1 }}>
+                <Txt
+                  style={{
+                    fontFamily: font.semibold,
+                    fontSize: 14,
+                    color: colors.text,
+                  }}
+                >
+                  {withdrawFrom ? walletLabel(withdrawFrom) : "Select a wallet"}
+                </Txt>
+                {withdrawFrom ? (
+                  <Txt v="small" style={{ fontSize: 11.5, marginTop: 2 }}>
+                    Available {usd(withdrawFrom.available)} · #{withdrawFrom.number}
+                  </Txt>
+                ) : null}
+              </View>
+              <Txt v="label" color={colors.accent}>
+                Change
+              </Txt>
+            </Pressable>
+            {payouts ? (
               <View style={{ marginBottom: space.lg }}>
                 <BankAccountPicker
                   accounts={payouts}
-                  selectedId={payout.id}
+                  selectedId={payout?.id ?? null}
                   onSelect={setPayoutId}
                   onAdd={() => setAddingBank(true)}
                   canAdd={payouts.length < 5}
@@ -921,9 +998,10 @@ export default function Wallet() {
               v="small"
               style={{ marginTop: space.md, fontSize: 11.5, lineHeight: 16 }}
             >
-              Only what’s in your Fiat Wallet can be withdrawn. Transfer funds
-              back from a trading wallet first. The rupee value is worked out at
-              the rate shown.
+              {withdrawFrom && withdrawFrom.kind !== "fiat"
+                ? "From a trading wallet you can withdraw its free margin: margin held by open positions stays. "
+                : ""}
+              The rupee value is worked out at the rate shown.
             </Txt>
             {error ? (
               <Txt
@@ -937,6 +1015,18 @@ export default function Wallet() {
           </>
         )}
       </Sheet>
+
+      <WalletPickerSheet
+        visible={sheet === "withdraw" && pickingFrom}
+        title="Withdraw from"
+        wallets={withdrawSources}
+        selectedId={withdrawFrom?.id ?? null}
+        onPick={(id) => {
+          setWithdrawFromId(id);
+          setWithdrawAmount("");
+        }}
+        onClose={() => setPickingFrom(false)}
+      />
 
       <TransferSheet
         visible={sheet === "transfer"}
@@ -1157,6 +1247,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface2,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
+  },
+  fromRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    padding: space.md,
+    marginBottom: space.lg,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderStrong,
   },
   fiatRow: {
     flexDirection: "row",

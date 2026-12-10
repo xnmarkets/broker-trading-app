@@ -363,7 +363,14 @@ export const reset = mutation({
   args: { accountId: v.string(), balance: v.optional(v.string()) },
   returns: okV,
   handler: async (ctx, { accountId, balance }) => {
-    if (!(await ownedAccount(ctx, accountId))) return notMine();
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return notMine();
+    // Reset sets the balance to any amount the user picks: practice money only. On a live wallet it
+    // would create balance from nothing (which could then be withdrawn). Admins reset live wallets
+    // through admin.users, with an audit trail.
+    if (!acc.demo) {
+      return { ok: false as const, code: "INVALID_REQUEST" as const, message: "Reset is only available on your demo account." };
+    }
     if (balance !== undefined && !/^\d{1,7}(\.\d{1,2})?$/.test(balance)) {
       return { ok: false as const, code: "INVALID_REQUEST", message: "Invalid balance" };
     }

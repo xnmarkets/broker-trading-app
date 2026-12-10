@@ -106,6 +106,7 @@ export function AmountPicker({
         />
         <Ionicons name="pencil" size={16} color={focused ? colors.accent : colors.textMute} style={styles.amountEdit} />
       </Pressable>
+      {presets.length > 0 || max !== undefined ? (
       <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.md }}>
         {presets.map((p) => (
           <Pressable
@@ -131,6 +132,7 @@ export function AmountPicker({
           </Pressable>
         ) : null}
       </View>
+      ) : null}
       {hint ? (
         <Txt v="small" color={colors.textMute} style={{ marginTop: space.sm, marginLeft: 2, fontSize: 11.5 }}>
           {hint}

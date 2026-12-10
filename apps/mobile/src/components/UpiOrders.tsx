@@ -38,10 +38,10 @@ export function upiPayLink(vpa: string, payee: string, paise: number, ref?: stri
 
 export const NO_APP = 'Couldn’t open a UPI app. Scan the QR or pay the UPI ID shown, then enter the reference number.';
 
-type Shot = { uri: string; mimeType: string };
+export type Shot = { uri: string; mimeType: string };
 
 /** Lets the user pick the payment's success screenshot from their gallery. */
-async function pickScreenshot(): Promise<Shot | null> {
+export async function pickScreenshot(): Promise<Shot | null> {
   const res = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     quality: 0.7,
@@ -54,7 +54,7 @@ async function pickScreenshot(): Promise<Shot | null> {
 }
 
 /** Uploads the screenshot to Convex storage and returns its id. */
-async function uploadScreenshot(accountId: string, shot: Shot): Promise<Id<'_storage'>> {
+export async function uploadScreenshot(accountId: string, shot: Shot): Promise<Id<'_storage'>> {
   const res = await convex.mutation(api.billing.generateProofUploadUrl, { accountId });
   if (!res.ok) throw new Error(res.message);
   // Native binary upload: a Blob from fetch(file://) posts an empty body on Android.
@@ -166,16 +166,19 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, bank =
     }
   };
 
+  const isCrypto = order?.method === 'crypto';
+  const shownAmount = isCrypto && order?.credit ? `${order.credit} USDT` : inr(amount);
+
   if (state === 'review') {
     return (
       <View style={[styles.card, style]}>
         <View style={styles.head}>
           <View style={[styles.dot, { backgroundColor: colors.warn }]} />
-          <Txt style={styles.title}>Payment under review</Txt>
-          <Txt style={styles.amount}>{inr(amount)}</Txt>
+          <Txt style={styles.title}>{isCrypto ? 'Crypto deposit under review' : 'Payment under review'}</Txt>
+          <Txt style={styles.amount}>{shownAmount}</Txt>
         </View>
-        <Txt v="small" color={colors.textDim} style={styles.line}>
-          Ref. {order?.utr} · usually confirmed within a few hours
+        <Txt v="small" color={colors.textDim} style={styles.line} numberOfLines={1} ellipsizeMode="middle">
+          {isCrypto ? 'Tx' : 'Ref.'} {order?.utr} · usually confirmed within a few hours
         </Txt>
       </View>
     );
@@ -186,14 +189,15 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, bank =
       <View style={[styles.card, style]}>
         <View style={styles.head}>
           <View style={[styles.dot, { backgroundColor: colors.down }]} />
-          <Txt style={styles.title}>Payment declined</Txt>
-          <Txt style={styles.amount}>{inr(amount)}</Txt>
+          <Txt style={styles.title}>{isCrypto ? 'Crypto deposit declined' : 'Payment declined'}</Txt>
+          <Txt style={styles.amount}>{shownAmount}</Txt>
           <CloseButton onPress={() => void close()} disabled={closing} />
         </View>
         <Txt v="small" color={colors.textDim} style={styles.line}>
           {order?.reason ?? 'We couldn’t find this payment.'}
         </Txt>
-        <Button title="Try again" tone="secondary" style={{ marginTop: space.md }} onPress={() => setEditing(true)} />
+        {/* A crypto deposit is resubmitted from the Deposit sheet with a new transaction. */}
+        {isCrypto ? null : <Button title="Try again" tone="secondary" style={{ marginTop: space.md }} onPress={() => setEditing(true)} />}
       </View>
     );
   }

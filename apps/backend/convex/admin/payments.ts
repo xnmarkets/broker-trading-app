@@ -6,11 +6,11 @@ import { mutation, query, type QueryCtx } from "../_generated/server";
 import { recordRefund } from "../lib/aggregates";
 import { formatDay } from "../lib/billing";
 import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
-import { cleanBankAccount, depositRate, RATE_RE, upiConfig, upiSource, VPA_RE, withdrawRate } from "../lib/upi";
+import { cleanBankAccount, cleanCryptoDeposit, depositRate, RATE_RE, upiConfig, upiSource, VPA_RE, withdrawRate } from "../lib/upi";
 import { maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { applyRefundToPayment, refundActivity } from "../lib/refunds";
-import { bankAccountV, paymentStatus, refundStatus } from "../schema";
+import { bankAccountV, cryptoDepositV, paymentStatus, refundStatus } from "../schema";
 import { audit, invalid, requireAdmin, requireReason } from "./lib";
 import { pageV } from "./shape";
 
@@ -414,6 +414,8 @@ const upiReviewRowV = v.object({
   proofUrl: v.union(v.string(), v.null()),
   /** Other payments of this person that already used this UTR (should always be 0). */
   utrClash: v.number(),
+  /** Funds orders: the USD it credits (for a crypto deposit, the USDT sent). */
+  credit: v.union(v.string(), v.null()),
 });
 
 export const upiQueue = query({
@@ -436,6 +438,7 @@ export const upiQueue = query({
           rejectReason: p.rejectReason ?? null,
           proofUrl: p.proofId ? await ctx.storage.getUrl(p.proofId) : null,
           utrClash: same.filter((x) => x._id !== p._id).length,
+          credit: p.credit ?? null,
         };
       }),
     );
@@ -459,7 +462,7 @@ export const upiApprove = mutation({
       paymentId: p.utr,
       amount: p.amount,
       currency: p.currency,
-      method: "upi",
+      method: p.method === "crypto" ? "crypto" : "upi",
     });
     if (!res) throw invalid("Couldn't activate: the order or account is missing.");
     await audit(ctx, me, {
@@ -489,8 +492,11 @@ export const upiReject = mutation({
     await ctx.db.insert("notifications", {
       accountId: p.accountId,
       kind: "admin_message",
-      title: "UPI payment not confirmed",
-      body: `We couldn't confirm your UPI payment ${p.orderId}${p.utr ? ` (UTR ${p.utr})` : ""}: ${why}. You can correct the UTR on the Pro screen or contact support.`,
+      title: p.method === "crypto" ? "Crypto deposit not confirmed" : "UPI payment not confirmed",
+      body:
+        p.method === "crypto"
+          ? `We couldn't confirm your crypto deposit ${p.orderId}${p.utr ? ` (transaction ${p.utr.slice(0, 10)}…)` : ""}: ${why}. Contact support if you think that's wrong.`
+          : `We couldn't confirm your UPI payment ${p.orderId}${p.utr ? ` (UTR ${p.utr})` : ""}: ${why}. You can correct the UTR on the Pro screen or contact support.`,
       symbol: null,
       refId: p.orderId,
       read: false,
@@ -517,12 +523,14 @@ export const upiSettings = query({
     withdrawInrPerUsd: v.string(),
     /** False while withdrawals still follow the deposit rate (no withdrawal rate saved). */
     withdrawRateSet: v.boolean(),
+    /** USDT address shown for crypto deposits, or null if crypto deposits are off. */
+    crypto: v.union(cryptoDepositV, v.null()),
   }),
   handler: async (ctx) => {
     await requireAdmin(ctx, "payments.view");
     const app = await getAppConfig(ctx);
     const cfg = upiConfig(app);
-    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, bank: app.bankAccount ?? null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), withdrawRateSet: app.withdrawInrPerUsd !== undefined };
+    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, bank: app.bankAccount ?? null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), withdrawRateSet: app.withdrawInrPerUsd !== undefined, crypto: app.cryptoDeposit ?? null };
   },
 });
 
@@ -578,6 +586,33 @@ export const setBankAccount = mutation({
       targetId: "bank_account",
       before: { bank: before },
       after: { bank: next },
+      ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
+    });
+    return null;
+  },
+});
+
+/** Sets (or, with null, removes) the USDT address users deposit crypto to. Null hides crypto deposits. */
+export const setCryptoDeposit = mutation({
+  args: { crypto: v.union(cryptoDepositV, v.null()), reason: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { crypto, reason }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    let next: typeof crypto = null;
+    if (crypto) {
+      const r = cleanCryptoDeposit(crypto);
+      if (!r.ok) throw invalid(r.message);
+      next = r.crypto;
+    }
+    const doc = await ensureAppConfig(ctx);
+    const before = doc.cryptoDeposit ?? null;
+    await ctx.db.patch(doc._id, { cryptoDeposit: next ?? undefined });
+    await audit(ctx, me, {
+      action: next ? "config.crypto_deposit" : "config.crypto_deposit_remove",
+      targetType: "config",
+      targetId: "crypto_deposit",
+      before: { crypto: before },
+      after: { crypto: next },
       ...(reason?.trim() ? { reason: reason.trim().slice(0, 500) } : {}),
     });
     return null;

@@ -95,10 +95,22 @@ export default function UpiReviewPage() {
                   </TableCell>
                   <TableCell>
                     {planLabel(r.plan)}
+                    {r.method === "crypto" && (
+                      <Badge variant="secondary" className="ml-1">
+                        Crypto
+                      </Badge>
+                    )}
                     {r.coupon && <div className="font-mono text-[11px] text-muted-foreground">{r.coupon}</div>}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Inr paise={r.amount} className="font-semibold" />
+                    {r.method === "crypto" ? (
+                      <div className="flex flex-col items-end">
+                        <span className="num font-semibold">{r.credit} USDT</span>
+                        <Inr paise={r.amount} className="text-[11px] text-muted-foreground" />
+                      </div>
+                    ) : (
+                      <Inr paise={r.amount} className="font-semibold" />
+                    )}
                   </TableCell>
                   <TableCell>
                     {r.utr ? <CopyId value={r.utr} /> : "—"}
@@ -147,9 +159,14 @@ export default function UpiReviewPage() {
       <ActionDialog
         open={dialog?.kind === "approve"}
         onOpenChange={(o) => !o && setDialog(null)}
-        title={dialog ? `Approve ${inr(dialog.row.amount)} UPI payment?` : ""}
+        title={dialog ? (dialog.row.method === "crypto" ? `Approve ${dialog.row.credit} USDT crypto deposit?` : `Approve ${inr(dialog.row.amount)} UPI payment?`) : ""}
         description={
-          dialog ? (
+          dialog?.row.method === "crypto" ? (
+            <>
+              Only approve if the transaction <b className="font-mono break-all">{dialog.row.utr}</b> shows on the block explorer as a confirmed transfer of exactly{" "}
+              <b>{dialog.row.credit} USDT</b> to our deposit address. 1 USDT credits $1.
+            </>
+          ) : dialog ? (
             <>
               Only approve if the UPI account’s history shows a credit with UTR <b className="font-mono">{dialog.row.utr}</b> for exactly{" "}
               <b>{inr(dialog.row.amount)}</b>.
@@ -173,7 +190,7 @@ export default function UpiReviewPage() {
             </div>
           ) : null
         }
-        confirmLabel="Approve and activate Pro"
+        confirmLabel={dialog?.row.plan === "funds" ? "Approve and credit" : "Approve and activate Pro"}
         requireReason={false}
         reasonLabel="Note (optional, saved in the audit log)"
         reasonPlaceholder="e.g. Matched in statement at 14:32"
