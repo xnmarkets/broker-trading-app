@@ -66,19 +66,27 @@ function AccountHero() {
       </View>
 
       <View style={styles.heroStats}>
-        <HeroStat label="Balance" value={usd(a.balance)} />
-        <HeroStat label="Free margin" value={usd(a.freeMargin)} />
-        <HeroStat label="Margin level" value={level === null ? '—' : `${level.toFixed(0)}%`} color={levelColor} align="right" />
+        <HeroStat label="Balance" value={usd(a.balance)} weight={1.2} />
+        <HeroStat label="Free margin" value={usd(a.freeMargin)} weight={1.2} />
+        <HeroStat label="Margin level" value={level === null ? '—' : `${level.toFixed(0)}%`} color={levelColor} align="right" weight={1.05} />
       </View>
     </LinearGradient>
   );
 }
 
-function HeroStat({ label, value, color, align = 'left' }: { label: string; value: string; color?: string; align?: 'left' | 'right' }) {
+function HeroStat({ label, value, color, align = 'left', weight = 1 }: { label: string; value: string; color?: string; align?: 'left' | 'right'; weight?: number }) {
+  // Android's adjustsFontSizeToFit doesn't shrink this mono font reliably and cuts the number off
+  // with "…", so long amounts start smaller and the text is never ellipsized.
+  const size = value.length > 12 ? 11.5 : value.length > 9 ? 12.5 : 14;
   return (
-    <View style={{ flex: 1, alignItems: align === 'right' ? 'flex-end' : 'flex-start' }}>
-      <Txt style={{ fontFamily: font.medium, fontSize: 11, color: 'rgba(237,240,245,0.55)' }}>{label}</Txt>
-      <Txt numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: font.mono, fontSize: 14, color: color ?? colors.text, marginTop: 4 }}>
+    <View style={{ flex: weight, minWidth: 0, alignItems: align === 'right' ? 'flex-end' : 'flex-start' }}>
+      <Txt numberOfLines={1} style={{ fontFamily: font.medium, fontSize: 11, color: 'rgba(237,240,245,0.55)' }}>{label}</Txt>
+      <Txt
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.6}
+        ellipsizeMode="clip"
+        style={{ fontFamily: font.mono, fontSize: size, color: color ?? colors.text, marginTop: 4 }}>
         {value}
       </Txt>
     </View>

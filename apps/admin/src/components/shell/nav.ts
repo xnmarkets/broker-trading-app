@@ -1,5 +1,6 @@
 import {
   Activity,
+  Banknote,
   BadgePercent,
   Crosshair,
   BarChart3,
@@ -49,6 +50,7 @@ export const NAV: NavGroup[] = [
     items: [
       { title: "Payments", href: "/payments", icon: CreditCard, permission: "payments.view", keywords: "upi orders refunds pro deposits" },
       { title: "UPI review", href: "/payments/upi", icon: Smartphone, permission: "payments.view", keywords: "utr upi paytm approve reject manual" },
+      { title: "Withdrawals", href: "/payments/withdrawals", icon: Banknote, permission: "payments.view", keywords: "withdraw payout bank approve reject pending" },
       { title: "Plans & coupons", href: "/plans", icon: BadgePercent, permission: "payments.view", keywords: "pricing discount" },
     ],
   },

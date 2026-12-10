@@ -167,7 +167,10 @@ export const mockTickLoop = internalMutation({
 async function release(ctx: MutationCtx, runnerId: string) {
   const board = await ensureBoard(ctx);
   if (board.feed.runnerId !== runnerId) return;
-  await ctx.db.patch(board._id, { feed: { ...board.feed, runnerId: null, connected: false } });
+  // `live` records since when each symbol has streamed without a break; charts skip refetching
+  // history while that holds. The stream stops here, so that record must go: otherwise a restart
+  // later would look continuous and the hours in between would never be backfilled (chart gaps).
+  await ctx.db.patch(board._id, { live: {}, feed: { ...board.feed, runnerId: null, connected: false } });
 }
 
 /**
@@ -206,6 +209,9 @@ export async function ensureFeed(ctx: MutationCtx, now: number): Promise<void> {
   }
   const runnerId = newRunnerId();
   await ctx.db.patch(board._id, {
+    // A new runner, not a handoff: the stream had a break (or the old runner died without
+    // releasing), so nothing has streamed continuously. See `release`.
+    live: {},
     feed: {
       ...board.feed,
       provider: cfg.provider,

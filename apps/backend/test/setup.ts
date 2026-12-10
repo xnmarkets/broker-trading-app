@@ -2,7 +2,7 @@
 import aggregateTest from "@convex-dev/aggregate/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import { convexTest, type TestConvex as ConvexTestInstance } from "convex-test";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import schema from "../convex/schema";
 
 const AGGREGATES = ["usersByCreated", "usersByStatus", "usersByProUntil", "usersByFirstPaid", "paidPayments", "processedRefunds"];
@@ -21,6 +21,15 @@ export async function approveKyc(t: { run: ConvexTestInstance<typeof schema>["ru
   await t.run(async (ctx) => {
     await ctx.db.patch(ctx.db.normalizeId("accounts", accountId)!, { kycStatus: "approved" });
   });
+}
+
+/**
+ * Puts money on a live wallet the way a confirmed deposit would. New live wallets start empty (only
+ * the demo wallet gets the practice balance), so tests that trade or withdraw fund the account first.
+ */
+export async function fund(t: { mutation: ConvexTestInstance<typeof schema>["mutation"] }, accountId: string, amount = "10000") {
+  const r = await t.mutation(internal.accounts.addFunds, { accountId, amount });
+  if (!r.ok) throw new Error(r.message);
 }
 
 /** Saves a bank account for the signed-in user (`as` carries the identity) and returns its id, for withdrawals. */

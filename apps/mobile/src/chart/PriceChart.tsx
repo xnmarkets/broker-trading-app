@@ -23,6 +23,21 @@ export const DEFAULT_INDICATORS: IndicatorConfig = {
   rsi: { on: false, period: 14 },
 };
 
+/**
+ * One position's SL or TP line in drag mode. P/L at a price is `k * (price - open) - costs` (USD), so
+ * the chart can label the line while it moves; `price` null starts it a short way from the market.
+ */
+export interface ChartEdit {
+  id: string;
+  kind: 'sl' | 'tp';
+  side: 'buy' | 'sell';
+  price: string | null;
+  open: string;
+  k: number;
+  costs: number;
+  point: number;
+}
+
 export interface ChartLines {
   bid?: string;
   ask?: string;
@@ -36,9 +51,15 @@ type ToChart =
   | { type: 'update'; candle: Candle }
   | { type: 'lines'; lines: unknown }
   | { type: 'indicators'; config: IndicatorConfig }
-  | { type: 'moreDone'; exhausted: boolean };
+  | { type: 'moreDone'; exhausted: boolean }
+  | { type: 'edit'; edit: ChartEdit | null };
 
-type FromChart = { type: 'ready' } | { type: 'needMore'; before: number } | { type: 'error'; message: string };
+type FromChart =
+  | { type: 'ready' }
+  | { type: 'needMore'; before: number }
+  | { type: 'error'; message: string }
+  | { type: 'tapPosition'; id: string; line: 'open' | 'sl' | 'tp' }
+  | { type: 'editPrice'; price: string };
 
 const PAGE = 400;
 const MAX_BARS = 1500;
@@ -71,11 +92,18 @@ export function PriceChart({
   tf,
   indicators,
   lines,
+  edit = null,
+  onTapPosition,
+  onEditPrice,
 }: {
   spec: SymbolSpec;
   tf: Timeframe;
   indicators: IndicatorConfig;
   lines: ChartLines;
+  /** A stop line to drag, or null. Sent again only when the position or the line changes. */
+  edit?: ChartEdit | null;
+  onTapPosition?: (id: string, line: 'open' | 'sl' | 'tp') => void;
+  onEditPrice?: (price: string) => void;
 }) {
   const web = useRef<WebView>(null);
   // Bumped on every page load (first load, renderer restart) so the chart is re-initialized.
@@ -138,13 +166,24 @@ export function PriceChart({
       lines: {
         bid: lines.bid,
         ask: lines.ask,
-        positions: lines.positions.map((p) => ({ side: p.side, lots: p.lots, openPrice: p.openPrice, sl: p.sl, tp: p.tp, openedAt: p.openedAt })),
+        positions: lines.positions.map((p) => ({ id: p.id, side: p.side, lots: p.lots, openPrice: p.openPrice, sl: p.sl, tp: p.tp, openedAt: p.openedAt })),
         orders: lines.orders.map((o) => ({ price: o.price, label: `${ORDER_LABEL[o.type]} ${o.lots}` })),
       },
     });
     // linesKey captures every field the chart draws
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, linesKey, post]);
+
+  // Drag mode: re-sent after the chart is (re)initialised, otherwise only when it starts or stops.
+  const editKey = edit ? `${edit.id}|${edit.kind}` : '';
+  const editRef = useRef(edit);
+  editRef.current = edit;
+  useEffect(() => {
+    if (!ready) return;
+    post({ type: 'edit', edit: editRef.current });
+  }, [ready, editKey, spec.symbol, tf, post]);
+  const handlers = useRef({ onTapPosition, onEditPrice });
+  handlers.current = { onTapPosition, onEditPrice };
 
   const loadOlder = useCallback(
     async (before: number) => {
@@ -171,6 +210,8 @@ export function PriceChart({
       }
       if (msg.type === 'ready') setReady((n) => n + 1);
       else if (msg.type === 'needMore') void loadOlder(msg.before);
+      else if (msg.type === 'tapPosition') handlers.current.onTapPosition?.(msg.id, msg.line);
+      else if (msg.type === 'editPrice') handlers.current.onEditPrice?.(msg.price);
       else if (msg.type === 'error') console.warn('[chart]', msg.message);
     },
     [loadOlder],

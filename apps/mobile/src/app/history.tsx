@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useConvexAuth, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
 import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { FundingItem, FundingStatus, LedgerEntry } from '@protrade/shared';
@@ -67,7 +68,9 @@ function Total({ icon, label, value, tint }: { icon: keyof typeof Ionicons.glyph
 function FundingRow({ e }: { e: FundingItem }) {
   const inbound = e.kind === 'deposit';
   const tint = e.status === 'failed' ? colors.textMute : inbound ? colors.up : colors.down;
-  const status = STATUS[e.status];
+  // A failed withdrawal is one an admin rejected; the money went back to the wallet.
+  const rejected = !inbound && e.status === 'failed';
+  const status = rejected ? { label: 'Rejected', tone: 'down' as const } : STATUS[e.status];
   return (
     <View style={styles.row}>
       <View style={[styles.icon, { backgroundColor: `${tint}1F` }]}>
@@ -79,6 +82,11 @@ function FundingRow({ e }: { e: FundingItem }) {
           #{e.walletNumber} · {dateTime(e.createdAt)}
           {e.method ? ` · ${e.method}` : ''}
         </Txt>
+        {rejected && e.note ? (
+          <Txt v="small" numberOfLines={2} style={{ marginTop: 2, fontSize: 11.5, color: colors.down }}>
+            {e.note}
+          </Txt>
+        ) : null}
       </View>
       <View style={{ alignItems: 'flex-end', gap: 4 }}>
         <Txt
@@ -103,9 +111,11 @@ export default function History() {
   const phase = useBoot((s) => s.phase);
   const activeId = useApp((s) => s.accountId);
   const wallets = useWallets();
-  const [view, setView] = useState<View_>('funding');
+  // Opened from a wallet ("History" on an archived wallet): start on that wallet's activity.
+  const params = useLocalSearchParams<{ wallet?: string }>();
+  const [view, setView] = useState<View_>(params.wallet ? 'ledger' : 'funding');
   const [fundFilter, setFundFilter] = useState<FundFilter>('all');
-  const [walletId, setWalletId] = useState<string | null>(null);
+  const [walletId, setWalletId] = useState<string | null>(params.wallet ?? null);
   const [filter, setFilter] = useState<Filter>('all');
 
   // Deposits and withdrawals are account-wide: they belong to the person, not to one wallet.

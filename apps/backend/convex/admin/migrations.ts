@@ -100,3 +100,42 @@ export const excludeDeposits = internalMutation({
     return null;
   },
 });
+
+const REMOVED_NOTE = "Demo starting balance removed from live wallet";
+
+/**
+ * Live trading wallets opened before the fix got the demo "Starting balance" ($10,000 practice
+ * money) on sign-up. This takes it back with an ADMIN_ADJUSTMENT, never below $0 (money already
+ * spent or withdrawn stays as it is). Dry run by default: lists what it would do and changes nothing.
+ * Idempotent: a wallet already corrected is skipped. One page per call; pass `cursor` to continue.
+ *   npx convex run admin/migrations:removeLiveStartingBalance '{}'                (report)
+ *   npx convex run admin/migrations:removeLiveStartingBalance '{"dryRun":false}'  (apply)
+ */
+export const removeLiveStartingBalance = internalMutation({
+  args: { dryRun: v.optional(v.boolean()), cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.object({
+    rows: v.array(v.object({ number: v.string(), balance: v.string(), startingBalance: v.string(), remove: v.string() })),
+    isDone: v.boolean(),
+    cursor: v.string(),
+  }),
+  handler: async (ctx, { dryRun = true, cursor = null }) => {
+    const page = await ctx.db.query("accounts").paginate({ numItems: 100, cursor });
+    const rows = [];
+    for (const acc of page.page) {
+      if (acc.kind !== "trading" || acc.demo) continue;
+      const entries = await ctx.db.query("ledger").withIndex("by_account", (q) => q.eq("accountId", acc._id)).take(1000);
+      const start = entries.find((e) => e.type === "DEPOSIT" && e.refId === null && e.note === "Starting balance");
+      if (!start || entries.some((e) => e.note === REMOVED_NOTE)) continue;
+      const balance = dec(acc.balance);
+      const avail = balance.gt(0) ? balance : dec(0);
+      const take = dec(start.amount).lt(avail) ? dec(start.amount) : avail;
+      rows.push({ number: acc.number, balance: money(balance), startingBalance: money(start.amount), remove: money(take) });
+      if (!dryRun && take.gt(0)) {
+        const after = money(balance.minus(take));
+        await ctx.db.patch(acc._id, { balance: after });
+        await ctx.db.insert("ledger", { accountId: acc._id, type: "ADMIN_ADJUSTMENT", amount: money(take.neg()), balanceAfter: after, refId: null, note: REMOVED_NOTE });
+      }
+    }
+    return { rows, isDone: page.isDone, cursor: page.continueCursor };
+  },
+});

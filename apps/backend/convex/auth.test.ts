@@ -23,7 +23,8 @@ describe("accounts and sign-in", () => {
     expect(a1).toBe(a2);
     expect(b).not.toBe(a1);
     const acc = await t.run(async (ctx) => await ctx.db.get(a1));
-    expect(acc).toMatchObject({ owner: ALICE.tokenIdentifier, phone: ALICE.phoneNumber, balance: "10000.00" });
+    // A live wallet starts empty: the practice starting balance is for the demo wallet only.
+    expect(acc).toMatchObject({ owner: ALICE.tokenIdentifier, phone: ALICE.phoneNumber, balance: "0.00" });
   });
 
   it("moves a pre-login device account to the first user who signs in on it", async () => {

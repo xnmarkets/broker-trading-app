@@ -131,7 +131,10 @@ describe("content and app settings", () => {
     const pub = await t.query(api.config.public, {});
     expect(pub).toMatchObject({ maintenance: { on: true, message: "Back at 10 pm" }, minAppVersion: "1.2.0" });
     const acc = await claim(t);
-    expect((await t.run(async (ctx) => (await ctx.db.get(acc))!)).balance).toBe("25000.00");
+    // The demo starting balance goes to the demo wallet, not to live ones.
+    const demo = await t.withIdentity(ALICE).mutation(api.accounts.openDemo, {});
+    if (!demo.ok) throw new Error(demo.message);
+    expect((await t.run(async (ctx) => (await ctx.db.get(demo.id as never))!)) as { balance: string }).toMatchObject({ balance: "25000.00" });
     expect(await t.withIdentity(ALICE).mutation(api.accounts.setLeverage, { accountId: acc, leverage: 200 })).toMatchObject({ ok: false });
     const audit = await t.run(async (ctx) => ctx.db.query("adminAudit").first());
     expect(audit?.action).toBe("config.maintenance_on");

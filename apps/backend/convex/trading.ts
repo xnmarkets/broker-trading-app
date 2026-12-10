@@ -47,6 +47,7 @@ export const placeOrder = mutation({
     if (!acc) return notMine();
     // Only opening is gated: closing, SL/TP edits and cancels always work.
     if (await needsKyc(ctx, acc)) return reject("KYC_REQUIRED");
+    if (acc.archived) return { ok: false as const, code: "INVALID_REQUEST" as const, message: "This wallet is archived. Enable it to trade." };
     if (req.idempotencyKey.length < 8 || req.lots.length > 12) {
       return { ok: false as const, code: "INVALID_REQUEST", message: "Invalid request" };
     }

@@ -91,6 +91,9 @@ export default function PaymentsPage() {
             <Button variant="outline" asChild>
               <Link href="/payments/upi">UPI review</Link>
             </Button>
+            <Button variant="outline" asChild>
+              <Link href="/payments/withdrawals">Withdrawals</Link>
+            </Button>
           </>
         }
       />

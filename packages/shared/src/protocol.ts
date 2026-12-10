@@ -166,6 +166,10 @@ export interface WalletSummary {
   available: string;
   /** True on the practice wallet; live-only features are off there. */
   demo: boolean;
+  /** Archived by the user: listed under Archive, no new trades until enabled again. */
+  archived: boolean;
+  /** Open positions on a trading wallet (0 on fiat). */
+  openPositions: number;
   createdAt: number;
 }
 

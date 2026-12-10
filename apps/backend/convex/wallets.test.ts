@@ -3,12 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_TRADING_WALLETS } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
 import { ALICE, BOB, key, seedBoard, stubAdminEnv, type T } from "../test/admin";
-import { addPayoutAccount, approveKyc, setupTest } from "../test/setup";
+import { addPayoutAccount, approveKyc, fund, setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
 
 /** Signs a user in, which opens their fiat wallet and their first trading wallet. */
-const signIn = async (t: T, who = ALICE) => (await t.withIdentity(who).mutation(api.accounts.claim, {})).id;
+const signIn = async (t: T, who = ALICE) => {
+  const id = (await t.withIdentity(who).mutation(api.accounts.claim, {})).id;
+  // New live wallets start empty; fund the first trading wallet like a deposit + transfer would.
+  await fund(t, id);
+  return id;
+};
 
 const walletsOf = async (t: T, who = ALICE) => await t.withIdentity(who).query(api.accounts.wallets, {});
 
@@ -73,6 +78,34 @@ describe("wallets", () => {
     expect(await alice.mutation(api.accounts.renameWallet, { accountId: id, label: "" })).toEqual({ ok: true });
     expect((await walletsOf(t)).find((w) => w.id === id)?.label).toBeNull();
     expect(await alice.mutation(api.accounts.renameWallet, { accountId: id, label: "x".repeat(41) })).toMatchObject({ ok: false });
+  });
+
+  it("archives an idle wallet so it can't trade or receive money, and enables it again", async () => {
+    const t = setupTest(modules);
+    const first = await signIn(t);
+    await approveKyc(t, first);
+    const alice = t.withIdentity(ALICE);
+    // The only live wallet can't be archived.
+    expect(await alice.mutation(api.accounts.archiveWallet, { accountId: first })).toMatchObject({ ok: false, message: expect.stringContaining("only live wallet") });
+    const fiat = (await walletsOf(t)).find((w) => w.kind === "fiat")!;
+    expect(await alice.mutation(api.accounts.archiveWallet, { accountId: fiat.id })).toMatchObject({ ok: false });
+
+    const made = await alice.mutation(api.accounts.createWallet, {});
+    if (!made.ok) throw new Error(made.message);
+    expect(await alice.mutation(api.accounts.archiveWallet, { accountId: first })).toEqual({ ok: true });
+    const listed = (await walletsOf(t)).find((w) => w.id === first)!;
+    expect(listed).toMatchObject({ archived: true, openPositions: 0 });
+
+    // No new trades, nothing in; money can still come out.
+    const order = await alice.mutation(api.trading.placeOrder, { accountId: first, symbol: "EURUSD", type: "buy", lots: "0.01", sl: null, tp: null, idempotencyKey: key() });
+    expect(order).toMatchObject({ ok: false, message: expect.stringContaining("archived") });
+    expect(await alice.mutation(api.accounts.transfer, { fromAccountId: made.id, toAccountId: first, amount: "1" })).toMatchObject({ ok: false, message: expect.stringContaining("archived") });
+    expect(await alice.mutation(api.accounts.transfer, { fromAccountId: first, toAccountId: made.id, amount: "100" })).toEqual({ ok: true });
+    // Nobody else can touch it.
+    expect(await t.withIdentity(BOB).mutation(api.accounts.restoreWallet, { accountId: first })).toMatchObject({ ok: false, code: "NOT_FOUND" });
+
+    expect(await alice.mutation(api.accounts.restoreWallet, { accountId: first })).toEqual({ ok: true });
+    expect((await walletsOf(t)).find((w) => w.id === first)!.archived).toBe(false);
   });
 });
 
@@ -232,9 +265,10 @@ describe("wallet transaction history", () => {
 
     const history = await alice.query(api.accounts.funding, {});
     // The starting balance and admin "Funds added" credits are virtual: listed, but not money paid in.
-    expect(history.totals).toEqual({ deposits: "0.00", withdrawals: "150.00" });
+    // The withdrawal waits for an admin, so it is pending and not yet in the total withdrawn.
+    expect(history.totals).toEqual({ deposits: "0.00", withdrawals: "0.00" });
     expect(history.items.map((e) => [e.kind, e.amount, e.status])).toEqual([
-      ["withdrawal", "150.00", "successful"],
+      ["withdrawal", "150.00", "pending"],
       ["deposit", "400.00", "successful"],
       ["deposit", "10000.00", "successful"],
     ]);

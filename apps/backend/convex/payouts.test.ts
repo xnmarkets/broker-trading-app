@@ -95,4 +95,46 @@ describe("payout bank accounts", () => {
     // Not for app users.
     await expect(alice.query(api.admin.users.payoutsOf, { accountId: acc })).rejects.toThrow();
   });
+
+  it("a withdrawal stays pending until an admin approves it; a rejected one returns the money", async () => {
+    const t = setupTest(modules);
+    await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
+    const acc = await claim(t);
+    const alice = t.withIdentity(ALICE);
+    const bank = await alice.mutation(api.payouts.add, BANK);
+    if (!bank.ok) throw new Error(bank.message);
+    const balance = async () => ((await t.run(async (ctx) => ctx.db.get(acc)))!).balance;
+
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "100", payoutAccountId: bank.id })).toEqual({ ok: true });
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "50", payoutAccountId: bank.id })).toEqual({ ok: true });
+    // Held straight away so it can't be traded or withdrawn again.
+    expect(await balance()).toBe("9850.00");
+    let h = await alice.query(api.accounts.funding, {});
+    expect(h.items.filter((i) => i.kind === "withdrawal").map((i) => i.status)).toEqual(["pending", "pending"]);
+    expect(h.totals.withdrawals).toBe("0.00");
+
+    const { as } = await asAdmin(t, "finance");
+    const q = await as.query(api.admin.withdrawals.queue, { view: "review" });
+    expect(q.map((r) => r.amount)).toEqual(["100.00", "50.00"]);
+    // App users can't see or act on the queue.
+    await expect(alice.query(api.admin.withdrawals.queue, { view: "review" })).rejects.toThrow();
+    await expect(alice.mutation(api.admin.withdrawals.approve, { id: q[0]!.id })).rejects.toThrow();
+
+    await as.mutation(api.admin.withdrawals.approve, { id: q[0]!.id });
+    await as.mutation(api.admin.withdrawals.reject, { id: q[1]!.id, reason: "Bank details don't match the KYC name" });
+    await expect(as.mutation(api.admin.withdrawals.approve, { id: q[1]!.id })).rejects.toThrow(/Already rejected/);
+    await expect(as.mutation(api.admin.withdrawals.reject, { id: q[0]!.id, reason: "late" })).rejects.toThrow(/Already paid/);
+
+    expect(await balance()).toBe("9900.00");
+    expect(await as.query(api.admin.withdrawals.queue, { view: "review" })).toEqual([]);
+    expect((await as.query(api.admin.withdrawals.queue, { view: "recent" })).map((r) => r.status).sort()).toEqual(["paid", "rejected"]);
+    h = await alice.query(api.accounts.funding, {});
+    const ws = h.items.filter((i) => i.kind === "withdrawal");
+    expect(ws.map((i) => [i.amount, i.status])).toEqual([
+      ["50.00", "failed"],
+      ["100.00", "successful"],
+    ]);
+    expect(ws[0]!.note).toContain("Bank details don't match the KYC name");
+    expect(h.totals.withdrawals).toBe("100.00");
+  });
 });

@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { addPayoutAccount, approveKyc, setupTest } from "../test/setup";
+import { addPayoutAccount, approveKyc, fund, setupTest } from "../test/setup";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dec } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
@@ -77,6 +77,7 @@ beforeEach(async () => {
   });
   acct = (await t.mutation(api.accounts.claim, {})).id;
   await approveKyc(t, acct);
+  await fund(t, acct);
 });
 
 afterEach(() => vi.useRealTimers());

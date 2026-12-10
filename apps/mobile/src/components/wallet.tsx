@@ -382,7 +382,8 @@ export function TransferSheet({ visible, onClose, wallets }: { visible: boolean;
       <WalletPickerSheet
         visible={picking !== null}
         title={picking === 'to' ? 'Transfer to' : 'Transfer from'}
-        wallets={picking === 'to' ? wallets.filter((w) => w.id !== fromId) : wallets.filter((w) => w.id !== toId)}
+        // Money can leave an archived wallet but not go into one.
+        wallets={picking === 'to' ? wallets.filter((w) => w.id !== fromId && !w.archived) : wallets.filter((w) => w.id !== toId)}
         selectedId={picking === 'to' ? toId : fromId}
         onPick={(id) => (picking === 'to' ? setToPick(id) : setFromPick(id))}
         onClose={() => setPicking(null)}

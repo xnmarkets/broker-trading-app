@@ -20,6 +20,7 @@ import { DEFAULT_INDICATORS, PriceChart, type IndicatorConfig } from '@/chart/Pr
 import { ConnectionBanner } from '@/components/chrome';
 import { ChangePill, FeedBadge, FlashPrice, PriceText, SymbolIcon, useTickDirection } from '@/components/market';
 import { OrderTicket } from '@/components/OrderTicket';
+import { chartEditFor, PositionChartBar } from '@/components/PositionChartBar';
 import { ManageOrderSheet, ManagePositionSheet } from '@/components/positions';
 import { Sheet } from '@/components/Sheet';
 import { NewsBanner, SymbolInfoSheet } from '@/components/SymbolInfo';
@@ -153,6 +154,33 @@ export default function SymbolScreen() {
   const [managePos, setManagePos] = useState<string | null>(null);
   const [manageOrder, setManageOrder] = useState<string | null>(null);
   const [, setNow] = useState(Date.now());
+  // The position picked on the chart or in the strip, and which of its stop lines is being dragged.
+  const [selected, setSelected] = useState<string | null>(null);
+  const [editing, setEditing] = useState<'sl' | 'tp' | null>(null);
+  const [editPrice, setEditPrice] = useState<string | null>(null);
+  const selectedPos = positions.find((p) => p.id === selected) ?? null;
+
+  // The position closed (or the symbol changed): drop the selection.
+  useEffect(() => {
+    if (selected && !selectedPos) {
+      setSelected(null);
+      setEditing(null);
+    }
+  }, [selected, selectedPos]);
+
+  const startEdit = (kind: 'sl' | 'tp' | null) => {
+    setEditing(kind);
+    setEditPrice(kind && selectedPos ? (kind === 'sl' ? selectedPos.sl : selectedPos.tp) : null);
+  };
+  const pickPosition = (id: string, line: 'open' | 'sl' | 'tp' = 'open') => {
+    void Haptics.selectionAsync();
+    const p = positions.find((x) => x.id === id);
+    setSelected(id);
+    // Tapping an SL or TP line goes straight to dragging it.
+    const kind = line === 'open' ? null : line;
+    setEditing(kind);
+    setEditPrice(kind && p ? (kind === 'sl' ? p.sl : p.tp) : null);
+  };
 
   useEffect(() => {
     void load<Timeframe>('timeframe', '15m').then(setTf);
@@ -275,10 +303,31 @@ export default function SymbolScreen() {
       </View>
 
       <View style={{ flex: 1 }}>
-        <PriceChart spec={spec} tf={tf} indicators={indicators} lines={{ bid: q?.bid, ask: q?.ask, positions, orders }} />
+        <PriceChart
+          spec={spec}
+          tf={tf}
+          indicators={indicators}
+          lines={{ bid: q?.bid, ask: q?.ask, positions, orders }}
+          edit={selectedPos && editing ? chartEditFor(spec, selectedPos, editing, editPrice) : null}
+          onTapPosition={pickPosition}
+          onEditPrice={setEditPrice}
+        />
       </View>
 
-      {positions.length || orders.length ? (
+      {selectedPos ? (
+        <PositionChartBar
+          spec={spec}
+          pos={selectedPos}
+          editing={editing}
+          editPrice={editPrice}
+          onEdit={startEdit}
+          onModify={() => setManagePos(selectedPos.id)}
+          onDismiss={() => {
+            setSelected(null);
+            setEditing(null);
+          }}
+        />
+      ) : positions.length || orders.length ? (
         <View style={styles.strip}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.lg }}>
             {positions.length > 1 ? (
@@ -290,7 +339,7 @@ export default function SymbolScreen() {
               </View>
             ) : null}
             {positions.map((p) => (
-              <Pressable key={p.id} onPress={() => setManagePos(p.id)} style={styles.stripChip}>
+              <Pressable key={p.id} onPress={() => pickPosition(p.id)} style={styles.stripChip}>
                 <Txt style={{ fontFamily: font.bold, fontSize: 10.5, color: p.side === 'buy' ? colors.up : colors.down }}>
                   {p.side.toUpperCase()} {lotsLabel(p.lots)}
                 </Txt>

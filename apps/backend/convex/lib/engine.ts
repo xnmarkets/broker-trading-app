@@ -119,7 +119,7 @@ export async function ledger(
   amount: string,
   refId: string | null,
   note: string,
-  extra: Pick<Doc<"ledger">, "payout" | "inr"> = {},
+  extra: Pick<Doc<"ledger">, "payout" | "inr" | "withdrawal"> = {},
 ): Promise<string> {
   const acc = (await ctx.db.get(accountId))!;
   const after = money(dec(acc.balance).plus(amount));
@@ -141,8 +141,8 @@ export async function notify(
 }
 
 /**
- * Opens a wallet. The fiat wallet (one per user, made on sign-up) is the cash hub and starts with
- * the demo balance; trading wallets the user opens later start empty and are funded by transfer.
+ * Opens a wallet. Live wallets (the fiat cash hub and trading wallets) start empty and are funded by
+ * deposit and transfer; only the demo wallet is opened `funded`, with the practice starting balance.
  */
 export async function createAccount(
   ctx: MutationCtx,
@@ -244,7 +244,8 @@ export async function transferFunds(
 }
 
 /**
- * Takes virtual funds out of the balance. Open positions keep their margin: only free margin
+ * Takes funds out of the balance as a pending withdrawal request; an admin pays it out and approves
+ * it, or rejects it and the amount goes back. Open positions keep their margin: only free margin
  * (equity minus used margin, at the last valid quotes) can be withdrawn.
  */
 export async function withdrawFunds(
@@ -272,8 +273,9 @@ export async function withdrawFunds(
   await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), payout._id, `Withdrawal to ${to} · ₹${inr} at ₹${rate} = $1`, {
     payout: { holder: payout.holder, accountNumber: payout.accountNumber, ifsc: payout.ifsc },
     inr,
+    withdrawal: "pending",
   });
-  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal complete", `$${money(amount)} (₹${inr} at ₹${rate} = $1) withdrawn to ${to} (${payout.holder}).`);
+  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal requested", `$${money(amount)} (₹${inr} at ₹${rate} = $1) to ${to} (${payout.holder}) is being processed. We'll let you know once it's sent.`);
   return { ok: true };
 }
 

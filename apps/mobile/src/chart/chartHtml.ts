@@ -47,6 +47,7 @@ const CHART_SCRIPT = String.raw`
   function init(o) {
     digits = o.digits; tfLabel = o.tf; symbolLabel = o.symbol;
     if (chart) { chart.remove(); S = {}; priceLines = []; markersApi = null; }
+    editLine = null;
     chart = LW.createChart(document.getElementById('chart'), {
       autoSize: true,
       layout: {
@@ -96,6 +97,7 @@ const CHART_SCRIPT = String.raw`
       lastValueVisible: false, priceLineVisible: false,
     });
     markersApi = LW.createSeriesMarkers(candleSeries, []);
+    chart.subscribeClick(onChartClick);
     chart.subscribeCrosshairMove(function (p) {
       var c = p && p.time !== undefined ? p.seriesData.get(candleSeries) : null;
       renderLegend(c || (candles.length ? bar(candles[candles.length - 1]) : null), p && p.time !== undefined ? p.time : null);
@@ -312,8 +314,9 @@ const CHART_SCRIPT = String.raw`
     (l.positions || []).forEach(function (p) {
       var buy = p.side === 'buy';
       pl(p.openPrice, buy ? C.up : C.down, (buy ? 'BUY ' : 'SELL ') + p.lots, 2);
-      if (p.sl) pl(p.sl, C.down, 'SL', 1);
-      if (p.tp) pl(p.tp, C.up, 'TP', 1);
+      var editing = edit && edit.id === p.id;
+      if (p.sl && !(editing && edit.kind === 'sl')) pl(p.sl, C.down, 'SL', 1);
+      if (p.tp && !(editing && edit.kind === 'tp')) pl(p.tp, C.up, 'TP', 1);
       var t = Math.floor(p.openedAt / 1000), time = null;
       for (var i = candles.length - 1; i >= 0; i--) { if (candles[i].time <= t) { time = candles[i].time; break; } }
       if (time != null) markers.push({ time: time, position: buy ? 'belowBar' : 'aboveBar', color: buy ? C.up : C.down, shape: buy ? 'arrowUp' : 'arrowDown', text: (buy ? 'B ' : 'S ') + p.lots });
@@ -321,6 +324,125 @@ const CHART_SCRIPT = String.raw`
     (l.orders || []).forEach(function (o) { pl(o.price, C.accent, o.label, 3); });
     markers.sort(function (a, b) { return a.time - b.time; });
     if (markersApi) markersApi.setMarkers(markers);
+    drawEdit();
+  }
+
+  // ---------- dragging a stop loss / take profit line ----------
+  // The app sends { type: 'edit', edit } to put one position's SL or TP line in drag mode, or
+  // edit: null to leave it. The P/L at a price is linear: usd = k * (price - open) - costs, so the
+  // label updates on every frame without asking the app. The app hears the price on each move.
+  var edit = null, editLine = null, grabbing = false, grabOffset = 0, lastSent = 0, rafOn = false;
+  var handleEl = document.getElementById('handle');
+  var handleText = document.getElementById('handleText');
+  function roundPx(p) { return Number(Number(p).toFixed(digits)); }
+  function editUsd(price) { return edit.k * (price - edit.open) - edit.costs; }
+  function editLabel() {
+    var usd = editUsd(edit.price);
+    var pts = Math.round(Math.abs(edit.price - edit.open) / edit.point);
+    return edit.kind.toUpperCase() + ', ' + (usd >= 0 ? '+' : '-') + Math.abs(usd).toFixed(2) + ' USD, ' + pts + ' points';
+  }
+  function chartTop() { return document.getElementById('chart').getBoundingClientRect().top; }
+  /** Where a new line starts when the position has none: a short way into the money for TP, out of it for SL. */
+  function defaultPrice() {
+    var ref = candles.length ? num(candles[candles.length - 1].close) : edit.open;
+    var y = candleSeries.priceToCoordinate(ref);
+    var below = (edit.kind === 'sl') === (edit.side === 'buy');
+    var p = y == null ? null : candleSeries.coordinateToPrice(y + (below ? 90 : -90));
+    if (p == null) p = ref * (below ? 0.998 : 1.002);
+    return roundPx(p);
+  }
+  function sendPrice(force) {
+    var now = Date.now();
+    if (!force && now - lastSent < 80) return;
+    lastSent = now;
+    post({ type: 'editPrice', price: edit.price.toFixed(digits) });
+  }
+  function placeHandle() {
+    if (!edit || !candleSeries) { handleEl.style.display = 'none'; return; }
+    var y = candleSeries.priceToCoordinate(edit.price);
+    if (y == null) { handleEl.style.display = 'none'; return; }
+    handleEl.style.display = 'flex';
+    handleEl.style.transform = 'translateY(' + Math.round(y - 13) + 'px)';
+    handleText.textContent = editLabel();
+    handleText.style.color = editUsd(edit.price) >= 0 ? C.up : C.down;
+  }
+  function frame() {
+    if (!edit) { rafOn = false; handleEl.style.display = 'none'; return; }
+    placeHandle();
+    requestAnimationFrame(frame);
+  }
+  function drawEdit() {
+    if (editLine && candleSeries) { try { candleSeries.removePriceLine(editLine); } catch (e) {} }
+    editLine = null;
+    if (!edit || !candleSeries) { handleEl.style.display = 'none'; return; }
+    if (edit.pending) {
+      if (!candles.length) return;
+      edit.pending = false;
+      edit.price = defaultPrice();
+      sendPrice(true);
+    }
+    editLine = candleSeries.createPriceLine({ price: edit.price, color: edit.color, lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: '' });
+    handleEl.style.borderColor = edit.color;
+    document.getElementById('handleDot').style.background = edit.color;
+    if (!rafOn) { rafOn = true; requestAnimationFrame(frame); }
+  }
+  function setEditPrice(p) {
+    if (!edit || p == null || !isFinite(p) || p <= 0) return;
+    edit.price = roundPx(p);
+    if (editLine) editLine.applyOptions({ price: edit.price });
+    placeHandle();
+  }
+  function startEdit(e) {
+    edit = e ? { id: e.id, kind: e.kind, side: e.side, open: num(e.open), k: num(e.k), costs: num(e.costs), point: num(e.point), color: e.kind === 'sl' ? C.down : C.up, price: 0 } : null;
+    grabbing = false;
+    if (edit) {
+      // A new line needs candles on screen to pick its spot; until they arrive it waits.
+      if (e.price != null) { edit.price = roundPx(num(e.price)); sendPrice(true); }
+      else edit.pending = true;
+    }
+    renderLines(lastLines);
+  }
+  // Grab the line (or its label) and drag it; the chart doesn't pan while a line is held. Capture on
+  // the document runs before the chart's own listeners, so stopping the event here keeps it from them.
+  document.addEventListener('touchstart', function (e) {
+    if (!edit || !e.touches || e.touches.length !== 1 || !candleSeries) return;
+    var y = e.touches[0].clientY - chartTop();
+    var ly = candleSeries.priceToCoordinate(edit.price);
+    if (ly == null || Math.abs(y - ly) > 32) return;
+    grabbing = true;
+    grabOffset = y - ly;
+    e.stopPropagation(); e.preventDefault();
+  }, { capture: true, passive: false });
+  document.addEventListener('touchmove', function (e) {
+    if (!grabbing) return;
+    e.stopPropagation(); e.preventDefault();
+    var y = e.touches[0].clientY - chartTop() - grabOffset;
+    setEditPrice(candleSeries.coordinateToPrice(y));
+    sendPrice(false);
+  }, { capture: true, passive: false });
+  function endGrab(e) {
+    if (!grabbing) return;
+    grabbing = false;
+    e.stopPropagation();
+    sendPrice(true);
+  }
+  document.addEventListener('touchend', endGrab, { capture: true });
+  document.addEventListener('touchcancel', endGrab, { capture: true });
+  /** A tap: while editing it moves the line there; otherwise a tap on a position's line selects it. */
+  function onChartClick(p) {
+    if (!p || !p.point || !candleSeries) return;
+    if (edit) { setEditPrice(candleSeries.coordinateToPrice(p.point.y)); sendPrice(true); return; }
+    var l = lastLines, best = null, bestD = 18;
+    ((l && l.positions) || []).forEach(function (pos) {
+      [['open', pos.openPrice], ['sl', pos.sl], ['tp', pos.tp]].forEach(function (pair) {
+        if (pair[1] == null) return;
+        var y = candleSeries.priceToCoordinate(num(pair[1]));
+        if (y == null) return;
+        var d = Math.abs(p.point.y - y);
+        if (d < bestD) { bestD = d; best = { id: pos.id, line: pair[0] }; }
+      });
+    });
+    if (best) post({ type: 'tapPosition', id: best.id, line: best.line });
   }
 
   window.__recv = function (m) {
@@ -332,6 +454,7 @@ const CHART_SCRIPT = String.raw`
       else if (m.type === 'prepend') prepend(m.candles, m.exhausted);
       else if (m.type === 'update') update(m.candle);
       else if (m.type === 'lines') renderLines(m.lines);
+      else if (m.type === 'edit') startEdit(m.edit);
       else if (m.type === 'indicators') { ind = m.config; applyIndicators(false); renderLegend(candles.length ? bar(candles[candles.length - 1]) : null, null); }
       else if (m.type === 'moreDone') { loadingMore = false; if (m.exhausted) exhausted = true; }
     } catch (e) { post({ type: 'error', message: m.type + ': ' + String(e && e.message || e) + ' ' + String(e && e.stack || '').split('\n').slice(0, 3).join(' | ') }); }
@@ -354,10 +477,15 @@ export const CHART_HTML = `<!doctype html>
   #ohlc .tf{color:${colors.accent};font-weight:700;margin-right:10px}
   #ohlc .k{color:${colors.textMute};margin-right:2px}
   #ind span{margin-right:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #handle{position:absolute;left:10px;top:0;z-index:6;display:none;align-items:center;gap:6px;height:24px;padding:0 9px 0 6px;border-radius:12px;border:1.5px solid;background:rgba(10,12,18,0.92);pointer-events:none;will-change:transform}
+  #handleDot{width:10px;height:10px;border-radius:5px;box-shadow:0 0 0 3px rgba(255,255,255,0.12)}
+  #handleText{font:600 11px/1 -apple-system,Roboto,sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #handle .grip{color:${colors.textMute};font:700 11px/1 -apple-system,Roboto,sans-serif;letter-spacing:-1px}
 </style>
 </head><body>
 <div id="legend"><div id="ohlc"></div><div id="ind"></div></div>
 <div id="chart"></div>
+<div id="handle"><span id="handleDot"></span><span id="handleText"></span><span class="grip">⇕</span></div>
 <script>${LWC_SOURCE}</script>
 <script>${CHART_SCRIPT}</script>
 </body></html>`;

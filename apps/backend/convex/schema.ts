@@ -40,6 +40,7 @@ export const ledgerType = v.union(
   v.literal("TRANSFER_IN"),
   v.literal("TRANSFER_OUT"),
 );
+export const withdrawalStatus = v.union(v.literal("pending"), v.literal("paid"), v.literal("rejected"));
 /** A user's one cash hub ("fiat") versus the trading wallets they create. */
 export const walletKind = v.union(v.literal("fiat"), v.literal("trading"));
 export const notificationKind = v.union(
@@ -268,6 +269,11 @@ export default defineSchema({
      * however many extra wallets they go on to open.
      */
     opened: v.optional(v.boolean()),
+    /**
+     * True on a trading wallet the user archived: it leaves their Real / Demo lists, can't open trades
+     * or receive transfers, and comes back with "Enable". Money can still be moved out of it.
+     */
+    archived: v.optional(v.boolean()),
     leverage: v.number(),
     balance: v.string(),
     status: v.union(v.literal("ACTIVE"), v.literal("BLOCKED")),
@@ -412,7 +418,19 @@ export default defineSchema({
     payout: v.optional(payoutAccountV),
     /** WITHDRAWAL only: the rupee amount owed at the withdrawal rate, e.g. "4750.00". */
     inr: v.optional(v.string()),
-  }).index("by_account", ["accountId"]),
+    /**
+     * WITHDRAWAL only: where the request stands. The money leaves the wallet when it is requested
+     * (so it can't be traded away) and only goes back if an admin rejects it. Older rows have no
+     * value and count as paid.
+     */
+    withdrawal: v.optional(withdrawalStatus),
+    /** WITHDRAWAL only: why an admin rejected it (shown to the user). */
+    rejectReason: v.optional(v.string()),
+    /** WITHDRAWAL only: when an admin approved or rejected it. */
+    reviewedAt: v.optional(v.number()),
+  })
+    .index("by_account", ["accountId"])
+    .index("by_withdrawal", ["withdrawal"]),
 
   notifications: defineTable({
     accountId: v.id("accounts"),

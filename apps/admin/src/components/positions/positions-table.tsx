@@ -5,7 +5,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { Crosshair, MoreHorizontal } from "lucide-react";
 import Link from "next/link";
 import { parseAsInteger, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { VirtualUsd } from "@/components/common/money";
 import { RelativeTime } from "@/components/common/time";
@@ -148,6 +148,13 @@ export function PositionsTable({ board }: { board: Board | undefined }) {
     ],
   );
 
+  // Live prices change several times a second. The columns must not be rebuilt on each tick: the table
+  // treats every cell renderer as a component, so new column functions remount every cell, which
+  // closed an open row menu straight away. Cells read the latest prices from this ref instead (they
+  // still re-render on each tick, because the table re-renders with its parent).
+  const boardRef = useRef(board);
+  boardRef.current = board;
+
   const columns = useMemo<ColumnDef<Row, unknown>[]>(
     () => [
       {
@@ -231,7 +238,7 @@ export function PositionsTable({ board }: { board: Board | undefined }) {
         header: "Current / close",
         enableSorting: false,
         meta: { align: "right" },
-        cell: ({ row }) => <span className="num">{row.original.closePrice ?? (row.original.kind === "position" ? (board?.price(targetOf(row.original)) ?? "—") : "—")}</span>,
+        cell: ({ row }) => <span className="num">{row.original.closePrice ?? (row.original.kind === "position" ? (boardRef.current?.price(targetOf(row.original)) ?? "—") : "—")}</span>,
       },
       { id: "sltp", header: "SL / TP", enableSorting: false, meta: { align: "right" }, cell: ({ row }) => <span className="num text-xs text-muted-foreground">{row.original.sl ?? "—"} / {row.original.tp ?? "—"}</span> },
       { id: "swap", header: "Swap", enableSorting: false, meta: { align: "right" }, cell: ({ row }) => <span className="num text-xs">{row.original.swap ?? "—"}</span> },
@@ -239,11 +246,11 @@ export function PositionsTable({ board }: { board: Board | undefined }) {
       {
         id: "pnl",
         header: f.status === "closed" ? "Realized P/L" : "Floating P/L",
-        accessorFn: (r) => pnlOf(r, board) ?? 0,
+        accessorFn: (r) => pnlOf(r, boardRef.current) ?? 0,
         meta: { align: "right" },
         cell: ({ row }) => (
           <span>
-            <VirtualUsd value={pnlOf(row.original, board)} pnl tag={false} className="font-medium" />
+            <VirtualUsd value={pnlOf(row.original, boardRef.current)} pnl tag={false} className="font-medium" />
             {row.original.kind === "position" && row.original.realizedPnl && (
               <span className="block text-[10px] text-muted-foreground">
                 realized <VirtualUsd value={row.original.realizedPnl} tag={false} />
@@ -308,7 +315,7 @@ export function PositionsTable({ board }: { board: Board | undefined }) {
         },
       },
     ],
-    [board, canManage, canTrade, canCorrect, f.status],
+    [canManage, canTrade, canCorrect, f.status],
   );
 
   const filtered = Boolean(account || f.symbol || f.side || f.from || f.to || f.pnl || f.minPnl || f.maxPnl);

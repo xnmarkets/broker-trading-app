@@ -19,7 +19,7 @@ import {
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMutation, useQuery } from "convex/react";
 import { AlertTriangle, CandlestickChart, Pause, Pencil, Zap } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { RelativeTime } from "@/components/common/time";
 import { DataTable } from "@/components/data-table/data-table";
@@ -74,6 +74,13 @@ export function SymbolsTab({ board }: { board: Board | undefined }) {
   const [editing, setEditing] = useState<SymbolRow | null>(null);
   const [news, setNews] = useState<SymbolRow | null>(null);
   const canEdit = me.can("markets.manage");
+  // Prices tick several times a second: rebuilding the columns would remount every cell (the table
+  // treats cell renderers as components) and close open tooltips. Cells read live values from refs.
+  const boardRef = useRef(board);
+  boardRef.current = board;
+  const nowRef = useRef(now);
+  nowRef.current = now;
+
   const columns = useMemo<ColumnDef<SymbolRow, unknown>[]>(
     () => [
       {
@@ -89,7 +96,7 @@ export function SymbolsTab({ board }: { board: Board | undefined }) {
                   <Pause /> Paused
                 </Badge>
               )}
-              {row.original.newsUntil !== null && row.original.newsUntil > now && (
+              {row.original.newsUntil !== null && row.original.newsUntil > nowRef.current && (
                 <Badge variant="warning">
                   <Zap /> News
                 </Badge>
@@ -124,7 +131,7 @@ export function SymbolsTab({ board }: { board: Board | undefined }) {
         enableSorting: false,
         meta: { align: "right" },
         cell: ({ row }) => {
-          const q = board?.quotes[row.original.symbol];
+          const q = boardRef.current?.quotes[row.original.symbol];
           return q ? (
             <span className="num whitespace-nowrap">
               {q.bid} <span className="text-muted-foreground">/</span> {q.ask}
@@ -140,7 +147,7 @@ export function SymbolsTab({ board }: { board: Board | undefined }) {
         enableSorting: false,
         meta: { align: "right" },
         cell: ({ row }) => {
-          const q = board?.quotes[row.original.symbol];
+          const q = boardRef.current?.quotes[row.original.symbol];
           if (!q) return <span className="text-muted-foreground">—</span>;
           const spec = specOf(row.original);
           return (
@@ -156,12 +163,12 @@ export function SymbolsTab({ board }: { board: Board | undefined }) {
           );
         },
       },
-      { id: "feed", header: "Feed", enableSorting: false, cell: ({ row }) => <FeedBadge state={board?.state(row.original.symbol)} /> },
+      { id: "feed", header: "Feed", enableSorting: false, cell: ({ row }) => <FeedBadge state={boardRef.current?.state(row.original.symbol)} /> },
       {
         id: "tick",
         header: "Last tick",
         enableSorting: false,
-        cell: ({ row }) => <RelativeTime ms={board?.quotes[row.original.symbol]?.at ?? null} className="text-xs text-muted-foreground" fallback="no tick" />,
+        cell: ({ row }) => <RelativeTime ms={boardRef.current?.quotes[row.original.symbol]?.at ?? null} className="text-xs text-muted-foreground" fallback="no tick" />,
       },
       {
         id: "standard",
@@ -259,7 +266,7 @@ export function SymbolsTab({ board }: { board: Board | undefined }) {
           ),
       },
     ],
-    [board, canEdit, now],
+    [canEdit],
   );
   return (
     <div className="space-y-3">

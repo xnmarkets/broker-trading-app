@@ -61,7 +61,9 @@ export const claim = mutation({
       return { id: existing._id };
     }
     const legacy = deviceAccountId ? await accountById(ctx, deviceAccountId) : null;
-    const id = legacy && legacy.owner === undefined ? legacy._id : await createAccount(ctx);
+    // A new live trading wallet starts empty: real money comes in by deposit (to the Fiat Wallet) and
+    // transfer. Only the demo wallet gets the practice starting balance (see openDemo).
+    const id = legacy && legacy.owner === undefined ? legacy._id : await createAccount(ctx, { funded: false });
     const acc = (await ctx.db.get(id))!;
     await ctx.db.patch(id, { owner, kind: "trading", ...phone, search: searchTextOf({ number: acc.number, owner, ...phone }) });
     await openFiatWallet(ctx, owner, phone, undefined, [(await ctx.db.get(id))!]);
@@ -134,6 +136,8 @@ const walletV = v.object({
   equity: v.string(),
   available: v.string(),
   demo: v.boolean(),
+  archived: v.boolean(),
+  openPositions: v.number(),
   createdAt: v.number(),
 });
 
@@ -164,6 +168,8 @@ export const wallets = query({
         equity: m.equity.toFixed(2),
         available: (await availableOf(ctx, market, acc)).toFixed(2),
         demo: acc.demo === true,
+        archived: acc.archived === true,
+        openPositions: positions.length,
         createdAt: Math.floor(acc._creationTime),
       });
     }
@@ -222,6 +228,46 @@ export const renameWallet = mutation({
   },
 });
 
+/**
+ * Archives a trading wallet: it moves to the Archive list and can't trade until enabled again. Only
+ * an idle wallet (no open positions or orders), and never the user's last wallet of its kind, so
+ * there is always one left to trade on.
+ */
+export const archiveWallet = mutation({
+  args: { accountId: v.string() },
+  returns: okV,
+  handler: async (ctx, { accountId }) => {
+    const owner = await viewerId(ctx);
+    const acc = await ownedAccount(ctx, accountId);
+    if (!owner || !acc) return notMine();
+    if (acc.kind === "fiat") return reject("INVALID_REQUEST", "the Fiat Wallet can't be archived");
+    if (acc.archived) return { ok: true as const };
+    if ((await positionsOf(ctx, acc._id)).length > 0 || (await ordersOf(ctx, acc._id)).length > 0) {
+      return { ok: false as const, code: "INVALID_REQUEST" as const, message: "Close its positions and cancel its orders before archiving it." };
+    }
+    const others = (await myWallets(ctx, owner)).filter(
+      (w) => w._id !== acc._id && w.kind !== "fiat" && w.archived !== true && (w.demo === true) === (acc.demo === true),
+    );
+    if (others.length === 0) {
+      return { ok: false as const, code: "INVALID_REQUEST" as const, message: `This is your only ${acc.demo ? "demo" : "live"} wallet, so it can't be archived.` };
+    }
+    await ctx.db.patch(acc._id, { archived: true });
+    return { ok: true as const };
+  },
+});
+
+/** "Enable": brings an archived wallet back to the user's list, ready to trade. */
+export const restoreWallet = mutation({
+  args: { accountId: v.string() },
+  returns: okV,
+  handler: async (ctx, { accountId }) => {
+    const acc = await ownedAccount(ctx, accountId);
+    if (!acc) return notMine();
+    if (acc.archived) await ctx.db.patch(acc._id, { archived: undefined });
+    return { ok: true as const };
+  },
+});
+
 /** Moves funds between two of the user's own wallets. Both halves commit together or not at all. */
 export const transfer = mutation({
   args: { fromAccountId: v.string(), toAccountId: v.string(), amount: v.string() },
@@ -231,6 +277,8 @@ export const transfer = mutation({
     const to = await ownedAccount(ctx, toAccountId);
     if (!from || !to) return notMine();
     if (from.demo || to.demo) return reject("LIVE_ONLY");
+    // Money can leave an archived wallet, but not go into one.
+    if (to.archived) return { ok: false as const, code: "INVALID_REQUEST" as const, message: "That wallet is archived. Enable it first." };
     return await transferFundsTx(ctx, await loadMarket(ctx), from, to, amount);
   },
 });
@@ -481,18 +529,26 @@ export const funding = query({
         const amount = money(dec(r.amount).abs());
         // Only real deposits (backed by a payment, refId set) count towards the total; the virtual
         // starting balance and "Funds added" credits stay in the list but aren't money paid in.
+        // A withdrawal is pending until an admin pays it out; a rejected one was returned to the
+        // wallet. Only paid ones count towards the total withdrawn.
+        const status =
+          r.type === "WITHDRAWAL" && r.withdrawal === "pending"
+            ? ("pending" as const)
+            : r.type === "WITHDRAWAL" && r.withdrawal === "rejected"
+              ? ("failed" as const)
+              : ("successful" as const);
         if (r.type === "DEPOSIT") {
           if (r.refId !== null) deposits = deposits.plus(amount);
         }
-        else withdrawals = withdrawals.plus(amount);
+        else if (status === "successful") withdrawals = withdrawals.plus(amount);
         items.push({
           id: r._id,
           kind: r.type === "DEPOSIT" ? ("deposit" as const) : ("withdrawal" as const),
-          status: "successful" as const,
+          status,
           amount,
           walletNumber: acc.number,
           method: null,
-          note: r.note,
+          note: status === "failed" ? `Returned to wallet · ${r.rejectReason ?? "rejected"}` : r.note,
           createdAt: Math.floor(r.at ?? r._creationTime),
         });
       }

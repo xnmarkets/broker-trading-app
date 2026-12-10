@@ -23,7 +23,7 @@ import { clerkIdOf, DAY_MS, maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { kycStateOf } from "../lib/kyc";
 import { loadMarket } from "../lib/market";
-import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, payoutAccountV, pendingType, side, walletKind } from "../schema";
+import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, payoutAccountV, pendingType, side, walletKind, withdrawalStatus } from "../schema";
 import { MAX_PAYOUT_ACCOUNTS } from "../payouts";
 import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, invalid, requireAdmin, requireReason } from "./lib";
 import { can } from "./permissions";
@@ -510,6 +510,8 @@ export const payoutsOf = query({
         inr: v.union(v.string(), v.null()),
         payout: v.union(payoutAccountV, v.null()),
         note: v.union(v.string(), v.null()),
+        status: withdrawalStatus,
+        rejectReason: v.union(v.string(), v.null()),
       }),
     ),
   }),
@@ -534,6 +536,8 @@ export const payoutsOf = query({
           inr: r.inr ?? null,
           payout: r.payout ?? null,
           note: r.note,
+          status: r.withdrawal ?? "paid",
+          rejectReason: r.rejectReason ?? null,
         });
       }
     }

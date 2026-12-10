@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { ACCOUNT_TYPE_INFO, SYMBOLS, dec } from "@protrade/shared";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { PaymentStatus } from "@/components/common/badges";
+import { WithdrawalStatus } from "@/components/payments/withdrawal-status";
 import { CopyId } from "@/components/common/copy-id";
 import { ExternalLink } from "@/components/common/external";
 import { Inr, VirtualUsd } from "@/components/common/money";
@@ -430,7 +431,7 @@ export function PaymentsTab({ accountId }: { accountId: Id<"accounts"> }) {
 // ---------------- bank & withdrawals ----------------
 
 /** Full bank details: account number, IFSC and holder, each copyable for making the payout. */
-function BankDetails({ holder, accountNumber, ifsc }: { holder: string; accountNumber: string; ifsc: string }) {
+export function BankDetails({ holder, accountNumber, ifsc }: { holder: string; accountNumber: string; ifsc: string }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
       <span className="font-medium">{holder}</span>
@@ -482,6 +483,7 @@ export function PayoutsTab({ accountId }: { accountId: Id<"accounts"> }) {
                   <th className="!text-right">Amount</th>
                   <th className="!text-right">Rupees</th>
                   <th>Paid to</th>
+                  <th>Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -501,6 +503,10 @@ export function PayoutsTab({ accountId }: { accountId: Id<"accounts"> }) {
                       ) : (
                         <span className="text-xs text-muted-foreground">Before bank accounts existed · {w.note}</span>
                       )}
+                    </td>
+                    <td>
+                      <WithdrawalStatus status={w.status} />
+                      {w.rejectReason && <div className="mt-1 max-w-48 text-[11px] text-muted-foreground">{w.rejectReason}</div>}
                     </td>
                   </tr>
                 ))}

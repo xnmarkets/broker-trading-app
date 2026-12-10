@@ -23,6 +23,8 @@ export function useWallets(): WalletSummary[] {
 export const fiatOf = (wallets: WalletSummary[]) => wallets.find((w) => w.kind === 'fiat') ?? null;
 /** Live trading wallets; the demo wallet is kept apart from them. */
 export const tradingOf = (wallets: WalletSummary[]) => wallets.filter((w) => w.kind !== 'fiat' && !w.demo);
+/** Live trading wallets the user can trade on: archived ones are left out. */
+export const activeTradingOf = (wallets: WalletSummary[]) => tradingOf(wallets).filter((w) => !w.archived);
 export const demoOf = (wallets: WalletSummary[]) => wallets.find((w) => w.demo) ?? null;
 export const canOpenWallet = (wallets: WalletSummary[]) => tradingOf(wallets).length < MAX_TRADING_WALLETS;
 
@@ -60,7 +62,7 @@ export async function switchMode(mode: 'live' | 'demo', wallets: WalletSummary[]
     if (!res.ok) throw new Error(res.message);
     await switchWallet(res.id);
   } else {
-    const live = tradingOf(wallets)[0];
+    const live = activeTradingOf(wallets)[0] ?? tradingOf(wallets)[0];
     if (!live) throw new Error('No live account found');
     await switchWallet(live.id);
   }

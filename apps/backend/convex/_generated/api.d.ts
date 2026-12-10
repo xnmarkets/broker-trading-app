@@ -34,6 +34,7 @@ import type * as admin_stats from "../admin/stats.js";
 import type * as admin_support from "../admin/support.js";
 import type * as admin_users from "../admin/users.js";
 import type * as admin_wipe from "../admin/wipe.js";
+import type * as admin_withdrawals from "../admin/withdrawals.js";
 import type * as alltick from "../alltick.js";
 import type * as billing from "../billing.js";
 import type * as config from "../config.js";
@@ -101,6 +102,7 @@ declare const fullApi: ApiFromModules<{
   "admin/support": typeof admin_support;
   "admin/users": typeof admin_users;
   "admin/wipe": typeof admin_wipe;
+  "admin/withdrawals": typeof admin_withdrawals;
   alltick: typeof alltick;
   billing: typeof billing;
   config: typeof config;

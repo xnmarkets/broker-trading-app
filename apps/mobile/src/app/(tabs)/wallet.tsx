@@ -36,6 +36,7 @@ import {
   TransferSheet,
   WalletPickerSheet,
 } from "@/components/wallet";
+import { AccountSwitcherSheet } from "@/components/AccountSwitcher";
 import { Button, Chip, EmptyState, Segmented, Tag, Txt } from "@/components/ui";
 import { api, convex } from "@/lib/convex";
 import { usd } from "@/lib/format";
@@ -874,7 +875,7 @@ export default function Wallet() {
                       amount: withdrawAmount,
                       payoutAccountId: payout!.id,
                     }),
-                  `${usd(withdrawAmount)} withdrawn to ${payoutShort(payout!)}`,
+                  `Withdrawal of ${usd(withdrawAmount)} to ${payoutShort(payout!)} requested. It shows as Pending until we send it.`,
                 )
               }
             />
@@ -1034,20 +1035,11 @@ export default function Wallet() {
         wallets={wallets}
       />
 
-      <WalletPickerSheet
+      <AccountSwitcherSheet
         visible={sheet === "switch"}
-        title="Trading wallet"
-        wallets={wallets.filter((w) => w.kind !== "fiat" && w.demo === isDemo)}
-        selectedId={accountId}
-        onPick={(id) => void switchWallet(id)}
+        wallets={wallets}
         onClose={() => setSheet(null)}
         onCreate={() => open("newWallet")}
-        createDisabled={!canOpenWallet(wallets)}
-        createLabel={
-          canOpenWallet(wallets)
-            ? "Open another wallet"
-            : `Limit of ${MAX_TRADING_WALLETS} wallets reached`
-        }
       />
 
       <Sheet

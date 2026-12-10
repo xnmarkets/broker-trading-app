@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { ALICE, BOB, asAdmin, expectCode, key, pinMarketOpen, seedBoard, stubAdminEnv, type T } from "../test/admin";
-import { addPayoutAccount, setupTest } from "../test/setup";
+import { addPayoutAccount, fund, setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
 
@@ -22,7 +22,11 @@ const DETAILS = {
 };
 
 /** A fresh (not KYC-approved) account for Alice. */
-const newAccount = async (t: T, who = ALICE) => (await t.withIdentity(who).mutation(api.accounts.claim, {})).id;
+const newAccount = async (t: T, who = ALICE) => {
+  const id = (await t.withIdentity(who).mutation(api.accounts.claim, {})).id;
+  await fund(t, id);
+  return id;
+};
 
 /** convex-test's storage doesn't record the upload's Content-Type (real Convex does), so set it here. */
 const store = (t: T, type = "image/jpeg", bytes = 1024) =>
