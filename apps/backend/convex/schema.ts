@@ -747,6 +747,8 @@ export default defineSchema({
     inrPerUsd: v.optional(v.string()),
     /** Withdrawal exchange rate: rupees paid out per $1 withdrawn, e.g. "83". Unset = the deposit rate. Set by an admin. */
     withdrawInrPerUsd: v.optional(v.string()),
+    /** App-wide deposit / withdrawal limits for all users, set by an admin. Unset fields use the built-in defaults; a client's own limits win over these. */
+    depositLimits: v.optional(depositLimitsV),
   }),
 
   legalDocs: defineTable({

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { ActionDialog } from "@/components/common/action-dialog";
 import { VirtualTag } from "@/components/common/money";
 import { PageHeader } from "@/components/common/page-header";
+import { AppLimitsCard } from "@/components/users/deposit-limits-card";
 import { useMe } from "@/components/shell/me";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -105,6 +106,9 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="App settings" description="Switches and defaults the app reads live. Every save is audited with a before/after diff." />
+      <div className="mb-6">
+        <AppLimitsCard />
+      </div>
       {cfg === undefined ? <Skeleton className="h-[640px]" /> : <SettingsForm cfg={cfg} />}
     </>
   );

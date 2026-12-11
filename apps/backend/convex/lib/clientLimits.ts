@@ -2,6 +2,7 @@ import { MIN_DEPOSIT, type AccountType } from "@protrade/shared";
 import type { Infer } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { getAppConfig } from "./appConfig";
 import type { depositLimitsV } from "../schema";
 import { DEPOSIT_MIN_USD, WITHDRAW_MIN_USD } from "./upi";
 
@@ -13,7 +14,7 @@ export const DEPOSIT_MAX_INR = 100_000;
 /** Largest single crypto deposit, in USDT, unless an admin set one for the client. */
 export const CRYPTO_MAX_USD = 100_000;
 
-/** Platform defaults. `null` = no limit. */
+/** Built-in defaults, used until an admin sets app-wide limits. `null` = no limit. */
 export const DEFAULT_LIMITS: Record<LimitKey, number | null> = {
   upiMinUsd: DEPOSIT_MIN_USD,
   upiMaxInr: DEPOSIT_MAX_INR,
@@ -41,9 +42,9 @@ export async function clientRecord(ctx: QueryCtx, acc: Doc<"accounts">): Promise
   return wallets.find((w) => w.kind === "fiat") ?? acc;
 }
 
-/** Merges a client's overrides with the defaults. */
-export function resolveLimits(overrides: DepositLimitOverrides | undefined): ClientLimits {
-  const out = { ...DEFAULT_LIMITS };
+/** Lays `overrides` over `base` (the built-in defaults unless given). */
+export function resolveLimits(overrides: DepositLimitOverrides | undefined, base: ClientLimits = DEFAULT_LIMITS): ClientLimits {
+  const out = { ...base };
   for (const k of LIMIT_KEYS) {
     const v = overrides?.[k];
     if (v !== undefined) out[k] = v;
@@ -51,9 +52,14 @@ export function resolveLimits(overrides: DepositLimitOverrides | undefined): Cli
   return out;
 }
 
-/** The limits that apply to this wallet's owner. */
+/** The app-wide limits for all users: what an admin set in App settings over the built-in defaults. */
+export async function platformLimits(ctx: QueryCtx): Promise<ClientLimits> {
+  return resolveLimits((await getAppConfig(ctx)).depositLimits);
+}
+
+/** The limits that apply to this wallet's owner: their own, then the app-wide ones, then the built-in defaults. */
 export async function limitsFor(ctx: QueryCtx, acc: Doc<"accounts">): Promise<ClientLimits> {
-  return resolveLimits((await clientRecord(ctx, acc)).depositLimits);
+  return resolveLimits((await clientRecord(ctx, acc)).depositLimits, await platformLimits(ctx));
 }
 
 /** Smallest deposit / transfer into a trading wallet of this type for this client, in dollars. */

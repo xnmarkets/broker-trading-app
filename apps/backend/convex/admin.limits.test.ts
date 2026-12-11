@@ -85,4 +85,41 @@ describe("per-client deposit & withdrawal limits", () => {
     const { as: support } = await asAdmin(t, "support");
     await expectCode(support.mutation(api.admin.limits.set, { accountId, limits: { zeroMinUsd: 10 }, reason: "Test" }), "FORBIDDEN");
   });
+
+  it("app-wide limits apply to every user; a client's own limits still win", async () => {
+    const t = setupTest(modules);
+    const accountId = await claim(t);
+    const bobAcc = await claim(t, BOB);
+    const { as } = await asAdmin(t, "admin");
+    await as.mutation(api.admin.limits.setPlatform, { limits: { upiMinUsd: 50, withdrawMaxUsd: 5000, zeroMinUsd: 500 }, reason: "New policy" });
+
+    for (const [who, acc] of [[ALICE, accountId], [BOB, bobAcc]] as const) {
+      const info = await t.withIdentity(who).query(api.billing.depositInfo, { accountId: acc });
+      expect(info).toMatchObject({ minUsd: 50, minInr: 4250, maxWithdrawUsd: 5000 });
+      expect(info.tradingMinUsd).toEqual({ standard: 0, zero: 500, raw: 1500 });
+    }
+    // Without an account (older app builds) the app-wide values still show.
+    expect(await t.withIdentity(ALICE).query(api.billing.depositInfo, {})).toMatchObject({ minUsd: 50, maxWithdrawUsd: 5000 });
+    expect(await t.withIdentity(BOB).action(api.billing.createUpiDepositOrder, { accountId: bobAcc, amount: "4000" })).toMatchObject({ ok: false, message: "The minimum deposit is $50 (₹4,250)." });
+
+    // Alice gets her own UPI minimum; the rest stays app-wide.
+    await as.mutation(api.admin.limits.set, { accountId: accountId as never, limits: { upiMinUsd: 30 }, reason: "Regular client" });
+    expect(await t.withIdentity(ALICE).query(api.billing.depositInfo, { accountId })).toMatchObject({ minUsd: 30, maxWithdrawUsd: 5000 });
+    const lim = await as.query(api.admin.limits.get, { accountId: accountId as never });
+    expect(lim?.defaults.upiMinUsd).toBe(50);
+
+    // A client limit is checked against the app-wide ones: a min above the app-wide max is refused.
+    await expectCode(as.mutation(api.admin.limits.set, { accountId: accountId as never, limits: { withdrawMinUsd: 6000 }, reason: "Test" }), "INVALID");
+
+    // Saving App settings keeps the limits; clearing them goes back to the built-in defaults.
+    const cfg = await as.query(api.admin.content.config, {});
+    await as.mutation(api.admin.content.saveConfig, { config: { ...cfg, couponsEnabled: !cfg.couponsEnabled } });
+    expect((await as.query(api.admin.limits.platform, {})).overrides).toEqual({ upiMinUsd: 50, withdrawMaxUsd: 5000, zeroMinUsd: 500 });
+    await as.mutation(api.admin.limits.setPlatform, { limits: {}, reason: "Back to defaults" });
+    expect(await t.withIdentity(BOB).query(api.billing.depositInfo, { accountId: bobAcc })).toMatchObject({ minUsd: 25, maxWithdrawUsd: null });
+
+    // Only settings.manage may change them.
+    const { as: support } = await asAdmin(t, "support");
+    await expectCode(support.mutation(api.admin.limits.setPlatform, { limits: { upiMinUsd: 10 }, reason: "Test" }), "FORBIDDEN");
+  });
 });

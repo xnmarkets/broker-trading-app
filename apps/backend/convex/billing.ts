@@ -15,7 +15,7 @@ import { D, dec, money } from "@protrade/shared";
 import { bankAccountV, cryptoDepositV, paymentFields, paymentStatus } from "./schema";
 import { depositRate, withdrawRate, normalizeTxHash, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
-import { CRYPTO_MAX_USD, DEFAULT_LIMITS, DEPOSIT_MAX_INR, limitsFor, minInrFor, resolveLimits, type ClientLimits } from "./lib/clientLimits";
+import { CRYPTO_MAX_USD, DEFAULT_LIMITS, DEPOSIT_MAX_INR, limitsFor, minInrFor, platformLimits, type ClientLimits } from "./lib/clientLimits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
 // createUpiDepositOrder for funds) and opens a upi://pay link to our merchant VPA. After paying, the
@@ -230,7 +230,7 @@ export const depositInfo = query({
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
     const acc = accountId ? await ownedAccount(ctx, accountId) : null;
-    const lim = acc ? await limitsFor(ctx, acc) : resolveLimits(undefined);
+    const lim = acc ? await limitsFor(ctx, acc) : await platformLimits(ctx);
     const upiMin = upiMinUsd(lim);
     return {
       enabled: upi !== null,

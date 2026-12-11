@@ -140,7 +140,7 @@ export const config = query({
   returns: configV,
   handler: async (ctx) => {
     await requireAdmin(ctx, "dashboard.view");
-    const { upiVpa: _vpa, upiPayee: _payee, upiQrId: _qr, inrPerUsd: _rate, withdrawInrPerUsd: _wrate, bankAccount: _bank, cryptoDeposit: _crypto, cryptoQrId: _cqr, ...cfg } = await getAppConfig(ctx);
+    const { upiVpa: _vpa, upiPayee: _payee, upiQrId: _qr, inrPerUsd: _rate, withdrawInrPerUsd: _wrate, bankAccount: _bank, cryptoDeposit: _crypto, cryptoQrId: _cqr, depositLimits: _limits, ...cfg } = await getAppConfig(ctx);
     return cfg;
   },
 });
@@ -178,6 +178,8 @@ export const saveConfig = mutation({
       ...(stored.bankAccount !== undefined ? { bankAccount: stored.bankAccount } : {}),
       ...(stored.cryptoDeposit !== undefined ? { cryptoDeposit: stored.cryptoDeposit } : {}),
       ...(stored.cryptoQrId !== undefined ? { cryptoQrId: stored.cryptoQrId } : {}),
+      // Edited with the "Deposit & withdrawal limits" card: carry them over.
+      ...(stored.depositLimits !== undefined ? { depositLimits: stored.depositLimits } : {}),
     };
     await ctx.db.replace(doc._id, next);
     const d = diff(before, next);
