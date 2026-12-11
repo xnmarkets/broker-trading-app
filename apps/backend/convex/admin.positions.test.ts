@@ -109,21 +109,24 @@ describe("position management (full control)", () => {
     expect(rows.find((x) => x._id === a.id)!.sl).toBe("1.09000");
   });
 
-  it("reverses by closing and opening the opposite side as a new position", async () => {
+  it("reverses the same position in place, keeping ticket, entry and open time", async () => {
     const t = setupTest(modules);
     await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
     const acc = await claim(t);
     const pos = await openBuy(t, acc, "0.5");
+    const before = await t.run(async (ctx) => ctx.db.get(pos.id));
     const { as } = await asAdmin(t, "owner");
     const res = await as.mutation(api.admin.positions.reverse, { positionId: pos.id });
-    expect(res.newTicket).not.toBe(pos.ticket);
+    expect(res).toEqual({ ticket: pos.ticket, side: "sell", openPrice: before!.openPrice });
     const rows = await t.run(async (ctx) => ctx.db.query("positions").collect());
     expect(rows).toHaveLength(1);
+    expect(rows[0]!._id).toBe(pos.id);
     expect(rows[0]!.side).toBe("sell");
     expect(rows[0]!.lots).toBe("0.50");
-    // The original buy is history, not rewritten.
-    const trade = await t.run(async (ctx) => ctx.db.query("trades").first());
-    expect(trade?.side).toBe("buy");
+    expect(rows[0]!.openPrice).toBe(before!.openPrice);
+    expect(rows[0]!.openedAt).toBe(before!.openedAt);
+    // Nothing was closed.
+    expect(await t.run(async (ctx) => ctx.db.query("trades").first())).toBeNull();
   });
 
   it("disabling trading blocks new orders but not closing", async () => {

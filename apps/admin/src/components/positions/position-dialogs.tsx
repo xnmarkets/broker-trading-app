@@ -194,17 +194,14 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
       <ActionDialog
         {...common}
         title={`Reverse · ${label}`}
-        description="The original trade is never rewritten: this closes the position at market and opens a new opposite-side position with the same volume (new ticket). Both legs succeed together or nothing changes. SL / TP don't carry over."
+        description="Switches this same position to the other side. Ticket, entry price, volume and open time stay the same, so it carries on instead of starting over. SL / TP are cleared."
         destructive
         requireReason={false}
         confirmText="REVERSE"
-        confirmLabel="Close and reverse"
-        preview={<BeforeAfter rows={[["Side", target.side.toUpperCase(), opposite], ["Volume", target.lots, target.lots], ["Ticket", target.ticket, "new"]]} />}
+        confirmLabel="Reverse"
+        preview={<BeforeAfter rows={[["Side", target.side.toUpperCase(), opposite], ["Entry price", target.openPrice, target.openPrice], ["Volume", target.lots, target.lots], ["Ticket", target.ticket, target.ticket]]} />}
         onConfirm={() => reverse({ positionId: target.id! })}
-        successMessage={(r) => {
-          const x = r as { closePrice: string; newTicket: string; newOpenPrice: string };
-          return `Closed at ${x.closePrice}; ${opposite} #${x.newTicket} opened at ${x.newOpenPrice}`;
-        }}
+        successMessage={() => `#${target.ticket} is now ${opposite} at ${target.openPrice}`}
       />
     );
   }

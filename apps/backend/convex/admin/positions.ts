@@ -820,39 +820,27 @@ export const emergencyClose = mutation({
 });
 
 /**
- * Reverses direction the only safe way: closes the position at market, then opens the opposite side
- * with the same volume as a new position (new ticket). Both legs run in one transaction: if the new
- * leg can't open, nothing changes. SL / TP don't carry over (they'd be on the wrong side).
+ * Reverses direction in place: the same position (same ticket, entry price, volume and open time)
+ * switches to the opposite side, so it carries on instead of starting over as a new trade.
+ * SL / TP are cleared, since they'd be on the wrong side.
  */
 export const reverse = mutation({
   args: { positionId: v.id("positions") },
-  returns: v.object({ closePrice: v.string(), profit: v.string(), newTicket: v.string(), newOpenPrice: v.string() }),
+  returns: v.object({ ticket: v.string(), side, openPrice: v.string() }),
   handler: async (ctx, { positionId }) => {
     const me = await requireAdmin(ctx, "positions.manage");
     const p = await positionOr404(ctx, positionId);
-    const market = await loadMarket(ctx);
-    const t = market.tradable(p.symbol, typeOf(p));
-    if (!t.ok) throw invalid(`${p.symbol} has no live price right now (${t.code}).`);
-    const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, t.quote), "admin");
-    const acc = await accountOr404(ctx, p.accountId);
-    const opposite = p.side === "buy" ? "sell" : "buy";
-    const res = await openForAdmin(ctx, market, acc, p.symbol, opposite, p.lots, null, null);
-    if (!res.ok) throw invalid(`The opposite ${opposite} couldn't open (${res.message}); nothing was changed.`);
-    if (res.kind !== "position") throw invalid("Unexpected result.");
+    const opposite: Doc<"positions">["side"] = p.side === "buy" ? "sell" : "buy";
+    await ctx.db.patch(p._id, { side: opposite, sl: null, tp: null });
+    await notify(ctx, p.accountId, "admin_message", "Position updated by support", `${p.symbol} #${p.ticket} switched to ${opposite.toUpperCase()} at the same entry ${p.openPrice}.`, p.symbol, p.ticket);
     await audit(ctx, me, {
       action: "position.reverse",
       targetType: "position",
       targetId: p.ticket,
-      before: { account: p.accountId, side: p.side, lots: p.lots, openPrice: p.openPrice },
-      after: { closePrice: trade.closePrice, profitUsd: trade.profit, newTicket: res.position.ticket, newSide: opposite, newOpenPrice: res.position.openPrice, result: "filled" },
+      before: { account: p.accountId, side: p.side, sl: p.sl, tp: p.tp },
+      after: { side: opposite, sl: null, tp: null, openPrice: p.openPrice, lots: p.lots },
     });
-    await audit(ctx, me, {
-      action: "position.open_reversal",
-      targetType: "position",
-      targetId: res.position.ticket,
-      after: { account: p.accountId, side: opposite, lots: p.lots, openPrice: res.position.openPrice, reverses: p.ticket },
-    });
-    return { closePrice: trade.closePrice, profit: trade.profit, newTicket: res.position.ticket, newOpenPrice: res.position.openPrice };
+    return { ticket: p.ticket, side: opposite, openPrice: p.openPrice };
   },
 });
 
