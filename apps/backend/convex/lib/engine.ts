@@ -7,7 +7,6 @@ import {
   closePriceFor,
   commissionSides,
   dec,
-  minDepositFor,
   money,
   openPriceFor,
   pendingSide,
@@ -40,7 +39,8 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { addAccount } from "./aggregates";
 import { getAppConfig } from "./appConfig";
-import { payoutLabel, usdToInr, WITHDRAW_MIN_USD, withdrawRate } from "./upi";
+import { cryptoPayoutLabel, payoutLabel, usdToInr, withdrawRate } from "./upi";
+import { limitsFor, tradingMinFor } from "./clientLimits";
 import type { Market } from "./market";
 import { toOrder, toPosition, toTrade } from "./shape";
 
@@ -119,7 +119,7 @@ export async function ledger(
   amount: string,
   refId: string | null,
   note: string,
-  extra: Pick<Doc<"ledger">, "payout" | "inr" | "withdrawal"> = {},
+  extra: Pick<Doc<"ledger">, "payout" | "cryptoPayout" | "inr" | "withdrawal"> = {},
 ): Promise<string> {
   const acc = (await ctx.db.get(accountId))!;
   const after = money(dec(acc.balance).plus(amount));
@@ -179,7 +179,7 @@ export async function addFunds(ctx: MutationCtx, accountId: string, amount: stri
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
   if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
-  const min = dec(minDepositFor(acc.accountType));
+  const min = acc.kind === "fiat" ? dec(0) : dec(tradingMinFor(await limitsFor(ctx, acc), acc.accountType));
   if (min.gt(0) && dec(amount).lt(min)) {
     const name = ACCOUNT_TYPE_INFO[acc.accountType!].name;
     return reject("INVALID_REQUEST", `minimum deposit on a ${name} account is $${money(min)}`);
@@ -223,7 +223,7 @@ export async function transferFunds(
   if (from._id === to._id) return reject("INVALID_REQUEST", "pick two different wallets");
   if (from.status === "BLOCKED" || to.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
   if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
-  const minIn = dec(minDepositFor(to.accountType));
+  const minIn = to.kind === "fiat" ? dec(0) : dec(tradingMinFor(await limitsFor(ctx, to), to.accountType));
   if (minIn.gt(0) && dec(amount).lt(minIn)) {
     const name = ACCOUNT_TYPE_INFO[to.accountType!].name;
     return reject("INVALID_REQUEST", `minimum deposit into a ${name} wallet is $${money(minIn)}`);
@@ -253,29 +253,45 @@ export async function withdrawFunds(
   market: Market,
   accountId: string,
   amount: string,
-  payout: Doc<"payoutAccounts">,
+  /** A saved bank account (paid in rupees) or a saved USDT address (paid 1 USDT per $1). */
+  to: { kind: "bank"; payout: Doc<"payoutAccounts"> } | { kind: "crypto"; wallet: Doc<"cryptoPayouts"> },
 ): Promise<Result<{}>> {
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
   if (acc.status === "BLOCKED") return reject("ACCOUNT_BLOCKED");
   if (!AMOUNT_RE.test(amount) || dec(amount).lte(0)) return reject("INVALID_REQUEST", "amount");
-  if (dec(amount).lt(WITHDRAW_MIN_USD)) return { ok: false, code: "INVALID_REQUEST", message: `The minimum withdrawal is $${WITHDRAW_MIN_USD}.` };
+  const lim = await limitsFor(ctx, acc);
+  const minOut = lim.withdrawMinUsd ?? 0;
+  if (dec(amount).lt(minOut)) return { ok: false, code: "INVALID_REQUEST", message: `The minimum withdrawal is $${minOut.toLocaleString("en-US")}.` };
+  if (lim.withdrawMaxUsd !== null && dec(amount).gt(lim.withdrawMaxUsd)) {
+    return { ok: false, code: "INVALID_REQUEST", message: `The maximum withdrawal is $${lim.withdrawMaxUsd.toLocaleString("en-US")}.` };
+  }
   const available = await availableOf(ctx, market, acc);
   if (dec(amount).gt(available)) {
     return reject("NOT_ENOUGH_MONEY", `available to withdraw $${money(available)}`);
   }
+  if (to.kind === "crypto") {
+    const w = to.wallet;
+    await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), w._id, `Withdrawal to ${cryptoPayoutLabel(w)} · ${money(amount)} USDT at 1 USDT = $1`, {
+      cryptoPayout: { network: w.network, address: w.address },
+      withdrawal: "pending",
+    });
+    await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal requested", `$${money(amount)} (${money(amount)} USDT on ${w.network}) to ${w.address} is being processed. We'll let you know once it's sent.`);
+    return { ok: true };
+  }
+  const payout = to.payout;
   // The rupee value is fixed at the admin-set withdrawal rate when the request is made.
   const rate = withdrawRate(await getAppConfig(ctx));
   const inr = usdToInr(money(amount), rate);
-  const to = payoutLabel(payout);
+  const toLabel = payoutLabel(payout);
   // A copy of the bank details goes on the entry, so it still says where the money went after the
   // user edits or removes the saved account.
-  await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), payout._id, `Withdrawal to ${to} · ₹${inr} at ₹${rate} = $1`, {
+  await ledger(ctx, acc._id, "WITHDRAWAL", money(dec(amount).neg()), payout._id, `Withdrawal to ${toLabel} · ₹${inr} at ₹${rate} = $1`, {
     payout: { holder: payout.holder, accountNumber: payout.accountNumber, ifsc: payout.ifsc },
     inr,
     withdrawal: "pending",
   });
-  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal requested", `$${money(amount)} (₹${inr} at ₹${rate} = $1) to ${to} (${payout.holder}) is being processed. We'll let you know once it's sent.`);
+  await notify(ctx, acc._id, "funds_withdrawn", "Withdrawal requested", `$${money(amount)} (₹${inr} at ₹${rate} = $1) to ${toLabel} (${payout.holder}) is being processed. We'll let you know once it's sent.`);
   return { ok: true };
 }
 

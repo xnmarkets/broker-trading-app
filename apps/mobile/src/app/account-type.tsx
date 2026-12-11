@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams } from 'expo-router';
+import { useQuery } from 'convex/react';
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +31,9 @@ export default function AccountTypeScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = (account?.positions.length ?? 0) + (account?.orders.length ?? 0);
+  // An admin can set this client's own minimums; until they load, show the defaults.
+  const limits = useQuery(api.billing.depositInfo, accountId ? { accountId } : {});
+  const minFor = (t: AccountType) => String(limits?.tradingMinUsd?.[t] ?? minDepositFor(t));
 
   const choose = async (type: AccountType) => {
     if (!accountId) return;
@@ -92,9 +96,9 @@ export default function AccountTypeScreen() {
                 <Stat label="Execution" value={info.execution} />
                 <Stat label="Suitable for" value={info.suitableFor} />
               </View>
-              {dec(minDepositFor(t)).gt(0) ? (
+              {dec(minFor(t)).gt(0) ? (
                 <View style={styles.stats}>
-                  <Stat label="Min. deposit" value={`$${Number(minDepositFor(t)).toLocaleString('en-US')}`} />
+                  <Stat label="Min. deposit" value={`$${Number(minFor(t)).toLocaleString('en-US')}`} />
                   <View style={{ flex: 1 }} />
                 </View>
               ) : null}
@@ -105,8 +109,8 @@ export default function AccountTypeScreen() {
         <Txt v="small" style={{ marginTop: space.lg, fontSize: 11.5, lineHeight: 16 }}>
           Spreads float with the market and widen around high-impact news and the daily rollover. Commission is charged per lot when a trade opens and again
           when it closes. Pricing for {REF} shown; gold, oil and other symbols have their own rates (tap ⓘ on any symbol). Zero Spread and Raw Spread are funded
-          accounts: each deposit must be at least ${Number(minDepositFor('zero')).toLocaleString('en-US')} into Zero and{' '}
-          ${Number(minDepositFor('raw')).toLocaleString('en-US')} into Raw.
+          accounts: each deposit must be at least ${Number(minFor('zero')).toLocaleString('en-US')} into Zero and{' '}
+          ${Number(minFor('raw')).toLocaleString('en-US')} into Raw.
         </Txt>
         {open > 0 && picked !== current ? (
           <Txt v="small" color={colors.warn} style={{ marginTop: space.md }}>

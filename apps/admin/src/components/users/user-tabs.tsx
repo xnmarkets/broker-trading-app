@@ -445,6 +445,19 @@ export function BankDetails({ holder, accountNumber, ifsc }: { holder: string; a
   );
 }
 
+/** A USDT payout address with its network, copyable for sending the withdrawal. */
+export function CryptoDetails({ network, address, amount }: { network: string; address: string; amount?: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">USDT · {network}</span>
+      <span className="flex items-center gap-1 text-muted-foreground">
+        <CopyId value={address} short={false} className="text-foreground" />
+      </span>
+      {amount && <span className="text-xs text-muted-foreground">send {amount} USDT</span>}
+    </div>
+  );
+}
+
 export function PayoutsTab({ accountId }: { accountId: Id<"accounts"> }) {
   const me = useMe();
   const data = useQuery(api.admin.users.payoutsOf, me.can("payments.view") ? { accountId } : "skip");
@@ -498,7 +511,9 @@ export function PayoutsTab({ accountId }: { accountId: Id<"accounts"> }) {
                     </td>
                     <td className="text-right">{w.inr ? <Inr paise={Math.round(Number(w.inr) * 100)} /> : "—"}</td>
                     <td>
-                      {w.payout ? (
+                      {w.cryptoPayout ? (
+                        <CryptoDetails network={w.cryptoPayout.network} address={w.cryptoPayout.address} />
+                      ) : w.payout ? (
                         <BankDetails holder={w.payout.holder} accountNumber={w.payout.accountNumber} ifsc={w.payout.ifsc} />
                       ) : (
                         <span className="text-xs text-muted-foreground">Before bank accounts existed · {w.note}</span>

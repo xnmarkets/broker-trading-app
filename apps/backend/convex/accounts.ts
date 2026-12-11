@@ -23,6 +23,10 @@ import { DEPOSIT_PAISE_PER_USD, FUNDS_PLAN } from "./billing";
 import { MAX_TRADING_WALLETS, dec, money } from "@protrade/shared";
 import { maskEmail, maskPhone, searchTextOf } from "./lib/ids";
 import { loadMarket } from "./lib/market";
+import { withdrawRoutes } from "./lib/withdrawRoutes";
+
+/** Amount shape withdrawFunds accepts; used only to compare with the crypto cap before it runs. */
+const AMOUNT_OK = /^\d{1,9}(\.\d{1,2})?$/;
 import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
 import { accountType, ledgerType, notificationKind, walletKind } from "./schema";
 
@@ -366,21 +370,40 @@ export const addFunds = internalMutation({
 });
 
 /**
- * Withdraws to one of the user's saved bank accounts (payouts.add). `payoutAccountId` is optional
+ * Withdraws to one of the user's saved bank accounts (payouts.add) or USDT addresses (payouts.addCrypto). Both ids are optional
  * only so an older app gets a readable message instead of a validation error.
  */
 export const withdraw = mutation({
-  args: { accountId: v.string(), amount: v.string(), payoutAccountId: v.optional(v.id("payoutAccounts")) },
+  // Exactly one destination: a saved bank account or a saved USDT address. Which ones are allowed
+  // depends on how the user deposited (lib/withdrawRoutes.ts).
+  args: { accountId: v.string(), amount: v.string(), payoutAccountId: v.optional(v.id("payoutAccounts")), cryptoPayoutId: v.optional(v.id("cryptoPayouts")) },
   returns: okV,
-  handler: async (ctx, { accountId, amount, payoutAccountId }) => {
+  handler: async (ctx, { accountId, amount, payoutAccountId, cryptoPayoutId }) => {
     const acc = await ownedAccount(ctx, accountId);
-    if (!acc) return notMine();
+    if (!acc || !acc.owner) return notMine();
     if (acc.demo) return reject("LIVE_ONLY");
+    const bad = (message: string) => ({ ok: false as const, code: "INVALID_REQUEST" as const, message });
+    if (payoutAccountId && cryptoPayoutId) return bad("Pick one place to withdraw to.");
+    const routes = await withdrawRoutes(ctx, acc.owner);
+    if (cryptoPayoutId) {
+      if (!routes.crypto) return bad("Crypto withdrawals are only for money deposited by crypto. Withdraw to your bank account.");
+      const wallet = await ctx.db.get(cryptoPayoutId);
+      if (!wallet || wallet.owner !== acc.owner) return bad("That USDT address is no longer saved. Pick another one.");
+      if (routes.cryptoMax !== null && AMOUNT_OK.test(amount) && dec(amount).gt(routes.cryptoMax)) {
+        return bad(
+          dec(routes.cryptoMax).lte(0)
+            ? "You've already withdrawn all your crypto deposits by crypto. Withdraw the rest to your bank account."
+            : `You can withdraw up to $${routes.cryptoMax} by crypto (what you deposited in USDT). Withdraw the rest to your bank account.`,
+        );
+      }
+      return await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount, { kind: "crypto", wallet });
+    }
+    if (!routes.bank) return bad("You deposited by crypto, so withdrawals go to a USDT address. Add one to withdraw.");
     const payout = payoutAccountId ? await ctx.db.get(payoutAccountId) : null;
     if (!payout || payout.owner !== acc.owner) {
-      return { ok: false as const, code: "INVALID_REQUEST" as const, message: payoutAccountId ? "That bank account is no longer saved. Pick another one." : "Add a bank account to withdraw to." };
+      return bad(payoutAccountId ? "That bank account is no longer saved. Pick another one." : "Add a bank account to withdraw to.");
     }
-    return await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount, payout);
+    return await withdrawFundsTx(ctx, await loadMarket(ctx), accountId, amount, { kind: "bank", payout });
   },
 });
 

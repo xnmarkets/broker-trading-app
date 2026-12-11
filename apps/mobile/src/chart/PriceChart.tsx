@@ -123,9 +123,32 @@ export function PriceChart({
     setLimit(PAGE);
   }, [spec.symbol, tf]);
 
+  // The first draw for a symbol/timeframe waits until history is current. Stored bars can be stale;
+  // drawn early, the live bar lands right after an old one and the chart shows a jump until the
+  // backfill arrives a moment later. `fetching` means the query reports `pending` until it lands.
+  const viewKey = `${spec.symbol}|${tf}`;
+  const [checked, setChecked] = useState<{ key: string; fetching: boolean } | null>(null);
+  const [timedOut, setTimedOut] = useState('');
   useEffect(() => {
-    void convex.mutation(api.market.ensureHistory, { symbol: spec.symbol, tf }).catch(() => {});
-  }, [spec.symbol, tf, live]);
+    let alive = true;
+    void convex
+      .mutation(api.market.ensureHistory, { symbol: spec.symbol, tf })
+      .then((res) => res === 'fetching')
+      .catch(() => false)
+      .then((fetching) => {
+        if (alive) setChecked((c) => (c?.key === viewKey && !c.fetching ? c : { key: viewKey, fetching }));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [spec.symbol, tf, live, viewKey]);
+  // Never hold the chart back for long: a slow or failed fetch shows the stored bars after 6s.
+  useEffect(() => {
+    const t = setTimeout(() => setTimedOut(viewKey), 6000);
+    return () => clearTimeout(t);
+  }, [viewKey]);
+  const current =
+    timedOut === viewKey || (checked?.key === viewKey && (!checked.fetching || (!!data && !data.pending)));
 
   useEffect(() => {
     if (!ready) return;
@@ -137,9 +160,10 @@ export function PriceChart({
   useEffect(() => {
     if (!ready || !data || data.candles.length === 0) return;
     const key = `${spec.symbol}|${tf}|${ready}`;
+    if (syncedFor.current !== key && !current) return;
     post({ type: 'sync', candles: data.candles, fit: syncedFor.current !== key });
     syncedFor.current = key;
-  }, [ready, data, spec.symbol, tf, post]);
+  }, [ready, data, spec.symbol, tf, post, current]);
 
   // Live bar from the board's forming 1-minute candle.
   useEffect(() => {
@@ -218,7 +242,17 @@ export function PriceChart({
   );
 
   const empty = !!data && data.candles.length === 0;
-  const status = !data ? 'loading' : empty ? (data.pending ? 'syncing' : 'empty') : 'ready';
+  const status = !data
+    ? 'loading'
+    : empty
+      ? data.pending
+        ? 'syncing'
+        : 'empty'
+      : !current
+        ? data.pending
+          ? 'syncing'
+          : 'loading'
+        : 'ready';
 
   return (
     <View style={styles.wrap}>

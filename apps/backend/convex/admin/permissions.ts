@@ -22,6 +22,7 @@ export const PERMISSIONS = {
   "users.balance": "Virtual balance adjust / reset",
   "users.pro": "Grant / extend / revoke Pro as a courtesy",
   "users.erase": "Erase a user (DPDP request)",
+  "users.limits": "Edit a client's deposit and withdrawal limits",
   "payments.view": "View payments, revenue, reconciliation",
   "payments.refund": "Refund payments, re-sync, resolve payment alerts",
   "plans.edit": "Edit plans, prices, coupons",

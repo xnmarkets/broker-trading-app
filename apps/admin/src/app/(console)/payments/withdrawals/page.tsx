@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { DateTime, RelativeTime } from "@/components/common/time";
 import { WithdrawalStatus } from "@/components/payments/withdrawal-status";
 import { AccountLink } from "@/components/users/account-link";
-import { BankDetails } from "@/components/users/user-tabs";
+import { BankDetails, CryptoDetails } from "@/components/users/user-tabs";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -34,7 +34,7 @@ export default function WithdrawalsPage() {
     <>
       <PageHeader
         title="Withdrawals"
-        description="Send the rupee amount to the bank account shown, then approve. Rejecting returns the amount to the user's wallet. Until then the user sees it as Pending."
+        description="Send the rupee amount to the bank account shown (or the USDT to the address shown, 1 USDT per $1), then approve. Rejecting returns the amount to the user's wallet. Until then the user sees it as Pending."
       />
       <Tabs value={view} onValueChange={(v) => setView(v as "review" | "recent")} className="mb-4">
         <TabsList>
@@ -50,8 +50,8 @@ export default function WithdrawalsPage() {
               <TableHead>Requested</TableHead>
               <TableHead>Wallet</TableHead>
               <TableHead className="text-right">Amount</TableHead>
-              <TableHead className="text-right">Pay (₹)</TableHead>
-              <TableHead>Bank account</TableHead>
+              <TableHead className="text-right">Pay</TableHead>
+              <TableHead>Send to</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Action</TableHead>
             </TableRow>
@@ -88,9 +88,11 @@ export default function WithdrawalsPage() {
                   <TableCell className="text-right">
                     <VirtualUsd value={r.amount} tag={false} />
                   </TableCell>
-                  <TableCell className="text-right font-semibold">{rupees(r.inr)}</TableCell>
+                  <TableCell className="text-right font-semibold">{r.cryptoPayout ? `${r.amount} USDT` : rupees(r.inr)}</TableCell>
                   <TableCell>
-                    {r.payout ? (
+                    {r.cryptoPayout ? (
+                      <CryptoDetails network={r.cryptoPayout.network} address={r.cryptoPayout.address} />
+                    ) : r.payout ? (
                       <BankDetails holder={r.payout.holder} accountNumber={r.payout.accountNumber} ifsc={r.payout.ifsc} />
                     ) : (
                       <span className="text-xs text-muted-foreground">No bank details on this request</span>
@@ -126,8 +128,13 @@ export default function WithdrawalsPage() {
         description={
           dialog ? (
             <>
-              Only approve after you have sent <b>{dialog.row.inr ? `₹${dialog.row.inr}` : `$${dialog.row.amount}`}</b>
-              {dialog.row.payout ? (
+              Only approve after you have sent <b>{dialog.row.cryptoPayout ? `${dialog.row.amount} USDT` : dialog.row.inr ? `₹${dialog.row.inr}` : `$${dialog.row.amount}`}</b>
+              {dialog.row.cryptoPayout ? (
+                <>
+                  {" "}
+                  on <b>{dialog.row.cryptoPayout.network}</b> to <b className="font-mono break-all">{dialog.row.cryptoPayout.address}</b>
+                </>
+              ) : dialog.row.payout ? (
                 <>
                   {" "}
                   to <b>{dialog.row.payout.holder}</b>, A/c <b className="font-mono">{dialog.row.payout.accountNumber}</b>, IFSC{" "}
@@ -141,7 +148,7 @@ export default function WithdrawalsPage() {
         confirmLabel="Mark paid"
         requireReason={false}
         reasonLabel="Note (optional, saved in the audit log)"
-        reasonPlaceholder="e.g. IMPS ref 412345678901"
+        reasonPlaceholder={dialog?.row.cryptoPayout ? "e.g. TxID of the USDT transfer" : "e.g. IMPS ref 412345678901"}
         onConfirm={(note) => approve({ id: dialog!.row.id, ...(note ? { note } : {}) })}
         successMessage="Withdrawal marked as paid"
       />

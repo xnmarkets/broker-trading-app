@@ -217,7 +217,18 @@ export function WalletPickerSheet({
  * Moves funds between two of the user's own wallets. Defaults to fiat → the wallet being traded,
  * which is the common direction: money comes in through the cash hub and goes out to trade.
  */
-export function TransferSheet({ visible, onClose, wallets }: { visible: boolean; onClose: () => void; wallets: WalletSummary[] }) {
+export function TransferSheet({
+  visible,
+  onClose,
+  wallets,
+  tradingMinUsd = null,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  wallets: WalletSummary[];
+  /** This client's minimum per transfer into each trading wallet type (an admin can change them); null = the defaults. */
+  tradingMinUsd?: { standard: number; zero: number; raw: number } | null;
+}) {
   const activeId = useApp((s) => s.accountId);
   // Null means "whatever the default is": the legs are derived below, so the sheet still shows the
   // right wallets while they are loading, and an explicit pick simply overrides the default.
@@ -253,7 +264,13 @@ export function TransferSheet({ visible, onClose, wallets }: { visible: boolean;
   const isAmount = /^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
   const over = isAmount && dec(amount).gt(max);
   // Funding a Zero Spread wallet is a deposit into it, so it carries that type's minimum.
-  const minIn = dec(minDepositFor(to?.accountType ?? null));
+  const minIn = dec(
+    to?.kind === 'fiat'
+      ? 0
+      : tradingMinUsd
+        ? tradingMinUsd[to?.accountType ?? 'standard']
+        : minDepositFor(to?.accountType ?? null),
+  );
   const under = isAmount && minIn.gt(0) && dec(amount).lt(minIn);
   const valid = isAmount && !over && !under && from !== null && to !== null && from.id !== to.id;
 

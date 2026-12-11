@@ -31,6 +31,7 @@ import { ErrorState, LiveDot } from "@/components/common/states";
 import { DateTime, RelativeTime } from "@/components/common/time";
 import { useMe } from "@/components/shell/me";
 import { UserActionDialogs, useExportUserData, type UserAction } from "@/components/users/user-actions";
+import { DepositLimitsCard } from "@/components/users/deposit-limits-card";
 import {
   AuditTab,
   LedgerTab,
@@ -169,6 +170,8 @@ export default function UserDetailPage() {
         ]}
         marginCall={user.marginCallActive}
       />
+
+      <DepositLimitsCard accountId={accountId} />
 
       <Tabs value={tab} onValueChange={setTab} className="mt-6">
         <div className="-mx-1 overflow-x-auto px-1 pb-1">

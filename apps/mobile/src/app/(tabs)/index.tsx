@@ -226,12 +226,6 @@ export default function Home() {
             <EmptyState icon="star-outline" title="No favorites yet" body="Tap the star on any market to pin it here." />
           )}
         </View>
-
-        <Txt v="small" style={{ textAlign: 'center', marginTop: space.xl, fontSize: 11, lineHeight: 16 }}>
-          {status?.provider === 'alltick'
-            ? `Market data by AllTick · ${status.plan} plan · ${status.liveSymbols.length} symbols streaming`
-            : 'Simulated market data · set ALLTICK_TOKEN on Convex for real prices'}
-        </Txt>
       </ScrollView>
 
       <ManagePositionSheet positionId={managing} onClose={() => setManaging(null)} />

@@ -13,8 +13,9 @@ import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { D, dec, money } from "@protrade/shared";
 import { bankAccountV, cryptoDepositV, paymentFields, paymentStatus } from "./schema";
-import { DEPOSIT_MIN_USD, depositRate, minDepositInr, withdrawRate, WITHDRAW_MIN_USD, normalizeTxHash, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
+import { depositRate, withdrawRate, normalizeTxHash, normalizeUtr, PROOF_MAX_BYTES, PROOF_TYPES, UPI_ORDER_TTL_MS, upiConfig, upiLink, upiRef, type UpiConfig } from "./lib/upi";
 import { rateLimiter } from "./lib/limits";
+import { CRYPTO_MAX_USD, DEFAULT_LIMITS, DEPOSIT_MAX_INR, limitsFor, minInrFor, resolveLimits, type ClientLimits } from "./lib/clientLimits";
 
 // Every payment is direct UPI, no gateway. The app asks for an order (createUpiOrder for Pro,
 // createUpiDepositOrder for funds) and opens a upi://pay link to our merchant VPA. After paying, the
@@ -25,6 +26,8 @@ const failV = v.object({ ok: v.literal(false), message: v.string() });
 const paymentDocV = v.object({ _id: v.id("payments"), _creationTime: v.number(), ...paymentFields });
 const fail = (message: string) => ({ ok: false as const, message });
 type Fail = ReturnType<typeof fail>;
+const upiMinUsd = (lim: ClientLimits) => lim.upiMinUsd ?? (DEFAULT_LIMITS.upiMinUsd as number);
+const cryptoMinUsd = (lim: ClientLimits) => lim.cryptoMinUsd ?? (DEFAULT_LIMITS.cryptoMinUsd as number);
 
 /** Orders an account may create per hour, so a stuck client can't pile up open orders. */
 const MAX_ORDERS_PER_HOUR = 10;
@@ -35,8 +38,6 @@ export const FUNDS_PLAN = "funds";
  * deposits are entered in rupees and credited at the admin-set rate (lib/upi.ts depositRate).
  */
 export const DEPOSIT_PAISE_PER_USD = 1;
-/** Largest single deposit, in whole rupees. The smallest is $25 (lib/upi.ts DEPOSIT_MIN_USD). */
-export const DEPOSIT_MAX_INR = 100_000;
 
 /** Active plans from the `plans` table (the admin edits them), in display order. */
 export const plans = query({
@@ -190,7 +191,8 @@ export const status = query({
 
 /** Whether deposits can be paid right now, and their price, for the wallet's deposit sheet. */
 export const depositInfo = query({
-  args: {},
+  /** The wallet being funded (the fiat wallet). Its owner's own limits apply; without it, the defaults. */
+  args: { accountId: v.optional(v.string()) },
   returns: v.object({
     enabled: v.boolean(),
     /** Merchant UPI ID deposits are paid to. */
@@ -205,22 +207,50 @@ export const depositInfo = query({
     inrPerUsd: v.string(),
     /** Rupees paid out per $1 withdrawn. */
     withdrawInrPerUsd: v.string(),
-    /** Fewest rupees accepted: $25 at the current deposit rate. */
+    /** Fewest rupees accepted: the client's UPI minimum (default $25) at the current deposit rate. */
     minInr: v.number(),
     maxInr: v.number(),
-    /** Smallest deposit and withdrawal, in dollars. */
+    /** Smallest UPI deposit and smallest withdrawal, in dollars. */
     minUsd: v.number(),
     minWithdrawUsd: v.number(),
+    /** Largest withdrawal, in dollars, or null for no limit. */
+    maxWithdrawUsd: v.union(v.number(), v.null()),
+    /** Smallest and largest crypto deposit, in USDT. */
+    cryptoMinUsd: v.number(),
+    cryptoMaxUsd: v.number(),
+    /** Smallest deposit / transfer into a trading wallet of each type, in dollars. */
+    tradingMinUsd: v.object({ standard: v.number(), zero: v.number(), raw: v.number() }),
     /** USDT address for crypto deposits (1 USDT = $1), or null when an admin hasn't set one. */
     crypto: v.union(cryptoDepositV, v.null()),
     /** Crypto deposit QR image an admin uploaded, or null (the app builds one from the address). */
     cryptoQrUrl: v.union(v.string(), v.null()),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, { accountId }) => {
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: minDepositInr(depositRate(app)), maxInr: DEPOSIT_MAX_INR, minUsd: DEPOSIT_MIN_USD, minWithdrawUsd: WITHDRAW_MIN_USD, crypto: app.cryptoDeposit ?? null, cryptoQrUrl: app.cryptoDeposit && app.cryptoQrId ? await ctx.storage.getUrl(app.cryptoQrId) : null };
+    const acc = accountId ? await ownedAccount(ctx, accountId) : null;
+    const lim = acc ? await limitsFor(ctx, acc) : resolveLimits(undefined);
+    const upiMin = upiMinUsd(lim);
+    return {
+      enabled: upi !== null,
+      vpa: upi?.vpa ?? null,
+      payee: upi?.payee ?? null,
+      qrUrl,
+      bank: upi ? (app.bankAccount ?? null) : null,
+      inrPerUsd: depositRate(app),
+      withdrawInrPerUsd: withdrawRate(app),
+      minInr: minInrFor(upiMin, depositRate(app)),
+      maxInr: lim.upiMaxInr ?? DEPOSIT_MAX_INR,
+      minUsd: upiMin,
+      minWithdrawUsd: lim.withdrawMinUsd ?? (DEFAULT_LIMITS.withdrawMinUsd as number),
+      maxWithdrawUsd: lim.withdrawMaxUsd,
+      cryptoMinUsd: cryptoMinUsd(lim),
+      cryptoMaxUsd: lim.cryptoMaxUsd ?? CRYPTO_MAX_USD,
+      tradingMinUsd: { standard: lim.standardMinUsd ?? 0, zero: lim.zeroMinUsd ?? 0, raw: lim.rawMinUsd ?? 0 },
+      crypto: app.cryptoDeposit ?? null,
+      cryptoQrUrl: app.cryptoDeposit && app.cryptoQrId ? await ctx.storage.getUrl(app.cryptoQrId) : null,
+    };
   },
 });
 
@@ -434,8 +464,6 @@ export const submitUtr = mutation({
   },
 });
 
-/** Largest single crypto deposit, in USDT. */
-const CRYPTO_MAX_USD = 100_000;
 
 /**
  * A crypto deposit: the user already sent USDT to the admin-set address and submits the amount, the
@@ -462,8 +490,11 @@ export const submitCryptoDeposit = mutation({
     if (!crypto) return fail("Crypto deposits aren’t available right now.");
     if (!/^\d{1,6}(\.\d{1,2})?$/.test(amount.trim())) return fail("Enter the USDT amount you sent, like 100 or 250.50.");
     const usd = dec(amount.trim());
-    if (usd.lt(DEPOSIT_MIN_USD)) return fail(`The minimum deposit is ${DEPOSIT_MIN_USD} USDT.`);
-    if (usd.gt(CRYPTO_MAX_USD)) return fail(`The maximum deposit is ${CRYPTO_MAX_USD.toLocaleString("en-US")} USDT.`);
+    const lim = await limitsFor(ctx, acc);
+    const minUsd = cryptoMinUsd(lim);
+    const maxUsd = lim.cryptoMaxUsd ?? CRYPTO_MAX_USD;
+    if (usd.lt(minUsd)) return fail(`The minimum deposit is ${minUsd.toLocaleString("en-US")} USDT.`);
+    if (usd.gt(maxUsd)) return fail(`The maximum deposit is ${maxUsd.toLocaleString("en-US")} USDT.`);
     if (dec(acc.balance).plus(usd).gt(app.maxVirtualBalance)) return fail(`Balance is capped at $${Number(app.maxVirtualBalance).toLocaleString("en-US")}.`);
     const hash = normalizeTxHash(txHash);
     if (!hash) return fail("Enter the transaction hash (TxID): 64 letters and numbers, from your wallet or exchange.");
@@ -619,9 +650,12 @@ export const depositGuard = internalQuery({
     if (!/^\d{1,9}$/.test(amount)) return no("Enter a whole-rupee amount.");
     const inr = Number(amount);
     const app = await getAppConfig(ctx);
-    const minInr = minDepositInr(depositRate(app));
-    if (inr < minInr) return no(`The minimum deposit is $${DEPOSIT_MIN_USD} (₹${minInr.toLocaleString("en-IN")}).`);
-    if (inr > DEPOSIT_MAX_INR) return no(`The maximum deposit is ₹${DEPOSIT_MAX_INR.toLocaleString("en-IN")}.`);
+    const lim = await limitsFor(ctx, acc);
+    const minUsd = upiMinUsd(lim);
+    const maxInr = lim.upiMaxInr ?? DEPOSIT_MAX_INR;
+    const minInr = minInrFor(minUsd, depositRate(app));
+    if (inr < minInr) return no(`The minimum deposit is $${minUsd.toLocaleString("en-US")} (₹${minInr.toLocaleString("en-IN")}).`);
+    if (inr > maxInr) return no(`The maximum deposit is ₹${maxInr.toLocaleString("en-IN")}.`);
     // Credited at the current rate, rounded down to the cent; fixed on the order when it's created.
     const credit = dec(inr).div(depositRate(app)).toDecimalPlaces(2, D.ROUND_DOWN);
     if (credit.lte(0)) return no("That amount is too small.");

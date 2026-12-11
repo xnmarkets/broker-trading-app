@@ -8,6 +8,8 @@ export const bankAccountV = v.object({ holder: v.string(), accountNumber: v.stri
 export const cryptoDepositV = v.object({ network: v.string(), address: v.string() });
 /** A bank account a user withdraws to (see lib/upi.ts PayoutAccount). */
 export const payoutAccountV = v.object({ holder: v.string(), accountNumber: v.string(), ifsc: v.string() });
+/** A USDT address a user withdraws to (see lib/upi.ts cleanCryptoAddress). */
+export const cryptoPayoutV = v.object({ network: v.string(), address: v.string() });
 
 export const side = v.union(v.literal("buy"), v.literal("sell"));
 export const pendingType = v.union(
@@ -251,6 +253,24 @@ export const boardQuote = v.object({
   m1: v.optional(v.object(candleFields)),
 });
 
+/** A client's own deposit / withdrawal limits. Unset fields use the platform defaults. */
+export const depositLimitsV = v.object({
+  /** Smallest UPI / bank deposit, in dollars (charged in rupees at the deposit rate). */
+  upiMinUsd: v.optional(v.number()),
+  /** Largest UPI / bank deposit, in whole rupees. */
+  upiMaxInr: v.optional(v.number()),
+  /** Smallest and largest crypto deposit, in USDT. */
+  cryptoMinUsd: v.optional(v.number()),
+  cryptoMaxUsd: v.optional(v.number()),
+  /** Smallest and largest withdrawal, in dollars. */
+  withdrawMinUsd: v.optional(v.number()),
+  withdrawMaxUsd: v.optional(v.number()),
+  /** Smallest amount per deposit / transfer into a trading wallet of each type, in dollars. */
+  standardMinUsd: v.optional(v.number()),
+  zeroMinUsd: v.optional(v.number()),
+  rawMinUsd: v.optional(v.number()),
+});
+
 export default defineSchema({
   accounts: defineTable({
     number: v.string(),
@@ -313,6 +333,11 @@ export default defineSchema({
      * can still sign in, close positions, modify SL/TP, cancel orders and move funds.
      */
     tradingDisabled: v.optional(v.boolean()),
+    /**
+     * Set by an admin on the client's fiat wallet: this client's own deposit and withdrawal limits.
+     * Each unset field uses the platform default (lib/clientLimits.ts). Applies to all their wallets.
+     */
+    depositLimits: v.optional(depositLimitsV),
   })
     .index("by_number", ["number"])
     .index("by_owner", ["owner"])
@@ -416,6 +441,8 @@ export default defineSchema({
     at: v.optional(v.number()),
     /** WITHDRAWAL only: the bank account it was sent to, copied at the time (payoutAccounts). */
     payout: v.optional(payoutAccountV),
+    /** WITHDRAWAL only: the USDT address it was sent to, copied at the time (cryptoPayouts). 1 USDT per $1. */
+    cryptoPayout: v.optional(cryptoPayoutV),
     /** WITHDRAWAL only: the rupee amount owed at the withdrawal rate, e.g. "4750.00". */
     inr: v.optional(v.string()),
     /**
@@ -430,6 +457,7 @@ export default defineSchema({
     reviewedAt: v.optional(v.number()),
   })
     .index("by_account", ["accountId"])
+    .index("by_account_and_type", ["accountId", "type"])
     .index("by_withdrawal", ["withdrawal"]),
 
   notifications: defineTable({
@@ -992,6 +1020,16 @@ export default defineSchema({
     holder: v.string(),
     accountNumber: v.string(),
     ifsc: v.string(),
+  }).index("by_owner", ["owner"]),
+
+  /**
+   * USDT addresses a user withdraws to, added by the user in the app. Keyed like payoutAccounts.
+   * Only users who deposited by crypto can withdraw to one (lib/withdrawRoutes.ts).
+   */
+  cryptoPayouts: defineTable({
+    owner: v.string(),
+    network: v.string(),
+    address: v.string(),
   }).index("by_owner", ["owner"]),
 
   /** Small shared state: the provider REST rate gate. */

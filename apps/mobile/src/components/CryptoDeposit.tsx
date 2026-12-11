@@ -23,6 +23,7 @@ export function CryptoDeposit({
   address,
   qrUrl = null,
   minUsd,
+  maxUsd = null,
   onSubmitted,
 }: {
   accountId: string;
@@ -31,6 +32,8 @@ export function CryptoDeposit({
   /** QR image an admin uploaded; without one, a QR is built from the address. */
   qrUrl?: string | null;
   minUsd: number;
+  /** Largest deposit for this client, in USDT; null = none shown. */
+  maxUsd?: number | null;
   onSubmitted?: () => void;
 }) {
   const [amount, setAmount] = useState('');
@@ -39,7 +42,7 @@ export function CryptoDeposit({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const amountOk = AMOUNT_RE.test(amount) && Number(amount) >= minUsd;
+  const amountOk = AMOUNT_RE.test(amount) && Number(amount) >= minUsd && (maxUsd === null || Number(amount) <= maxUsd);
   const hashOk = HASH_RE.test(hash.trim());
 
   const choose = async () => {
@@ -98,6 +101,7 @@ export function CryptoDeposit({
       <View style={styles.rule} />
       <Txt v="small" color={colors.textDim} style={{ marginTop: space.lg }}>
         After sending, tell us about it · 1 USDT = $1 · Min {minUsd} USDT
+        {maxUsd !== null ? ` · Max ${maxUsd.toLocaleString('en-US')} USDT` : ''}
       </Txt>
       <TextInput
         value={amount}
@@ -127,7 +131,9 @@ export function CryptoDeposit({
       </Pressable>
       {amount !== '' && !amountOk ? (
         <Txt v="small" color={colors.down} style={styles.line}>
-          Enter at least {minUsd} USDT, up to 2 decimals.
+          {maxUsd !== null && Number(amount) > maxUsd
+            ? `Enter at most ${maxUsd.toLocaleString('en-US')} USDT.`
+            : `Enter at least ${minUsd} USDT, up to 2 decimals.`}
         </Txt>
       ) : null}
       {hash !== '' && !hashOk ? (

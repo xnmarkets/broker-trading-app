@@ -4,8 +4,8 @@ import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { ledger } from "../lib/engine";
 import { maskPhone } from "../lib/ids";
-import { payoutLabel } from "../lib/upi";
-import { payoutAccountV, withdrawalStatus } from "../schema";
+import { cryptoPayoutLabel, payoutLabel } from "../lib/upi";
+import { cryptoPayoutV, payoutAccountV, withdrawalStatus } from "../schema";
 import { audit, invalid, requireAdmin, requireReason } from "./lib";
 
 // Withdrawals. The user's request takes the money out of their wallet straight away (so it can't be
@@ -23,6 +23,8 @@ const rowV = v.object({
   /** Rupees owed at the withdrawal rate when it was requested. */
   inr: v.union(v.string(), v.null()),
   payout: v.union(payoutAccountV, v.null()),
+  /** Set instead of payout for a crypto withdrawal: send `amount` USDT (1 USDT per $1) to this address. */
+  cryptoPayout: v.union(cryptoPayoutV, v.null()),
   status: withdrawalStatus,
   rejectReason: v.union(v.string(), v.null()),
   reviewedAt: v.union(v.number(), v.null()),
@@ -39,6 +41,7 @@ async function toRow(ctx: QueryCtx, r: Doc<"ledger">) {
     amount: money(dec(r.amount).abs()),
     inr: r.inr ?? null,
     payout: r.payout ?? null,
+    cryptoPayout: r.cryptoPayout ?? null,
     status: r.withdrawal ?? ("paid" as const),
     rejectReason: r.rejectReason ?? null,
     reviewedAt: r.reviewedAt ?? null,
@@ -79,12 +82,12 @@ export const approve = mutation({
     const r = await pendingWithdrawal(ctx, id);
     await ctx.db.patch(r._id, { withdrawal: "paid", reviewedAt: Date.now() });
     const amount = money(dec(r.amount).abs());
-    const to = r.payout ? ` to ${payoutLabel(r.payout)}` : "";
+    const to = r.cryptoPayout ? ` to ${cryptoPayoutLabel(r.cryptoPayout)}` : r.payout ? ` to ${payoutLabel(r.payout)}` : "";
     await ctx.db.insert("notifications", {
       accountId: r.accountId,
       kind: "funds_withdrawn",
       title: "Withdrawal sent",
-      body: `$${amount}${r.inr ? ` (₹${r.inr})` : ""} has been sent${to}.`,
+      body: `$${amount}${r.cryptoPayout ? ` (${amount} USDT)` : r.inr ? ` (₹${r.inr})` : ""} has been sent${to}.`,
       symbol: null,
       refId: r._id,
       read: false,

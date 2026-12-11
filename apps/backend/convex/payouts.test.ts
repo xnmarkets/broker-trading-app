@@ -138,3 +138,95 @@ describe("payout bank accounts", () => {
     expect(h.totals.withdrawals).toBe("100.00");
   });
 });
+
+describe("crypto withdrawals", () => {
+  const USDT = { network: "TRC20", address: "TLsV52sRDL79HXGGm9yzwKibb6BeruhUzy", confirmAddress: "TLsV52sRDL79HXGGm9yzwKibb6BeruhUzy" };
+  let order = 0;
+  /** A credited deposit on `accountId`: by crypto (credit in USDT) or by UPI. */
+  const deposit = (t: ReturnType<typeof setupTest>, accountId: string, method: "crypto" | "upi", credit: string) =>
+    t.run(async (ctx) => {
+      await ctx.db.insert("payments", {
+        accountId: accountId as never,
+        plan: "funds",
+        amount: Math.round(Number(credit) * 8500),
+        currency: "INR",
+        orderId: `order_${++order}`,
+        status: "paid",
+        paymentId: null,
+        method,
+        paidAt: Date.now(),
+        credit,
+        provider: "upi",
+      });
+    });
+
+  it("checks the address, the confirmation and duplicates", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    expect(await alice.mutation(api.payouts.addCrypto, { ...USDT, confirmAddress: "TX" })).toEqual({ ok: false, message: "The addresses don’t match." });
+    expect(await alice.mutation(api.payouts.addCrypto, { ...USDT, address: "0x12", confirmAddress: "0x12" })).toMatchObject({ ok: false });
+    expect((await alice.mutation(api.payouts.addCrypto, USDT)).ok).toBe(true);
+    expect(await alice.mutation(api.payouts.addCrypto, USDT)).toEqual({ ok: false, message: "This address is already saved." });
+    expect(await t.withIdentity(BOB).query(api.payouts.listCrypto, {})).toEqual([]);
+    expect(await alice.query(api.payouts.listCrypto, {})).toHaveLength(1);
+  });
+
+  it("UPI-only depositors withdraw to a bank account only", async () => {
+    const t = setupTest(modules);
+    await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
+    const acc = await claim(t);
+    const alice = t.withIdentity(ALICE);
+    await deposit(t, acc, "upi", "100.00");
+    expect(await alice.query(api.payouts.routes, {})).toEqual({ bank: true, crypto: false, cryptoMax: null });
+    const w = await alice.mutation(api.payouts.addCrypto, USDT);
+    if (!w.ok) throw new Error(w.message);
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "50", cryptoPayoutId: w.id })).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+  });
+
+  it("crypto-only depositors withdraw to a USDT address only, any amount", async () => {
+    const t = setupTest(modules);
+    await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
+    const acc = await claim(t);
+    const alice = t.withIdentity(ALICE);
+    await deposit(t, acc, "crypto", "60.00");
+    expect(await alice.query(api.payouts.routes, {})).toEqual({ bank: false, crypto: true, cryptoMax: null });
+    const bank = await alice.mutation(api.payouts.add, BANK);
+    if (!bank.ok) throw new Error(bank.message);
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "50", payoutAccountId: bank.id })).toMatchObject({ ok: false, code: "INVALID_REQUEST" });
+    const w = await alice.mutation(api.payouts.addCrypto, USDT);
+    if (!w.ok) throw new Error(w.message);
+    // More than was deposited is fine: it's all crypto money (profits included).
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "80", cryptoPayoutId: w.id })).toEqual({ ok: true });
+    const row = await t.run(async (ctx) => ctx.db.query("ledger").order("desc").first());
+    expect(row).toMatchObject({ type: "WITHDRAWAL", amount: "-80.00", withdrawal: "pending", cryptoPayout: { network: "TRC20", address: USDT.address } });
+    expect(row?.inr).toBeUndefined();
+    // The admin queue shows the address.
+    const { as } = await asAdmin(t, "finance");
+    const [q] = await as.query(api.admin.withdrawals.queue, { view: "review" });
+    expect(q).toMatchObject({ amount: "80.00", payout: null, cryptoPayout: { network: "TRC20", address: USDT.address } });
+  });
+
+  it("mixed depositors: USDT up to what they deposited in USDT, the rest to the bank", async () => {
+    const t = setupTest(modules);
+    await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
+    const acc = await claim(t);
+    const alice = t.withIdentity(ALICE);
+    await deposit(t, acc, "upi", "100.00");
+    await deposit(t, acc, "crypto", "70.00");
+    expect(await alice.query(api.payouts.routes, {})).toEqual({ bank: true, crypto: true, cryptoMax: "70.00" });
+    const w = await alice.mutation(api.payouts.addCrypto, USDT);
+    if (!w.ok) throw new Error(w.message);
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "71", cryptoPayoutId: w.id })).toMatchObject({ ok: false, message: expect.stringContaining("up to $70.00") });
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "50", cryptoPayoutId: w.id })).toEqual({ ok: true });
+    expect((await alice.query(api.payouts.routes, {})).cryptoMax).toBe("20.00");
+    // A rejected crypto withdrawal gives the allowance back.
+    const { as } = await asAdmin(t, "finance");
+    const [q] = await as.query(api.admin.withdrawals.queue, { view: "review" });
+    await as.mutation(api.admin.withdrawals.reject, { id: q!.id, reason: "Wrong network" });
+    expect((await alice.query(api.payouts.routes, {})).cryptoMax).toBe("70.00");
+    // The bank stays open for any amount.
+    const bank = await alice.mutation(api.payouts.add, BANK);
+    if (!bank.ok) throw new Error(bank.message);
+    expect(await alice.mutation(api.accounts.withdraw, { accountId: acc, amount: "120", payoutAccountId: bank.id })).toEqual({ ok: true });
+  });
+});

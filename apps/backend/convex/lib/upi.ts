@@ -35,15 +35,10 @@ export function usdToInr(usd: string, rate: string): string {
   return (Math.floor(Number(usd) * Number(rate) * 100 + 1e-6) / 100).toFixed(2);
 }
 
-/** Smallest deposit, in dollars credited; the rupee minimum follows the deposit rate. */
+/** Default smallest deposit, in dollars credited; the rupee minimum follows the deposit rate. An admin can set a client's own (lib/clientLimits.ts). */
 export const DEPOSIT_MIN_USD = 25;
-/** Smallest withdrawal, in dollars. */
+/** Default smallest withdrawal, in dollars. An admin can set a client's own (lib/clientLimits.ts). */
 export const WITHDRAW_MIN_USD = 50;
-
-/** Fewest whole rupees that credit at least DEPOSIT_MIN_USD at this rate. */
-export function minDepositInr(rate: string): number {
-  return Math.ceil(DEPOSIT_MIN_USD * Number(rate) - 1e-9);
-}
 
 /** Unsubmitted UPI orders expire after this long. */
 export const UPI_ORDER_TTL_MS = 24 * 3600_000;
@@ -159,6 +154,17 @@ export function cleanCryptoDeposit(c: { network: string; address: string }): { o
   const valid = network === "TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address) : /^0x[0-9a-fA-F]{40}$/.test(address);
   if (!valid) return { ok: false, message: network === "TRC20" ? "A TRC20 address starts with T and is 34 characters." : "A BEP20 / ERC20 address starts with 0x and is 42 characters." };
   return { ok: true, crypto: { network, address } };
+}
+
+/** Checks and tidies a USDT address (with its network) a user withdraws to. Same rules as the deposit address. */
+export function cleanCryptoAddress(c: { network: string; address: string }): { ok: true; wallet: { network: string; address: string } } | { ok: false; message: string } {
+  const r = cleanCryptoDeposit(c);
+  return r.ok ? { ok: true, wallet: r.crypto } : r;
+}
+
+/** "USDT TRC20 TLsV…uhUzy": how a crypto payout address is named in notes and notices. */
+export function cryptoPayoutLabel(w: { network: string; address: string }): string {
+  return `USDT ${w.network} ${w.address.slice(0, 4)}…${w.address.slice(-5)}`;
 }
 
 /** A transaction hash: 64 hex characters, with or without 0x. Stored lowercase with 0x stripped, so a repeat is caught. */

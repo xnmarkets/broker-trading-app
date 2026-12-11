@@ -25,7 +25,7 @@ const ACCOUNT_NO_RE = /^\d{9,18}$/;
 /** "SBIN ••9012": enough to recognise the account without showing the whole number. */
 export const payoutShort = (a: Pick<PayoutAccount, 'ifsc' | 'accountNumber'>) => `${a.ifsc.slice(0, 4)} ••${a.accountNumber.slice(-4)}`;
 
-function Field({ label, error, ...rest }: TextInputProps & { label: string; error?: string | null }) {
+export function Field({ label, error, ...rest }: TextInputProps & { label: string; error?: string | null }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ marginBottom: space.md }}>

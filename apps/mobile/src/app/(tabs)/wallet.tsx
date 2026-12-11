@@ -22,6 +22,11 @@ import {
 } from "@/components/BankAccounts";
 import { ConnectionBanner } from "@/components/chrome";
 import { CryptoDeposit } from "@/components/CryptoDeposit";
+import {
+  AddCryptoAddressForm,
+  CryptoAddressPicker,
+  cryptoShort,
+} from "@/components/CryptoAddresses";
 import { KycNotice } from "@/components/KycNotice";
 import {
   ManageOrderSheet,
@@ -113,13 +118,19 @@ export default function Wallet() {
   const [hidden, setHidden] = useState(false);
   const [tab, setTab] = useState<"open" | "pending">("open");
   const [symbol, setSymbol] = useState<string | null>(null);
-  /** Deposit amount in whole rupees: exactly what the user pays over UPI. */
-  const [amount, setAmount] = useState("2500");
+  /** Deposit amount in dollars; the rupees to pay are worked out at the admin-set rate. */
+  const [amount, setAmount] = useState("50");
   const [withdrawAmount, setWithdrawAmount] = useState("");
   /** The bank account picked in the Withdraw sheet; null = the newest saved one. */
   const [payoutId, setPayoutId] = useState<string | null>(null);
   /** True while the Withdraw sheet shows the add-a-bank-account form. */
   const [addingBank, setAddingBank] = useState(false);
+  /** Bank or USDT, for users allowed both (see payouts.routes). */
+  const [withdrawMethod, setWithdrawMethod] = useState<"bank" | "crypto">("bank");
+  /** The USDT address picked in the Withdraw sheet; null = the newest saved one. */
+  const [cryptoPayoutId, setCryptoPayoutId] = useState<string | null>(null);
+  /** True while the Withdraw sheet shows the add-a-USDT-address form. */
+  const [addingCrypto, setAddingCrypto] = useState(false);
   /** The wallet a withdrawal is taken from; null = the default (the Fiat Wallet). */
   const [withdrawFromId, setWithdrawFromId] = useState<string | null>(null);
   const [pickingFrom, setPickingFrom] = useState(false);
@@ -132,7 +143,6 @@ export default function Wallet() {
   const [manageOrder, setManageOrder] = useState<string | null>(null);
   /** The type the next wallet opens as; the sheet resets it to Standard each time it opens. */
   const [newType, setNewType] = useState<AccountType>("standard");
-  const depositInfo = useQuery(api.billing.depositInfo);
   const kyc = useKyc();
   const kycBlocked = kyc?.blocked === true;
 
@@ -142,6 +152,11 @@ export default function Wallet() {
   // Deposits and withdrawals move cash, which lives in the fiat wallet; trading wallets are funded
   // by transfer. Before the user's fiat wallet has loaded, fall back to the wallet in hand.
   const cashId = fiat?.id ?? accountId;
+  // Limits can be set per client by an admin, so ask for the ones on this client's cash wallet.
+  const depositInfo = useQuery(
+    api.billing.depositInfo,
+    cashId ? { accountId: cashId } : {},
+  );
 
   // UPI deposits waiting for a UTR or for review (they're credited once an admin confirms them).
   const cashStatus = useQuery(
@@ -166,6 +181,7 @@ export default function Wallet() {
     if (s === "withdraw") {
       setWithdrawAmount("");
       setAddingBank(false);
+      setAddingCrypto(false);
       setWithdrawFromId(null);
     }
     // Opening a wallet starts from the default type each time, rather than the last one picked.
@@ -206,20 +222,31 @@ export default function Wallet() {
   };
 
   const isAmount = (v: string) => /^\d+(\.\d{1,2})?$/.test(v) && Number(v) > 0;
-  const depositInr = /^\d+$/.test(amount) ? Number(amount) : null;
+  const depositRate = depositInfo ? Number(depositInfo.inrPerUsd) : null;
+  const depositUsd = isAmount(amount) ? Number(amount) : null;
+  /** Whole rupees to pay for the dollars entered, rounded up so the credit never falls short. */
+  const depositInr =
+    depositUsd !== null && depositRate
+      ? Math.ceil(depositUsd * depositRate - 1e-9)
+      : null;
+  /** Largest dollar amount the rupee cap allows. */
+  const depositMaxUsd =
+    depositInfo && depositRate
+      ? Math.floor((depositInfo.maxInr / depositRate) * 100 + 1e-9) / 100
+      : null;
   const depositError =
-    !depositInfo || depositInr === null
+    !depositInfo || depositUsd === null || depositInr === null
       ? null
-      : depositInr < depositInfo.minInr
+      : depositUsd < depositInfo.minUsd || depositInr < depositInfo.minInr
         ? `Minimum deposit is $${depositInfo.minUsd} (${inr(depositInfo.minInr * 100)})`
         : depositInr > depositInfo.maxInr
-          ? `Maximum deposit is ${inr(depositInfo.maxInr * 100)}`
+          ? `Maximum deposit is ${depositMaxUsd !== null ? usd(String(depositMaxUsd)) : ""} (${inr(depositInfo.maxInr * 100)})`
           : null;
   const validAmount =
     depositInfo?.enabled === true &&
     depositInr !== null &&
     depositError === null;
-  /** What the user pays, in paise: exactly the rupees in the box. */
+  /** What the user pays, in paise. */
   const depositPaise = depositInr !== null ? depositInr * 100 : null;
   /** What gets credited, at the admin-set rate, rounded down to the cent (the server does the same). */
   const depositCredit =
@@ -236,7 +263,7 @@ export default function Wallet() {
     if (!cashId || !validAmount) throw new Error("Enter an amount.");
     const res = await convex.action(api.billing.createUpiDepositOrder, {
       accountId: cashId,
-      amount,
+      amount: String(depositInr),
     });
     if (!res.ok) throw new Error(res.message);
     return res;
@@ -269,8 +296,33 @@ export default function Wallet() {
     payouts?.find((p) => p.id === payoutId) ??
     payouts?.[payouts.length - 1] ??
     null;
+  // Where the user may withdraw to depends on how they deposited: crypto deposits go back out as
+  // USDT (up to what was deposited in USDT, if they also paid by UPI), UPI / bank ones to a bank.
+  const routes = useQuery(api.payouts.routes, isDemo ? "skip" : {});
+  const cryptoPayouts = useQuery(
+    api.payouts.listCrypto,
+    isDemo || !routes?.crypto ? "skip" : {},
+  );
+  const method: "bank" | "crypto" =
+    routes && !routes.bank ? "crypto" : routes?.crypto ? withdrawMethod : "bank";
+  const isCryptoOut = method === "crypto";
+  const cryptoPayout =
+    cryptoPayouts?.find((w) => w.id === cryptoPayoutId) ??
+    cryptoPayouts?.[cryptoPayouts.length - 1] ??
+    null;
   // Bank details are saved once and picked from then on; the form opens only when the user asks.
-  const showBankForm = addingBank;
+  const showBankForm = addingBank && !isCryptoOut;
+  const showCryptoForm = addingCrypto && isCryptoOut;
+  const showForm = showBankForm || showCryptoForm;
+  const destinations = isCryptoOut ? cryptoPayouts : payouts;
+  const destination = isCryptoOut ? cryptoPayout : payout;
+  const destinationShort = isCryptoOut
+    ? cryptoPayout
+      ? cryptoShort(cryptoPayout)
+      : "USDT"
+    : payout
+      ? payoutShort(payout)
+      : "bank";
 
   // A withdrawal can come straight out of any live wallet: the Fiat Wallet (its balance) or a
   // trading wallet (its free margin), so the user needn't transfer to the Fiat Wallet first.
@@ -283,14 +335,28 @@ export default function Wallet() {
     fiat ??
     withdrawSources[0] ??
     null;
-  const maxWithdraw = withdrawFrom?.available ?? "0.00";
+  const walletAvailable = withdrawFrom?.available ?? "0.00";
+  // A USDT withdrawal is also capped at what's left of the user's USDT deposits (mixed depositors).
+  const maxWithdraw =
+    isCryptoOut && routes?.cryptoMax != null && dec(routes.cryptoMax).lt(walletAvailable)
+      ? routes.cryptoMax
+      : walletAvailable;
   const overWithdraw =
     isAmount(withdrawAmount) && dec(withdrawAmount).gt(maxWithdraw);
   const minWithdraw = String(depositInfo?.minWithdrawUsd ?? 50);
   const underWithdraw =
     isAmount(withdrawAmount) && dec(withdrawAmount).lt(minWithdraw);
+  const maxWithdrawLimit =
+    depositInfo?.maxWithdrawUsd != null ? String(depositInfo.maxWithdrawUsd) : null;
+  const aboveWithdrawLimit =
+    isAmount(withdrawAmount) &&
+    maxWithdrawLimit !== null &&
+    dec(withdrawAmount).gt(maxWithdrawLimit);
   const validWithdraw =
-    isAmount(withdrawAmount) && !overWithdraw && !underWithdraw;
+    isAmount(withdrawAmount) &&
+    !overWithdraw &&
+    !underWithdraw &&
+    !aboveWithdrawLimit;
   /** Rupee value of the withdrawal at the admin-set rate, rounded down to the paisa (the server does the same). */
   const withdrawInr =
     depositInfo && isAmount(withdrawAmount)
@@ -741,20 +807,27 @@ export default function Wallet() {
                 network={depositInfo.crypto.network}
                 address={depositInfo.crypto.address}
                 qrUrl={depositInfo.cryptoQrUrl ?? null}
-                minUsd={depositInfo.minUsd}
+                minUsd={depositInfo.cryptoMinUsd ?? depositInfo.minUsd}
+                maxUsd={depositInfo.cryptoMaxUsd ?? null}
                 onSubmitted={() => setSheet(null)}
               />
             ) : (
             <>
             <AmountPicker
               presets={[]}
-              currency="₹"
+              currency="$"
               value={amount}
-              onChange={(v) => setAmount(v.replace(/\..*/, ""))}
-              label="Enter amount"
+              onChange={(v) => {
+                // Dollars with at most two decimals.
+                const [whole, ...rest] = v.split(".");
+                setAmount(
+                  rest.length ? `${whole}.${rest.join("").slice(0, 2)}` : whole,
+                );
+              }}
+              label="Enter amount (USD)"
               hint={
                 depositInfo
-                  ? `Min $${depositInfo.minUsd} (${inr(depositInfo.minInr * 100)}) · Max ${inr(depositInfo.maxInr * 100)} · ₹${depositInfo.inrPerUsd} = $1`
+                  ? `Min $${depositInfo.minUsd}${depositMaxUsd !== null ? ` · Max ${usd(String(depositMaxUsd))}` : ""} · $1 = ₹${depositInfo.inrPerUsd}`
                   : undefined
               }
             />
@@ -783,6 +856,23 @@ export default function Wallet() {
                   style={[
                     styles.availRow,
                     { marginTop: space.lg, marginBottom: 0 },
+                  ]}
+                >
+                  <Txt v="small">You pay</Txt>
+                  <Txt
+                    style={{
+                      fontFamily: font.monoBold,
+                      fontSize: 15,
+                      color: colors.text,
+                    }}
+                  >
+                    {inr(depositPaise)}
+                  </Txt>
+                </View>
+                <View
+                  style={[
+                    styles.availRow,
+                    { marginTop: space.sm, marginBottom: 0 },
                   ]}
                 >
                   <Txt v="small">You get</Txt>
@@ -845,28 +935,38 @@ export default function Wallet() {
       <Sheet
         visible={sheet === "withdraw"}
         onClose={() => setSheet(null)}
-        title={showBankForm ? "Add bank account" : "Withdraw"}
-        subtitle={
+        title={
           showBankForm
+            ? "Add bank account"
+            : showCryptoForm
+              ? "Add USDT address"
+              : "Withdraw"
+        }
+        subtitle={
+          showForm
             ? "Where your withdrawals are sent"
             : `Taken from ${withdrawFrom ? walletLabel(withdrawFrom) : "your wallet"}`
         }
         footer={
-          showBankForm || payouts === undefined ? undefined : (
+          showForm || destinations === undefined || routes === undefined ? undefined : (
             <Button
               title={
-                !payout && payouts
-                  ? "Add a bank account to withdraw"
+                !destination && destinations
+                  ? isCryptoOut
+                    ? "Add a USDT address to withdraw"
+                    : "Add a bank account to withdraw"
                   : validWithdraw
-                  ? `Withdraw ${usd(withdrawAmount)} to ${payout ? payoutShort(payout) : "bank"}`
+                  ? `Withdraw ${usd(withdrawAmount)} to ${destinationShort}`
                   : overWithdraw
                     ? "Amount exceeds available"
                     : underWithdraw
                       ? `Minimum withdrawal is ${usd(minWithdraw)}`
-                      : "Enter an amount"
+                      : aboveWithdrawLimit && maxWithdrawLimit !== null
+                        ? `Maximum withdrawal is ${usd(maxWithdrawLimit)}`
+                        : "Enter an amount"
               }
               size="lg"
-              disabled={!validWithdraw || !withdrawFrom || !payout}
+              disabled={!validWithdraw || !withdrawFrom || !destination}
               loading={busy}
               onPress={() =>
                 run(
@@ -874,16 +974,41 @@ export default function Wallet() {
                     convex.mutation(api.accounts.withdraw, {
                       accountId: withdrawFrom!.id,
                       amount: withdrawAmount,
-                      payoutAccountId: payout!.id,
+                      ...(isCryptoOut
+                        ? { cryptoPayoutId: cryptoPayout!.id }
+                        : { payoutAccountId: payout!.id }),
                     }),
-                  `Withdrawal of ${usd(withdrawAmount)} to ${payoutShort(payout!)} requested. It shows as Pending until we send it.`,
+                  `Withdrawal of ${usd(withdrawAmount)} to ${destinationShort} requested. It shows as Pending until we send it.`,
                 )
               }
             />
           )
         }
       >
-        {showBankForm ? (
+        {showCryptoForm ? (
+          <>
+            {cryptoPayouts?.length === 0 ? (
+              <Txt
+                v="small"
+                style={{
+                  marginBottom: space.lg,
+                  fontSize: 12.5,
+                  lineHeight: 18,
+                }}
+              >
+                Add the USDT address you want to withdraw to. You get 1 USDT
+                for every $1 withdrawn.
+              </Txt>
+            ) : null}
+            <AddCryptoAddressForm
+              onSaved={(id) => {
+                setCryptoPayoutId(id);
+                setAddingCrypto(false);
+              }}
+              onCancel={() => setAddingCrypto(false)}
+            />
+          </>
+        ) : showBankForm ? (
           <>
             {payouts?.length === 0 ? (
               <Txt
@@ -940,7 +1065,51 @@ export default function Wallet() {
                 Change
               </Txt>
             </Pressable>
-            {payouts ? (
+            {routes?.bank && routes.crypto ? (
+              <Segmented
+                options={[
+                  { value: "bank", label: "Bank account" },
+                  { value: "crypto", label: "Crypto (USDT)" },
+                ]}
+                value={method}
+                onChange={(m) => {
+                  setError(null);
+                  setWithdrawAmount("");
+                  setWithdrawMethod(m);
+                }}
+                style={{ marginBottom: space.lg }}
+              />
+            ) : null}
+            {routes && !routes.bank ? (
+              <Txt
+                v="small"
+                style={{ marginBottom: space.md, fontSize: 12, lineHeight: 17 }}
+              >
+                You deposited by crypto, so withdrawals are sent as USDT.
+              </Txt>
+            ) : null}
+            {isCryptoOut && routes?.bank && routes.cryptoMax != null ? (
+              <Txt
+                v="small"
+                style={{ marginBottom: space.md, fontSize: 12, lineHeight: 17 }}
+              >
+                You can withdraw up to {usd(routes.cryptoMax)} as USDT: what
+                you deposited by crypto. The rest goes to your bank account.
+              </Txt>
+            ) : null}
+            {isCryptoOut ? (
+              cryptoPayouts ? (
+                <View style={{ marginBottom: space.lg }}>
+                  <CryptoAddressPicker
+                    wallets={cryptoPayouts}
+                    selectedId={cryptoPayout?.id ?? null}
+                    onSelect={setCryptoPayoutId}
+                    onAdd={() => setAddingCrypto(true)}
+                    canAdd={cryptoPayouts.length < 5}
+                  />
+                </View>
+              ) : null
+            ) : payouts ? (
               <View style={{ marginBottom: space.lg }}>
                 <BankAccountPicker
                   accounts={payouts}
@@ -974,10 +1143,31 @@ export default function Wallet() {
               hint={
                 dec(maxWithdraw).lt(minWithdraw)
                   ? `The minimum withdrawal is ${usd(minWithdraw)}; you have ${usd(maxWithdraw)} available.`
-                  : `Min ${usd(minWithdraw)}${depositInfo ? ` · $1 = ₹${depositInfo.withdrawInrPerUsd}` : ""}`
+                  : isCryptoOut
+                    ? `Min ${usd(minWithdraw)} · 1 USDT = $1`
+                    : `Min ${usd(minWithdraw)}${depositInfo ? ` · $1 = ₹${depositInfo.withdrawInrPerUsd}` : ""}`
               }
             />
-            {withdrawInr !== null && validWithdraw ? (
+            {isCryptoOut && validWithdraw ? (
+              <View
+                style={[
+                  styles.availRow,
+                  { marginTop: space.lg, marginBottom: 0 },
+                ]}
+              >
+                <Txt v="small">You receive</Txt>
+                <Txt
+                  style={{
+                    fontFamily: font.mono,
+                    fontSize: 13,
+                    color: colors.text,
+                  }}
+                >
+                  {Number(withdrawAmount).toFixed(2)} USDT
+                </Txt>
+              </View>
+            ) : null}
+            {!isCryptoOut && withdrawInr !== null && validWithdraw ? (
               <View
                 style={[
                   styles.availRow,
@@ -1003,7 +1193,9 @@ export default function Wallet() {
               {withdrawFrom && withdrawFrom.kind !== "fiat"
                 ? "From a trading wallet you can withdraw its free margin: margin held by open positions stays. "
                 : ""}
-              The rupee value is worked out at the rate shown.
+              {isCryptoOut
+                ? "USDT is sent on the network of the address you pick."
+                : "The rupee value is worked out at the rate shown."}
             </Txt>
             {error ? (
               <Txt
@@ -1034,6 +1226,7 @@ export default function Wallet() {
         visible={sheet === "transfer"}
         onClose={() => setSheet(null)}
         wallets={wallets}
+        tradingMinUsd={depositInfo?.tradingMinUsd ?? null}
       />
 
       <AccountSwitcherSheet
