@@ -144,7 +144,7 @@ function userColumns(board: Board | undefined): ColumnDef<Row, unknown>[] {
       // A user holds one fiat wallet plus their trading wallets, so each row says which it is.
       cell: ({ row }) => (
         <div className="flex items-center gap-2">
-          <AccountLink id={row.original.id} number={row.original.number} />
+          <AccountLink id={row.original.id} number={row.original.number} name={row.original.name} />
           {row.original.kind === "fiat" ? (
             <Badge variant="outline" className="text-[10px] font-normal">
               Fiat

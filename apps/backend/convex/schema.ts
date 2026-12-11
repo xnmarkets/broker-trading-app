@@ -713,6 +713,8 @@ export default defineSchema({
     bankAccount: v.optional(bankAccountV),
     /** Crypto (USDT) address users can deposit to, e.g. { network: "TRC20", address: "T…" }. Unset = crypto deposits hidden. Set by an admin. */
     cryptoDeposit: v.optional(cryptoDepositV),
+    /** Crypto deposit QR image an admin uploaded, shown instead of the QR the app builds from the address. */
+    cryptoQrId: v.optional(v.id("_storage")),
     /** Deposit exchange rate: rupees per $1 credited, e.g. "85". Unset = 85. Set by an admin. */
     inrPerUsd: v.optional(v.string()),
     /** Withdrawal exchange rate: rupees paid out per $1 withdrawn, e.g. "83". Unset = the deposit rate. Set by an admin. */

@@ -25,7 +25,7 @@ import { kycStateOf } from "../lib/kyc";
 import { loadMarket } from "../lib/market";
 import { accountType, closeReason, kycStatus, ledgerType, notificationKind, paymentStatus, payoutAccountV, pendingType, side, walletKind, withdrawalStatus } from "../schema";
 import { MAX_PAYOUT_ACCOUNTS } from "../payouts";
-import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, invalid, requireAdmin, requireReason } from "./lib";
+import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, clientLookup, invalid, requireAdmin, requireReason } from "./lib";
 import { can } from "./permissions";
 import { pageV } from "./shape";
 
@@ -56,6 +56,8 @@ export const userRowV = v.object({
   kind: walletKind,
   /** The name the user gave this wallet, if any. */
   label: v.union(v.string(), v.null()),
+  /** The owner's KYC full name (newest submission on any of their wallets). Null = never submitted. */
+  name: v.union(v.string(), v.null()),
   phone: v.string(),
   createdAt: v.number(),
   lastSeenAt: v.union(v.number(), v.null()),
@@ -95,13 +97,15 @@ export const positionView = (p: Doc<"positions">) => ({
   openedAt: p.openedAt,
 });
 
-export async function userRow(ctx: QueryCtx, acc: Doc<"accounts">, now: number) {
+/** Pass one `clientLookup(ctx)` when building many rows, so an owner's KYC name is read once. */
+export async function userRow(ctx: QueryCtx, acc: Doc<"accounts">, now: number, client = clientLookup(ctx)) {
   const positions = await positionsOf(ctx, acc._id);
   return {
     id: acc._id,
     number: acc.number,
     kind: acc.kind ?? ("trading" as const),
     label: acc.label ?? null,
+    name: (await client(acc)).name,
     phone: maskPhone(acc.phone),
     createdAt: acc.createdAt ?? Math.floor(acc._creationTime),
     lastSeenAt: acc.lastSeenAt ?? null,
@@ -162,7 +166,8 @@ export const list = query({
       }
       rows.push(acc);
     }
-    return { ...page, page: await Promise.all(rows.map((a) => userRow(ctx, a, now))) };
+    const client = clientLookup(ctx);
+    return { ...page, page: await Promise.all(rows.map((a) => userRow(ctx, a, now, client))) };
   },
 });
 

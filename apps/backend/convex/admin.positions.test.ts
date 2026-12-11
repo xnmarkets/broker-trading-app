@@ -115,7 +115,7 @@ describe("position management (full control)", () => {
     const acc = await claim(t);
     const pos = await openBuy(t, acc, "0.5");
     const { as } = await asAdmin(t, "owner");
-    const res = await as.mutation(api.admin.positions.reverse, { positionId: pos.id, reason: "Wrong side entered by dealer" });
+    const res = await as.mutation(api.admin.positions.reverse, { positionId: pos.id });
     expect(res.newTicket).not.toBe(pos.ticket);
     const rows = await t.run(async (ctx) => ctx.db.query("positions").collect());
     expect(rows).toHaveLength(1);

@@ -44,8 +44,11 @@ export function UpiIdCard() {
   const [payee, setPayee] = useState("");
   const getUploadUrl = useMutation(api.admin.payments.generateQrUploadUrl);
   const setQr = useMutation(api.admin.payments.setUpiQr);
+  const setCryptoQr = useMutation(api.admin.payments.setCryptoQr);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cryptoFileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [cryptoUploading, setCryptoUploading] = useState(false);
   const saveBank = useMutation(api.admin.payments.setBankAccount);
   const [bankOpen, setBankOpen] = useState(false);
   const [bank, setBank] = useState<Bank>(EMPTY_BANK);
@@ -56,24 +59,33 @@ export function UpiIdCard() {
   const cryptoOk = cryptoAddressOk(cryptoNetwork, cryptoAddress.trim());
   const setField = (k: keyof Bank) => (e: React.ChangeEvent<HTMLInputElement>) => setBank((b) => ({ ...b, [k]: e.target.value }));
 
-  const uploadQr = async (file: File) => {
+  /** Uploads a QR image to storage and saves it with `save` (the UPI QR or the crypto QR). */
+  const uploadQrTo = async (
+    file: File,
+    save: (a: { storageId: Id<"_storage"> }) => Promise<null>,
+    setBusy: (b: boolean) => void,
+    input: React.RefObject<HTMLInputElement | null>,
+    done: string,
+  ) => {
     if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) return toast.error("Choose a PNG or JPG image.");
     if (file.size > 5 * 1024 * 1024) return toast.error("The QR image must be 5 MB or smaller.");
-    setUploading(true);
+    setBusy(true);
     try {
       const url = await getUploadUrl();
       const res = await fetch(url, { method: "POST", headers: { "Content-Type": file.type }, body: file });
       if (!res.ok) throw new Error(`Upload failed (${res.status})`);
       const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
-      await setQr({ storageId });
-      toast.success("Payment QR updated");
+      await save({ storageId });
+      toast.success(done);
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
-      setUploading(false);
-      if (fileRef.current) fileRef.current.value = "";
+      setBusy(false);
+      if (input.current) input.current.value = "";
     }
   };
+  const uploadQr = (file: File) => uploadQrTo(file, setQr, setUploading, fileRef, "Payment QR updated");
+  const uploadCryptoQr = (file: File) => uploadQrTo(file, setCryptoQr, setCryptoUploading, cryptoFileRef, "Crypto QR updated");
   const canEdit = me.can("settings.manage");
   const vpaOk = VPA_RE.test(vpa.trim());
   const payeeOk = payee.trim().length >= 2 && payee.trim().length <= 50;
@@ -204,6 +216,31 @@ export function UpiIdCard() {
             </button>
           )}
         </div>
+        {s.crypto && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-3 pl-5 text-xs text-muted-foreground">
+            {s.cryptoQrUrl ? (
+              <a href={s.cryptoQrUrl} target="_blank" rel="noreferrer" title="Open full size">
+                {/* eslint-disable-next-line @next/next/no-img-element -- signed Convex storage URL */}
+                <img src={s.cryptoQrUrl} alt="Crypto deposit QR" className="size-12 rounded border bg-white object-contain" />
+              </a>
+            ) : (
+              <span>Crypto QR: built from the address (upload your exchange&rsquo;s QR to show it instead)</span>
+            )}
+            {canEdit && (
+              <>
+                <input ref={cryptoFileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => e.target.files?.[0] && void uploadCryptoQr(e.target.files[0])} />
+                <Button size="sm" variant="outline" disabled={cryptoUploading} onClick={() => cryptoFileRef.current?.click()}>
+                  {cryptoUploading ? <Loader2 className="animate-spin" /> : <ImageUp />} {s.cryptoQrUrl ? "Replace crypto QR" : "Upload crypto QR"}
+                </Button>
+                {s.cryptoQrUrl && (
+                  <Button size="sm" variant="ghost" disabled={cryptoUploading} onClick={() => void setCryptoQr({ storageId: null }).then(() => toast.success("Crypto QR removed"), (e) => toast.error(errorMessage(e)))}>
+                    <Trash2 /> Remove
+                  </Button>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-3">
         {s.qrUrl ? (
@@ -327,7 +364,7 @@ export function UpiIdCard() {
         open={cryptoOpen}
         onOpenChange={setCryptoOpen}
         title={s.crypto ? "Change the crypto deposit address" : "Add a crypto deposit address"}
-        description="Users see this USDT address (with a QR) under Deposit → Crypto. They send USDT, then submit the amount, transaction hash and a screenshot; you check the hash on the block explorer and approve it here. 1 USDT credits $1."
+        description="Users see this USDT address (with a QR — the one you upload, or one built from the address) under Deposit → Crypto. They send USDT, then submit the amount, transaction hash and a screenshot; you check the hash on the block explorer and approve it here. 1 USDT credits $1."
         preview={cryptoOk ? <>Users will send USDT on <b>{cryptoNetwork}</b> to <b className="font-mono break-all">{cryptoAddress.trim()}</b>.</> : null}
         confirmLabel="Save address"
         disabled={!cryptoOk}

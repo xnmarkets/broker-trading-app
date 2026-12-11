@@ -740,6 +740,7 @@ export default function Wallet() {
                 accountId={cashId}
                 network={depositInfo.crypto.network}
                 address={depositInfo.crypto.address}
+                qrUrl={depositInfo.cryptoQrUrl ?? null}
                 minUsd={depositInfo.minUsd}
                 onSubmitted={() => setSheet(null)}
               />

@@ -10,14 +10,24 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, type Id } from "@/lib/convex";
 import { ago, date } from "@/lib/format";
 
-/** "#51234567" linking to the user; hover previews the account. */
-export function AccountLink({ id, number }: { id: Id<"accounts"> | string; number: string }) {
+/**
+ * "#51234567" linking to the user; hover previews the account. With a `name` (the owner's KYC name),
+ * the link shows the name and the number sits under it.
+ */
+export function AccountLink({ id, number, name }: { id: Id<"accounts"> | string; number: string; name?: string | null }) {
   const [open, setOpen] = useState(false);
   return (
     <HoverCard openDelay={350} onOpenChange={setOpen}>
       <HoverCardTrigger asChild>
         <Link href={`/users/${id}`} onClick={(e) => e.stopPropagation()} className="num font-medium text-foreground underline-offset-4 hover:text-primary hover:underline">
-          #{number}
+          {name ? (
+            <span className="flex flex-col leading-tight">
+              <span className="max-w-[14rem] truncate font-sans">{name}</span>
+              <span className="text-xs font-normal text-muted-foreground">#{number}</span>
+            </span>
+          ) : (
+            <>#{number}</>
+          )}
         </Link>
       </HoverCardTrigger>
       <HoverCardContent className="w-72" align="start">
@@ -34,7 +44,10 @@ function Preview({ number }: { number: string }) {
   return (
     <div className="space-y-2 text-sm">
       <div className="flex items-center justify-between">
-        <span className="num font-semibold">#{u.number}</span>
+        <div className="min-w-0">
+          {u.name && <div className="truncate font-semibold">{u.name}</div>}
+          <span className={u.name ? "num text-xs text-muted-foreground" : "num font-semibold"}>#{u.number}</span>
+        </div>
         <StatusBadge status={u.status} />
       </div>
       <div className="num text-muted-foreground">{u.phone}</div>

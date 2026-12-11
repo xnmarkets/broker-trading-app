@@ -825,11 +825,10 @@ export const emergencyClose = mutation({
  * leg can't open, nothing changes. SL / TP don't carry over (they'd be on the wrong side).
  */
 export const reverse = mutation({
-  args: { positionId: v.id("positions"), reason: v.string() },
+  args: { positionId: v.id("positions") },
   returns: v.object({ closePrice: v.string(), profit: v.string(), newTicket: v.string(), newOpenPrice: v.string() }),
-  handler: async (ctx, { positionId, reason }) => {
+  handler: async (ctx, { positionId }) => {
     const me = await requireAdmin(ctx, "positions.manage");
-    const why = requireReason(reason);
     const p = await positionOr404(ctx, positionId);
     const market = await loadMarket(ctx);
     const t = market.tradable(p.symbol, typeOf(p));
@@ -846,14 +845,12 @@ export const reverse = mutation({
       targetId: p.ticket,
       before: { account: p.accountId, side: p.side, lots: p.lots, openPrice: p.openPrice },
       after: { closePrice: trade.closePrice, profitUsd: trade.profit, newTicket: res.position.ticket, newSide: opposite, newOpenPrice: res.position.openPrice, result: "filled" },
-      reason: why,
     });
     await audit(ctx, me, {
       action: "position.open_reversal",
       targetType: "position",
       targetId: res.position.ticket,
       after: { account: p.accountId, side: opposite, lots: p.lots, openPrice: res.position.openPrice, reverses: p.ticket },
-      reason: why,
     });
     return { closePrice: trade.closePrice, profit: trade.profit, newTicket: res.position.ticket, newOpenPrice: res.position.openPrice };
   },

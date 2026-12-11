@@ -21,12 +21,15 @@ export function CryptoDeposit({
   accountId,
   network,
   address,
+  qrUrl = null,
   minUsd,
   onSubmitted,
 }: {
   accountId: string;
   network: string;
   address: string;
+  /** QR image an admin uploaded; without one, a QR is built from the address. */
+  qrUrl?: string | null;
   minUsd: number;
   onSubmitted?: () => void;
 }) {
@@ -77,9 +80,13 @@ export function CryptoDeposit({
       </Txt>
 
       <View style={styles.qrWrap}>
-        <View style={styles.qrBox}>
-          <QRCode value={address} size={168} backgroundColor="#fff" color="#000" ecl="M" />
-        </View>
+        {qrUrl ? (
+          <Image source={{ uri: qrUrl }} style={styles.qrImage} contentFit="contain" />
+        ) : (
+          <View style={styles.qrBox}>
+            <QRCode value={address} size={168} backgroundColor="#fff" color="#000" ecl="M" />
+          </View>
+        )}
         <Txt selectable style={styles.address}>
           {address}
         </Txt>
@@ -160,6 +167,7 @@ const styles = StyleSheet.create({
   line: { marginTop: 6, lineHeight: 18 },
   qrWrap: { alignItems: 'center', marginTop: space.lg },
   qrBox: { padding: 10, borderRadius: radius.md, backgroundColor: '#fff' },
+  qrImage: { width: 220, height: 220, borderRadius: radius.md, backgroundColor: '#fff' },
   address: { marginTop: space.sm, fontFamily: font.mono, fontSize: 12.5, color: colors.text, textAlign: 'center' },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginTop: space.lg },
   input: {

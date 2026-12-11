@@ -1,8 +1,8 @@
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "../_generated/api";
-import type { Doc } from "../_generated/dataModel";
-import { mutation, query, type QueryCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { recordRefund } from "../lib/aggregates";
 import { formatDay } from "../lib/billing";
 import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
@@ -525,12 +525,14 @@ export const upiSettings = query({
     withdrawRateSet: v.boolean(),
     /** USDT address shown for crypto deposits, or null if crypto deposits are off. */
     crypto: v.union(cryptoDepositV, v.null()),
+    /** Uploaded crypto deposit QR image, or null (the app then builds a QR from the address). */
+    cryptoQrUrl: v.union(v.string(), v.null()),
   }),
   handler: async (ctx) => {
     await requireAdmin(ctx, "payments.view");
     const app = await getAppConfig(ctx);
     const cfg = upiConfig(app);
-    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, bank: app.bankAccount ?? null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), withdrawRateSet: app.withdrawInrPerUsd !== undefined, crypto: app.cryptoDeposit ?? null };
+    return { vpa: cfg?.vpa ?? null, payee: cfg?.payee ?? null, source: upiSource(app), qrUrl: app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null, bank: app.bankAccount ?? null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), withdrawRateSet: app.withdrawInrPerUsd !== undefined, crypto: app.cryptoDeposit ?? null, cryptoQrUrl: app.cryptoQrId ? await ctx.storage.getUrl(app.cryptoQrId) : null };
   },
 });
 
@@ -606,7 +608,10 @@ export const setCryptoDeposit = mutation({
     }
     const doc = await ensureAppConfig(ctx);
     const before = doc.cryptoDeposit ?? null;
-    await ctx.db.patch(doc._id, { cryptoDeposit: next ?? undefined });
+    // Turning crypto deposits off drops the uploaded QR too, so a stale QR can't come back with a new address.
+    const dropQr = !next && doc.cryptoQrId ? doc.cryptoQrId : null;
+    await ctx.db.patch(doc._id, { cryptoDeposit: next ?? undefined, ...(dropQr ? { cryptoQrId: undefined } : {}) });
+    if (dropQr) await ctx.storage.delete(dropQr);
     await audit(ctx, me, {
       action: next ? "config.crypto_deposit" : "config.crypto_deposit_remove",
       targetType: "config",
@@ -629,23 +634,45 @@ export const generateQrUploadUrl = mutation({
   },
 });
 
+/** Checks an uploaded QR image: it exists, is a PNG / JPG / WebP, and is at most 5 MB. */
+async function checkQrUpload(ctx: MutationCtx, storageId: Id<"_storage">) {
+  const meta = await ctx.db.system.get("_storage", storageId);
+  if (!meta) throw invalid("The upload didn't finish. Try again.");
+  if (!meta.contentType || !["image/png", "image/jpeg", "image/webp"].includes(meta.contentType)) throw invalid("Upload the QR as a PNG or JPG image.");
+  if (meta.size > 5 * 1024 * 1024) throw invalid("The QR image must be 5 MB or smaller.");
+}
+
 /** Sets (or, with null, removes) the payment QR image the app shows on the payment card. */
 export const setUpiQr = mutation({
   args: { storageId: v.union(v.id("_storage"), v.null()) },
   returns: v.null(),
   handler: async (ctx, { storageId }) => {
     const me = await requireAdmin(ctx, "settings.manage");
-    if (storageId) {
-      const meta = await ctx.db.system.get("_storage", storageId);
-      if (!meta) throw invalid("The upload didn't finish. Try again.");
-      if (!meta.contentType || !["image/png", "image/jpeg", "image/webp"].includes(meta.contentType)) throw invalid("Upload the QR as a PNG or JPG image.");
-      if (meta.size > 5 * 1024 * 1024) throw invalid("The QR image must be 5 MB or smaller.");
-    }
+    if (storageId) await checkQrUpload(ctx, storageId);
     const doc = await ensureAppConfig(ctx);
     const old = doc.upiQrId;
     await ctx.db.patch(doc._id, { upiQrId: storageId ?? undefined });
     if (old && old !== storageId) await ctx.storage.delete(old);
     await audit(ctx, me, { action: storageId ? "config.upi_qr" : "config.upi_qr_remove", targetType: "config", targetId: "upi" });
+    return null;
+  },
+});
+
+/** Sets (or, with null, removes) the QR image the app shows for crypto deposits. Needs an address set first. */
+export const setCryptoQr = mutation({
+  args: { storageId: v.union(v.id("_storage"), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { storageId }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    const doc = await ensureAppConfig(ctx);
+    if (storageId) {
+      if (!doc.cryptoDeposit) throw invalid("Add the USDT address first, then upload its QR.");
+      await checkQrUpload(ctx, storageId);
+    }
+    const old = doc.cryptoQrId;
+    await ctx.db.patch(doc._id, { cryptoQrId: storageId ?? undefined });
+    if (old && old !== storageId) await ctx.storage.delete(old);
+    await audit(ctx, me, { action: storageId ? "config.crypto_qr" : "config.crypto_qr_remove", targetType: "config", targetId: "crypto_deposit" });
     return null;
   },
 });

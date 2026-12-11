@@ -213,12 +213,14 @@ export const depositInfo = query({
     minWithdrawUsd: v.number(),
     /** USDT address for crypto deposits (1 USDT = $1), or null when an admin hasn't set one. */
     crypto: v.union(cryptoDepositV, v.null()),
+    /** Crypto deposit QR image an admin uploaded, or null (the app builds one from the address). */
+    cryptoQrUrl: v.union(v.string(), v.null()),
   }),
   handler: async (ctx) => {
     const app = await getAppConfig(ctx);
     const upi = upiConfig(app);
     const qrUrl = upi && app.upiQrId ? await ctx.storage.getUrl(app.upiQrId) : null;
-    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: minDepositInr(depositRate(app)), maxInr: DEPOSIT_MAX_INR, minUsd: DEPOSIT_MIN_USD, minWithdrawUsd: WITHDRAW_MIN_USD, crypto: app.cryptoDeposit ?? null };
+    return { enabled: upi !== null, vpa: upi?.vpa ?? null, payee: upi?.payee ?? null, qrUrl, bank: upi ? (app.bankAccount ?? null) : null, inrPerUsd: depositRate(app), withdrawInrPerUsd: withdrawRate(app), minInr: minDepositInr(depositRate(app)), maxInr: DEPOSIT_MAX_INR, minUsd: DEPOSIT_MIN_USD, minWithdrawUsd: WITHDRAW_MIN_USD, crypto: app.cryptoDeposit ?? null, cryptoQrUrl: app.cryptoDeposit && app.cryptoQrId ? await ctx.storage.getUrl(app.cryptoQrId) : null };
   },
 });
 

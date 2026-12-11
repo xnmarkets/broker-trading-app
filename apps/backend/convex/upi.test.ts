@@ -211,7 +211,7 @@ describe("direct UPI", () => {
     const { as } = await asAdmin(t, "admin");
     await expectCode(as.mutation(api.admin.payments.setUpi, { vpa: "not-a-upi-id", payee: "XN Markets" }), "INVALID");
     await as.mutation(api.admin.payments.setUpi, { vpa: "8349418367@ybl", payee: "XN Markets", reason: "PhonePe accepts it" });
-    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, bank: null, inrPerUsd: "85", withdrawInrPerUsd: "85", withdrawRateSet: false, crypto: null });
+    expect(await as.query(api.admin.payments.upiSettings, {})).toEqual({ vpa: "8349418367@ybl", payee: "XN Markets", source: "admin", qrUrl: null, bank: null, inrPerUsd: "85", withdrawInrPerUsd: "85", withdrawRateSet: false, crypto: null, cryptoQrUrl: null });
     expect((await alice.query(api.billing.plans, {})).upi?.vpa).toBe("8349418367@ybl");
     const order = await alice.action(api.billing.createUpiOrder, { accountId, plan: "month" });
     if (!order.ok) throw new Error(order.message);
@@ -239,6 +239,33 @@ describe("direct UPI", () => {
     expect(await t.run(async (ctx) => ctx.storage.getUrl(qr))).toBeNull(); // the old image is deleted
     await as.mutation(api.admin.payments.setUpiQr, { storageId: null });
     expect((await as.query(api.admin.payments.upiSettings, {})).qrUrl).toBeNull();
+  });
+
+  it("an admin uploads a crypto deposit QR; it survives App settings and goes when the address is removed", async () => {
+    const t = setupTest(modules);
+    const alice = t.withIdentity(ALICE);
+    const { as } = await asAdmin(t, "admin");
+    const { as: viewer } = await asAdmin(t, "viewer");
+    const qr = await stored(t, "image/png");
+    // A QR needs an address to go with it.
+    await expectCode(as.mutation(api.admin.payments.setCryptoQr, { storageId: qr }), "INVALID");
+    await as.mutation(api.admin.payments.setCryptoDeposit, { crypto: { network: "TRC20", address: "TLsV52sRDL79HXGGm9yzwKibb6BeruhUzy" } });
+    await expectCode(viewer.mutation(api.admin.payments.setCryptoQr, { storageId: qr }), "FORBIDDEN");
+    await expectCode(as.mutation(api.admin.payments.setCryptoQr, { storageId: await stored(t, "application/pdf") }), "INVALID");
+    expect((await alice.query(api.billing.depositInfo, {})).cryptoQrUrl).toBeNull();
+    await as.mutation(api.admin.payments.setCryptoQr, { storageId: qr });
+    expect((await alice.query(api.billing.depositInfo, {})).cryptoQrUrl).toEqual(expect.any(String));
+    expect((await as.query(api.admin.payments.upiSettings, {})).cryptoQrUrl).toEqual(expect.any(String));
+    const cfg = await as.query(api.admin.content.config, {});
+    await as.mutation(api.admin.content.saveConfig, { config: { ...cfg, couponsEnabled: true } });
+    expect((await alice.query(api.billing.depositInfo, {})).cryptoQrUrl).toEqual(expect.any(String));
+    // Replacing deletes the old image; removing the address removes the QR too.
+    const next = await stored(t, "image/jpeg");
+    await as.mutation(api.admin.payments.setCryptoQr, { storageId: next });
+    expect(await t.run(async (ctx) => ctx.storage.getUrl(qr))).toBeNull();
+    await as.mutation(api.admin.payments.setCryptoDeposit, { crypto: null });
+    expect((await alice.query(api.billing.depositInfo, {})).cryptoQrUrl).toBeNull();
+    expect(await t.run(async (ctx) => ctx.storage.getUrl(next))).toBeNull();
   });
 
   it("the user can close an unpaid or rejected card, but not one under review", async () => {
