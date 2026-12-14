@@ -5,8 +5,8 @@ import { api } from "./_generated/api";
 import { createAccount } from "./lib/engine";
 
 const modules = import.meta.glob("./**/*.*s");
-const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice", phoneNumber: "+919800000001" };
-const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob" };
+const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice", phoneNumber: "+919800000001", fva: [0, -1] };
+const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob", fva: [0, -1] };
 
 describe("accounts and sign-in", () => {
   it("needs a signed-in user to open an account", async () => {

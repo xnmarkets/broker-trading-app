@@ -58,6 +58,32 @@ describe("payout bank accounts", () => {
     expect(row?.note).toContain("Withdrawal to SBIN A/c ••9012");
   });
 
+  it("a withdrawal needs an emailed code entered in the last 10 minutes (Clerk fva claim)", async () => {
+    const t = setupTest(modules);
+    await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
+    const acc = await claim(t);
+    const bank = await t.withIdentity(ALICE).mutation(api.payouts.add, BANK);
+    if (!bank.ok) throw new Error(bank.message);
+    const args = { accountId: acc, amount: "50", payoutAccountId: bank.id };
+    const { fva: _fresh, ...noClaim } = ALICE;
+    for (const who of [noClaim, { ...ALICE, fva: [11, -1] }, { ...ALICE, fva: [-1, -1] }]) {
+      expect(await t.withIdentity(who).mutation(api.accounts.withdraw, args)).toMatchObject({ ok: false, code: "REVERIFY_REQUIRED" });
+    }
+    expect(await t.withIdentity({ ...ALICE, fva: [10, -1] }).mutation(api.accounts.withdraw, args)).toEqual({ ok: true });
+
+    // Convex doesn't pass `fva` through: stepUp.confirm records the time instead.
+    const record = (verifiedAt: number) =>
+      t.run(async (ctx) => {
+        const old = await ctx.db.query("stepUps").collect();
+        for (const r of old) await ctx.db.delete(r._id);
+        await ctx.db.insert("stepUps", { owner: ALICE.tokenIdentifier, verifiedAt });
+      });
+    await record(Date.now() - 11 * 60_000);
+    expect(await t.withIdentity(noClaim).mutation(api.accounts.withdraw, args)).toMatchObject({ code: "REVERIFY_REQUIRED" });
+    await record(Date.now() - 60_000);
+    expect(await t.withIdentity(noClaim).mutation(api.accounts.withdraw, args)).toEqual({ ok: true });
+  });
+
   it("a withdrawal can come straight from a trading wallet, up to its free margin", async () => {
     const t = setupTest(modules);
     await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });

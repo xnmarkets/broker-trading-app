@@ -16,7 +16,7 @@ import {
   transferFunds as transferFundsTx,
   withdrawFunds as withdrawFundsTx,
 } from "./lib/engine";
-import { isAdminToken, ownedAccount, viewerId } from "./lib/auth";
+import { isAdminToken, ownedAccount, recentlyVerified, viewerId } from "./lib/auth";
 import { getAppConfig } from "./lib/appConfig";
 import type { KycState } from "./lib/kyc";
 import { DEPOSIT_PAISE_PER_USD, FUNDS_PLAN } from "./billing";
@@ -382,6 +382,8 @@ export const withdraw = mutation({
     const acc = await ownedAccount(ctx, accountId);
     if (!acc || !acc.owner) return notMine();
     if (acc.demo) return reject("LIVE_ONLY");
+    // Step-up check: money leaves only if the user entered an emailed code in the last few minutes.
+    if (!(await recentlyVerified(ctx))) return reject("REVERIFY_REQUIRED");
     const bad = (message: string) => ({ ok: false as const, code: "INVALID_REQUEST" as const, message });
     if (payoutAccountId && cryptoPayoutId) return bad("Pick one place to withdraw to.");
     const routes = await withdrawRoutes(ctx, acc.owner);

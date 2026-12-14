@@ -38,6 +38,7 @@ export type RejectCode =
   | 'TRADING_PAUSED'
   | 'KYC_REQUIRED'
   | 'LIVE_ONLY'
+  | 'REVERIFY_REQUIRED'
   | 'NOT_FOUND';
 
 export const REJECT_MESSAGES: Record<RejectCode, string> = {
@@ -55,6 +56,7 @@ export const REJECT_MESSAGES: Record<RejectCode, string> = {
   TRADING_PAUSED: 'Trading is paused for this symbol. You can still close open positions',
   KYC_REQUIRED: 'Verify your identity (KYC) to trade',
   LIVE_ONLY: 'Switch to your live account to use this',
+  REVERIFY_REQUIRED: 'Confirm it\'s you with the code we email you',
   NOT_FOUND: 'Not found',
 };
 

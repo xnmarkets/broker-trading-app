@@ -28,6 +28,7 @@ import {
   cryptoShort,
 } from "@/components/CryptoAddresses";
 import { KycNotice } from "@/components/KycNotice";
+import { REVERIFY_CODE_LENGTH, ReverifyCode } from "@/components/ReverifyCode";
 import {
   ManageOrderSheet,
   ManagePositionSheet,
@@ -47,6 +48,7 @@ import { api, convex } from "@/lib/convex";
 import { usd } from "@/lib/format";
 import { useKyc } from "@/lib/kyc";
 import { inr } from "@/lib/pro";
+import { useEmailReverify } from "@/lib/reverify";
 import { useApp } from "@/lib/store";
 import { toast } from "@/lib/toast";
 import {
@@ -139,6 +141,9 @@ export default function Wallet() {
   const [resetTo, setResetTo] = useState("10000");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Emailed-code step before a withdrawal (Clerk reverification); see lib/reverify.ts. */
+  const reverify = useEmailReverify();
+  const [reverifyCode, setReverifyCode] = useState("");
   const [managePos, setManagePos] = useState<string | null>(null);
   const [manageOrder, setManageOrder] = useState<string | null>(null);
   /** The type the next wallet opens as; the sheet resets it to Standard each time it opens. */
@@ -179,6 +184,8 @@ export default function Wallet() {
     if (feature && !requireLive(isDemo, wallets, feature)) return;
     setError(null);
     if (s === "withdraw") {
+      reverify.cancel();
+      setReverifyCode("");
       setWithdrawAmount("");
       setAddingBank(false);
       setAddingCrypto(false);
@@ -213,6 +220,43 @@ export default function Wallet() {
       if (!res.ok) throw new Error(res.message);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       toast({ tone: "success", title: msg });
+      setSheet(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Records a recent code entry (if any), then sends the withdrawal. If the server wants a recent email code
+   * (REVERIFY_REQUIRED), emails one and shows the code step; with `code`, checks it first and retries.
+   */
+  const submitWithdraw = async (code?: string) => {
+    if (!withdrawFrom || !destination) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (code) await reverify.verify(code);
+      await reverify.confirm();
+      const res = await convex.mutation(api.accounts.withdraw, {
+        accountId: withdrawFrom.id,
+        amount: withdrawAmount,
+        ...(isCryptoOut
+          ? { cryptoPayoutId: cryptoPayout!.id }
+          : { payoutAccountId: payout!.id }),
+      });
+      if (!res.ok && res.code === "REVERIFY_REQUIRED" && !code) {
+        setReverifyCode("");
+        await reverify.sendCode();
+        return;
+      }
+      if (!res.ok) throw new Error(res.message);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      toast({
+        tone: "success",
+        title: `Withdrawal of ${usd(withdrawAmount)} to ${destinationShort} requested. It shows as Pending until we send it.`,
+      });
       setSheet(null);
     } catch (e) {
       setError((e as Error).message);
@@ -936,19 +980,32 @@ export default function Wallet() {
         visible={sheet === "withdraw"}
         onClose={() => setSheet(null)}
         title={
-          showBankForm
+          reverify.sentTo
+            ? "Confirm it's you"
+            : showBankForm
             ? "Add bank account"
             : showCryptoForm
               ? "Add USDT address"
               : "Withdraw"
         }
         subtitle={
-          showForm
+          reverify.sentTo
+            ? `Withdrawing ${usd(withdrawAmount)} to ${destinationShort}`
+            : showForm
             ? "Where your withdrawals are sent"
             : `Taken from ${withdrawFrom ? walletLabel(withdrawFrom) : "your wallet"}`
         }
         footer={
-          showForm || destinations === undefined || routes === undefined ? undefined : (
+          reverify.sentTo ? (
+            <Button
+              title="Verify and withdraw"
+              size="lg"
+              icon="checkmark"
+              disabled={reverifyCode.length !== REVERIFY_CODE_LENGTH}
+              loading={busy}
+              onPress={() => void submitWithdraw(reverifyCode)}
+            />
+          ) : showForm || destinations === undefined || routes === undefined ? undefined : (
             <Button
               title={
                 !destination && destinations
@@ -968,24 +1025,40 @@ export default function Wallet() {
               size="lg"
               disabled={!validWithdraw || !withdrawFrom || !destination}
               loading={busy}
-              onPress={() =>
-                run(
-                  () =>
-                    convex.mutation(api.accounts.withdraw, {
-                      accountId: withdrawFrom!.id,
-                      amount: withdrawAmount,
-                      ...(isCryptoOut
-                        ? { cryptoPayoutId: cryptoPayout!.id }
-                        : { payoutAccountId: payout!.id }),
-                    }),
-                  `Withdrawal of ${usd(withdrawAmount)} to ${destinationShort} requested. It shows as Pending until we send it.`,
-                )
-              }
+              onPress={() => void submitWithdraw()}
             />
           )
         }
       >
-        {showCryptoForm ? (
+        {reverify.sentTo ? (
+          <>
+            <ReverifyCode
+              sentTo={reverify.sentTo}
+              code={reverifyCode}
+              onChange={setReverifyCode}
+              onComplete={(c) => void submitWithdraw(c)}
+              onResend={async () => {
+                setError(null);
+                try {
+                  await reverify.sendCode();
+                } catch (e) {
+                  setError((e as Error).message);
+                }
+              }}
+              onBack={() => {
+                setError(null);
+                setReverifyCode("");
+                reverify.cancel();
+              }}
+              busy={busy}
+            />
+            {error ? (
+              <Txt v="small" color={colors.down} style={{ marginTop: space.md }}>
+                {error}
+              </Txt>
+            ) : null}
+          </>
+        ) : showCryptoForm ? (
           <>
             {cryptoPayouts?.length === 0 ? (
               <Txt

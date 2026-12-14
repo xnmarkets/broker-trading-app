@@ -51,6 +51,7 @@ import type * as lib_appConfig from "../lib/appConfig.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_billing from "../lib/billing.js";
 import type * as lib_candles from "../lib/candles.js";
+import type * as lib_clerkJwt from "../lib/clerkJwt.js";
 import type * as lib_clientLimits from "../lib/clientLimits.js";
 import type * as lib_config from "../lib/config.js";
 import type * as lib_engine from "../lib/engine.js";
@@ -69,6 +70,7 @@ import type * as lib_withdrawRoutes from "../lib/withdrawRoutes.js";
 import type * as market from "../market.js";
 import type * as payouts from "../payouts.js";
 import type * as presence from "../presence.js";
+import type * as stepUp from "../stepUp.js";
 import type * as support from "../support.js";
 import type * as trading from "../trading.js";
 
@@ -122,6 +124,7 @@ declare const fullApi: ApiFromModules<{
   "lib/auth": typeof lib_auth;
   "lib/billing": typeof lib_billing;
   "lib/candles": typeof lib_candles;
+  "lib/clerkJwt": typeof lib_clerkJwt;
   "lib/clientLimits": typeof lib_clientLimits;
   "lib/config": typeof lib_config;
   "lib/engine": typeof lib_engine;
@@ -140,6 +143,7 @@ declare const fullApi: ApiFromModules<{
   market: typeof market;
   payouts: typeof payouts;
   presence: typeof presence;
+  stepUp: typeof stepUp;
   support: typeof support;
   trading: typeof trading;
 }>;

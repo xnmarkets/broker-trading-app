@@ -1034,6 +1034,16 @@ export default defineSchema({
     address: v.string(),
   }).index("by_owner", ["owner"]),
 
+  /**
+   * Last time each app user re-entered an emailed sign-in code (Clerk reverification), as proven
+   * by a signed Clerk session token (stepUp.confirm). Withdrawals need one within the last few
+   * minutes (lib/auth.ts recentlyVerified).
+   */
+  stepUps: defineTable({
+    owner: v.string(),
+    verifiedAt: v.number(),
+  }).index("by_owner", ["owner"]),
+
   /** Small shared state: the provider REST rate gate. */
   kv: defineTable({
     key: v.string(),

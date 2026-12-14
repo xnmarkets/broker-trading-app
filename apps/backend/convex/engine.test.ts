@@ -11,8 +11,8 @@ const RUNNER = "test-runner";
 
 /** A test client signed in as one user. */
 type T = ReturnType<ReturnType<typeof setupTest>["withIdentity"]>;
-const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice", phoneNumber: "+919800000001" };
-const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob" };
+const ALICE = { tokenIdentifier: "https://clerk.test|user_alice", subject: "user_alice", phoneNumber: "+919800000001", fva: [0, -1] };
+const BOB = { tokenIdentifier: "https://clerk.test|user_bob", subject: "user_bob", fva: [0, -1] };
 
 /** Board with marked-up client quotes that are live right now. */
 async function seed(t: T, quotes: Record<string, [string, string]>) {

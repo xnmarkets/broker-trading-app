@@ -13,8 +13,8 @@ import { approveKyc, fund, setupTest } from "./setup";
 export const ADMIN_ISSUER = "https://admin.clerk.test";
 export const APP_ISSUER = "https://clerk.test";
 
-export const ALICE = { issuer: APP_ISSUER, tokenIdentifier: `${APP_ISSUER}|user_alice`, subject: "user_alice", phoneNumber: "+919812345210" };
-export const BOB = { issuer: APP_ISSUER, tokenIdentifier: `${APP_ISSUER}|user_bob`, subject: "user_bob", phoneNumber: "+919800000002" };
+export const ALICE = { issuer: APP_ISSUER, tokenIdentifier: `${APP_ISSUER}|user_alice`, subject: "user_alice", phoneNumber: "+919812345210", fva: [0, -1] };
+export const BOB = { issuer: APP_ISSUER, tokenIdentifier: `${APP_ISSUER}|user_bob`, subject: "user_bob", phoneNumber: "+919800000002", fva: [0, -1] };
 
 export type T = ReturnType<typeof setupTest>;
 export type As = ReturnType<T["withIdentity"]>;
