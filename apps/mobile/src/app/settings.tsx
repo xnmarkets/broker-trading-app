@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 import { useQuery } from 'convex/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ACCOUNT_TYPE_INFO, KYC_STATUS_LABEL } from '@protrade/shared';
 import { goBack } from '@/lib/nav';
@@ -54,7 +54,6 @@ export default function Settings() {
   const insets = useSafeAreaInsets();
   const account = useApp((s) => s.account);
   const status = useApp((s) => s.status);
-  const conn = useApp((s) => s.conn);
   const { signOut } = useClerk();
   const { user } = useUser();
   const email = user?.primaryEmailAddress?.emailAddress ?? null;
@@ -85,7 +84,6 @@ export default function Settings() {
     return () => clearTimeout(t);
   }, [focus, leverageY]);
   const cfg = useQuery(api.config.public);
-  const isAllTick = status?.provider === 'alltick';
   const version = Constants.expoConfig?.version ?? '1.0.0';
 
   return (
@@ -167,36 +165,8 @@ export default function Settings() {
         </View>
 
         <Section title="Market data">
-          <Item label="Source" value={isAllTick ? 'AllTick' : 'Simulated feed'} />
-          <Item
-            label="Live stream"
-            right={
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: conn === 'online' && status?.connected ? colors.up : colors.down }} />
-                <Txt style={{ fontFamily: font.mono, fontSize: 13, color: colors.textDim }}>
-                  {conn === 'online' ? (status?.connected ? 'Connected' : 'Provider down') : 'Offline'}
-                </Txt>
-              </View>
-            }
-          />
-          {isAllTick ? (
-            <>
-              <Item label="Plan" value={status!.plan} />
-              <Item label="Streaming" value={`${status!.liveSymbols.length} / ${status!.maxLiveSymbols ?? '∞'} symbols`} />
-              <Item label="API calls today" value={`${status!.restCallsToday ?? 0} / ${status!.restDailyLimit ?? '∞'}`} />
-            </>
-          ) : null}
-          <Item
-            label={isAllTick ? 'Data sourced by AllTick' : 'Get real prices from AllTick'}
-            onPress={() => void Linking.openURL('https://alltick.co')}
-            last
-          />
+          <Item label="Plan" value={pro.loading ? '…' : pro.active ? 'XN Markets Pro' : 'Free'} last />
         </Section>
-        {status?.liveSymbols.length ? (
-          <Txt v="small" style={{ marginTop: space.sm, marginLeft: 4, fontSize: 11.5 }}>
-            Streaming now: {status.liveSymbols.join(', ')}
-          </Txt>
-        ) : null}
 
         {__DEV__ && status?.provider === 'mock' ? (
           <Section title="Testing">

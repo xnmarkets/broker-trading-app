@@ -13,6 +13,9 @@ export interface BoardQuote {
   ask: string;
   /** Zero Spread and Raw Spread account quotes. Missing on quotes stored before account types. */
   tiers?: { zero: { bid: string; ask: string }; raw: { bid: string; ask: string } };
+  /** Provider (market) prices before markup. Missing on quotes stored before this was recorded. */
+  rawBid?: string;
+  rawAsk?: string;
   /** Provider tick time (ms). */
   ts: number;
   /** Server time the quote was stored (ms). */
@@ -90,6 +93,7 @@ export function quoteFromBoard(
     symbol: spec.symbol,
     bid: t.bid,
     ask: t.ask,
+    ...(q.rawBid ? { rawBid: q.rawBid } : {}),
     ts: q.ts,
     state: feedStateOf(spec, board, now),
     changePct: prev && !dec(prev).isZero() ? dec(q.bid).minus(prev).div(prev).mul(100).toFixed(2) : null,

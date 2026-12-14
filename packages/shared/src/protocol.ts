@@ -14,6 +14,8 @@ export interface Quote {
   symbol: string;
   bid: string;
   ask: string;
+  /** Market bid before markup, which candles are built on. Missing when the board doesn't have it. */
+  rawBid?: string;
   /** Tick time (ms) of the last valid quote. */
   ts: number;
   state: FeedState;

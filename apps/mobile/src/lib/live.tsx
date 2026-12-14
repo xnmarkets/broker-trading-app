@@ -117,7 +117,7 @@ function snapshot(acct: AccountRow, board: BoardView | undefined): AccountSnapsh
 }
 
 const sameQuote = (a: Quote | undefined, b: Quote) =>
-  !!a && a.bid === b.bid && a.ask === b.ask && a.state === b.state && a.changePct === b.changePct && a.dayHigh === b.dayHigh && a.dayLow === b.dayLow;
+  !!a && a.bid === b.bid && a.ask === b.ask && a.rawBid === b.rawBid && a.state === b.state && a.changePct === b.changePct && a.dayHigh === b.dayHigh && a.dayLow === b.dayLow;
 
 /**
  * Bridges Convex's reactive queries into the app store: prices and feed states, live P/L, feed

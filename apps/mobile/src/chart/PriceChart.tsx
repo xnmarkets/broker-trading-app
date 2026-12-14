@@ -2,7 +2,7 @@ import { useQuery } from 'convex/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import { bucketStart, type Candle, type LivePosition, type PendingOrder, type SymbolSpec, type Timeframe } from '@protrade/shared';
+import { bucketStart, dec, type Candle, type LivePosition, type PendingOrder, type SymbolSpec, type Timeframe } from '@protrade/shared';
 import { Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
 import { useApp, useQuote } from '@/lib/store';
@@ -49,6 +49,7 @@ type ToChart =
   | { type: 'init'; symbol: string; tf: string; digits: number }
   | { type: 'sync'; candles: Candle[]; fit: boolean }
   | { type: 'update'; candle: Candle }
+  | { type: 'shift'; value: string }
   | { type: 'lines'; lines: unknown }
   | { type: 'indicators'; config: IndicatorConfig }
   | { type: 'moreDone'; exhausted: boolean }
@@ -111,7 +112,10 @@ export function PriceChart({
   const [limit, setLimit] = useState(PAGE);
   const data = useQuery(api.market.candles, { symbol: spec.symbol, tf, limit });
   const m1 = useApp((s) => s.m1[spec.symbol]);
-  const live = useQuote(spec.symbol)?.state === 'live';
+  const quote = useQuote(spec.symbol);
+  const live = quote?.state === 'live';
+  // Account bid minus market bid: candles are stored on the market bid, the Bid/Ask lines are the account's.
+  const shift = quote?.rawBid ? dec(quote.bid).minus(quote.rawBid).toFixed(spec.digits) : '0';
   const syncedFor = useRef('');
 
   const post = useCallback((msg: ToChart) => {
@@ -155,6 +159,11 @@ export function PriceChart({
     syncedFor.current = '';
     post({ type: 'init', symbol: spec.symbol, tf: tf.toUpperCase(), digits: spec.digits });
   }, [ready, spec.symbol, spec.digits, tf, post]);
+
+  // Sent again after every init: the page keeps it across data loads, but a new symbol may differ.
+  useEffect(() => {
+    if (ready) post({ type: 'shift', value: shift });
+  }, [ready, shift, spec.symbol, tf, post]);
 
   // History from the reactive query: the first load fits the view, later changes keep the user's position.
   useEffect(() => {

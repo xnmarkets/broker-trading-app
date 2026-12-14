@@ -7,6 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import type { Id } from '@protrade/backend/convex/_generated/dataModel';
 import { useState } from 'react';
 import { Linking, Pressable, StyleSheet, TextInput, View, type StyleProp, type ViewStyle } from 'react-native';
+import { CopyField, CopyPill, useCopy } from '@/components/CopyField';
 import { Button, Txt } from '@/components/ui';
 import { api, convex } from '@/lib/convex';
 import { inr } from '@/lib/pro';
@@ -224,9 +225,7 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, bank =
               <Image source={{ uri: qrUrl }} style={styles.qr} contentFit="contain" />
             ) : null}
             {vpa ? (
-              <Txt selectable style={styles.vpa}>
-                {vpa}
-              </Txt>
+              <CopyField value={vpa} label="UPI ID" />
             ) : null}
           </View>
         </>
@@ -254,7 +253,7 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, bank =
               <BankRow label="Bank" value={bank.bankName} />
               <BankRow label="Branch" value={bank.branch} last />
               <Txt v="small" color={colors.textDim} style={styles.line}>
-                Transfer exactly {inr(amount)} by NEFT, IMPS or RTGS, then enter the transfer’s reference number (UTR) below. Long-press a detail to copy it.
+                Transfer exactly {inr(amount)} by NEFT, IMPS or RTGS, then enter the transfer’s reference number (UTR) below. Tap a detail to copy it.
               </Txt>
             </View>
           ) : null}
@@ -308,15 +307,20 @@ export function UpiPayCard({ accountId, order, amount, vpa, payee, qrUrl, bank =
 const UTR_RE = /^(\d{12}|[A-Z0-9]{16,22})$/;
 
 function BankRow({ label, value, mono, last }: { label: string; value: string; mono?: boolean; last?: boolean }) {
+  const { copied, copy } = useCopy(label);
   return (
-    <View style={[styles.bankRow, last && { borderBottomWidth: 0 }]}>
+    <Pressable
+      onPress={() => void copy(value)}
+      accessibilityRole="button"
+      accessibilityLabel={`Copy ${label.toLowerCase()}`}
+      style={({ pressed }) => [styles.bankRow, last && { borderBottomWidth: 0 }, pressed && { opacity: 0.75 }]}
+    >
       <Txt v="small" color={colors.textDim}>
         {label}
       </Txt>
-      <Txt selectable style={[styles.bankValue, mono && { fontFamily: font.mono }]}>
-        {value}
-      </Txt>
-    </View>
+      <Txt style={[styles.bankValue, mono && { fontFamily: font.mono }]}>{value}</Txt>
+      <CopyPill copied={copied} compact />
+    </Pressable>
   );
 }
 
@@ -352,7 +356,6 @@ const styles = StyleSheet.create({
   qrWrap: { alignItems: 'center', marginTop: space.md },
   qr: { width: 196, height: 196, borderRadius: radius.md, backgroundColor: '#fff' },
   qrBox: { padding: 10, borderRadius: radius.md, backgroundColor: '#fff' },
-  vpa: { marginTop: space.sm, fontFamily: font.mono, fontSize: 13.5, color: colors.text, textAlign: 'center' },
   bankToggle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -367,7 +370,7 @@ const styles = StyleSheet.create({
   },
   bankBox: { marginTop: space.sm, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.md, backgroundColor: colors.surface2 },
   bankRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  bankValue: { flexShrink: 1, textAlign: 'right', fontFamily: font.semibold, fontSize: 13.5, color: colors.text },
+  bankValue: { flex: 1, textAlign: 'right', fontFamily: font.semibold, fontSize: 13.5, color: colors.text },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginTop: space.lg },
   input: {
     height: 48,

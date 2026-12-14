@@ -25,6 +25,9 @@ const CHART_SCRIPT = String.raw`
   var chart, candleSeries, markersApi;
   var candles = [];
   var digits = 5;
+  // Candles arrive on the market (raw) bid; the Bid/Ask lines are the account's marked-up prices.
+  // Bars are drawn moved by the account's bid minus the market bid, so the forming bar closes on the Bid line.
+  var shift = 0;
   var tfLabel = '';
   var symbolLabel = '';
   var loadingMore = false;
@@ -42,7 +45,8 @@ const CHART_SCRIPT = String.raw`
   function post(m) { window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(m)); }
   function num(v) { return typeof v === 'number' ? v : parseFloat(v); }
   function fmt(v) { return v == null || isNaN(v) ? '—' : Number(v).toFixed(digits); }
-  function bar(c) { return { time: c.time, open: num(c.open), high: num(c.high), low: num(c.low), close: num(c.close) }; }
+  function px(v) { return shift ? Number((num(v) + shift).toFixed(digits)) : num(v); }
+  function bar(c) { return { time: c.time, open: px(c.open), high: px(c.high), low: px(c.low), close: px(c.close) }; }
 
   function init(o) {
     digits = o.digits; tfLabel = o.tf; symbolLabel = o.symbol;
@@ -199,7 +203,7 @@ const CHART_SCRIPT = String.raw`
   }
 
   // ---------- indicators ----------
-  function closes() { return candles.map(function (c) { return num(c.close); }); }
+  function closes() { return candles.map(function (c) { return px(c.close); }); }
   function sma(v, p) { var o = [], s = 0; for (var i = 0; i < v.length; i++) { s += v[i]; if (i >= p) s -= v[i - p]; o.push(i >= p - 1 ? s / p : null); } return o; }
   function ema(v, p) { var o = [], k = 2 / (p + 1), e = null, s = 0; for (var i = 0; i < v.length; i++) { if (i < p) { s += v[i]; if (i === p - 1) e = s / p; o.push(i === p - 1 ? e : null); } else { e = v[i] * k + e * (1 - k); o.push(e); } } return o; }
   function stdev(v, p, m) { var o = []; for (var i = 0; i < v.length; i++) { if (m[i] == null) { o.push(null); continue; } var s = 0; for (var j = i - p + 1; j <= i; j++) s += (v[j] - m[i]) * (v[j] - m[i]); o.push(Math.sqrt(s / p)); } return o; }
@@ -286,6 +290,16 @@ const CHART_SCRIPT = String.raw`
     renderLines(lastLines);
   }
 
+  function setShift(v) {
+    v = num(v) || 0;
+    if (v === shift) return;
+    shift = v;
+    if (!candles.length) return;
+    candleSeries.setData(candles.map(bar));
+    applyIndicators(false);
+    renderLegend(bar(candles[candles.length - 1]), null);
+  }
+
   function update(c) {
     liveBar = c;
     if (!candles.length) return;
@@ -344,7 +358,7 @@ const CHART_SCRIPT = String.raw`
   function chartTop() { return document.getElementById('chart').getBoundingClientRect().top; }
   /** Where a new line starts when the position has none: a short way into the money for TP, out of it for SL. */
   function defaultPrice() {
-    var ref = candles.length ? num(candles[candles.length - 1].close) : edit.open;
+    var ref = candles.length ? px(candles[candles.length - 1].close) : edit.open;
     var y = candleSeries.priceToCoordinate(ref);
     var below = (edit.kind === 'sl') === (edit.side === 'buy');
     var p = y == null ? null : candleSeries.coordinateToPrice(y + (below ? 90 : -90));
@@ -453,6 +467,7 @@ const CHART_SCRIPT = String.raw`
       else if (m.type === 'sync') sync(m.candles, m.fit);
       else if (m.type === 'prepend') prepend(m.candles, m.exhausted);
       else if (m.type === 'update') update(m.candle);
+      else if (m.type === 'shift') setShift(m.value);
       else if (m.type === 'lines') renderLines(m.lines);
       else if (m.type === 'edit') startEdit(m.edit);
       else if (m.type === 'indicators') { ind = m.config; applyIndicators(false); renderLegend(candles.length ? bar(candles[candles.length - 1]) : null, null); }

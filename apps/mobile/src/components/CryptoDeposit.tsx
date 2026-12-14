@@ -3,6 +3,7 @@ import { Image } from 'expo-image';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
+import { CopyField } from '@/components/CopyField';
 import { Button, Txt } from '@/components/ui';
 import { pickScreenshot, uploadScreenshot, type Shot } from '@/components/UpiOrders';
 import { api, convex } from '@/lib/convex';
@@ -90,12 +91,7 @@ export function CryptoDeposit({
             <QRCode value={address} size={168} backgroundColor="#fff" color="#000" ecl="M" />
           </View>
         )}
-        <Txt selectable style={styles.address}>
-          {address}
-        </Txt>
-        <Txt v="small" color={colors.textMute} style={{ fontSize: 11.5, marginTop: 4 }}>
-          Long-press the address to copy it
-        </Txt>
+        <CopyField value={address} label="Address" textStyle={{ fontSize: 12.5, lineHeight: 18 }} />
       </View>
 
       <View style={styles.rule} />
@@ -174,7 +170,6 @@ const styles = StyleSheet.create({
   qrWrap: { alignItems: 'center', marginTop: space.lg },
   qrBox: { padding: 10, borderRadius: radius.md, backgroundColor: '#fff' },
   qrImage: { width: 220, height: 220, borderRadius: radius.md, backgroundColor: '#fff' },
-  address: { marginTop: space.sm, fontFamily: font.mono, fontSize: 12.5, color: colors.text, textAlign: 'center' },
   rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border, marginTop: space.lg },
   input: {
     height: 48,
