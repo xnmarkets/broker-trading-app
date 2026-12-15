@@ -307,7 +307,7 @@ export default function SymbolScreen() {
           spec={spec}
           tf={tf}
           indicators={indicators}
-          lines={{ bid: q?.bid, ask: q?.ask, positions, orders }}
+          lines={{ bid: q?.bid, positions, orders }}
           edit={selectedPos && editing ? chartEditFor(spec, selectedPos, editing, editPrice) : null}
           onTapPosition={pickPosition}
           onEditPrice={setEditPrice}

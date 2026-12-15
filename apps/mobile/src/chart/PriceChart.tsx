@@ -40,7 +40,6 @@ export interface ChartEdit {
 
 export interface ChartLines {
   bid?: string;
-  ask?: string;
   positions: LivePosition[];
   orders: PendingOrder[];
 }
@@ -114,7 +113,7 @@ export function PriceChart({
   const m1 = useApp((s) => s.m1[spec.symbol]);
   const quote = useQuote(spec.symbol);
   const live = quote?.state === 'live';
-  // Account bid minus market bid: candles are stored on the market bid, the Bid/Ask lines are the account's.
+  // Account bid minus market bid: candles are stored on the market bid, the Bid line is the account's.
   const shift = quote?.rawBid ? dec(quote.bid).minus(quote.rawBid).toFixed(spec.digits) : '0';
   const syncedFor = useRef('');
 
@@ -187,7 +186,6 @@ export function PriceChart({
 
   const linesKey = JSON.stringify([
     lines.bid,
-    lines.ask,
     lines.positions.map((p) => [p.id, p.sl, p.tp]),
     lines.orders.map((o) => [o.id, o.price]),
     data?.candles.length ?? 0,
@@ -198,7 +196,6 @@ export function PriceChart({
       type: 'lines',
       lines: {
         bid: lines.bid,
-        ask: lines.ask,
         positions: lines.positions.map((p) => ({ id: p.id, side: p.side, lots: p.lots, openPrice: p.openPrice, sl: p.sl, tp: p.tp, openedAt: p.openedAt })),
         orders: lines.orders.map((o) => ({ price: o.price, label: `${ORDER_LABEL[o.type]} ${o.lots}` })),
       },

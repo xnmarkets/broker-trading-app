@@ -25,7 +25,7 @@ const CHART_SCRIPT = String.raw`
   var chart, candleSeries, markersApi;
   var candles = [];
   var digits = 5;
-  // Candles arrive on the market (raw) bid; the Bid/Ask lines are the account's marked-up prices.
+  // Candles arrive on the market (raw) bid; the Bid line is the account's marked-up price.
   // Bars are drawn moved by the account's bid minus the market bid, so the forming bar closes on the Bid line.
   var shift = 0;
   var tfLabel = '';
@@ -66,7 +66,7 @@ const CHART_SCRIPT = String.raw`
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.14, bottom: 0.08 }, minimumWidth: 58, autoScale: true },
       timeScale: {
         borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 8, barSpacing: 7,
-        minBarSpacing: 0.4, maxBarSpacing: 80, fixLeftEdge: false, fixRightEdge: false, lockVisibleTimeRangeOnResize: true,
+        minBarSpacing: 3, maxBarSpacing: 80, fixLeftEdge: false, fixRightEdge: false, lockVisibleTimeRangeOnResize: true,
         tickMarkFormatter: function (t, type) {
           var d = new Date(t * 1000);
           if (type === 0) return String(d.getFullYear());
@@ -107,7 +107,11 @@ const CHART_SCRIPT = String.raw`
       renderLegend(c || (candles.length ? bar(candles[candles.length - 1]) : null), p && p.time !== undefined ? p.time : null);
     });
     chart.timeScale().subscribeVisibleLogicalRangeChange(function (r) {
-      if (!r || loadingMore || exhausted || candles.length === 0) return;
+      if (!r || candles.length === 0) return;
+      // Cap the empty space right of the newest bar, so a swipe or zoom can't push the candles away.
+      var maxEmpty = Math.max(8, (r.to - r.from) * MAX_EMPTY);
+      if (r.to - (candles.length - 1) > maxEmpty + 1) { chart.timeScale().scrollToPosition(maxEmpty, false); return; }
+      if (loadingMore || exhausted) return;
       if (r.from < 20) { loadingMore = true; post({ type: 'needMore', before: candles[0].time }); }
     });
     bindGestures();
@@ -130,18 +134,29 @@ const CHART_SCRIPT = String.raw`
    * Free movement in every direction. The chart pans vertically only while the price scale isn't
    * auto-scaling — the library ignores a vertical drag otherwise — so the scale is unlocked the
    * moment a finger lands, before the library sees the same touch, and the drag then carries price
-   * and time together. A tap that never moved re-locks it, so only a real drag gives up auto-scale,
-   * and nothing jumps: the range it unlocks at is the one that was on screen.
+   * and time together. A tap, a pinch or a sideways swipe re-locks it, so only a drag with real
+   * vertical movement gives up auto-scale, and nothing jumps: the range it unlocks at is the one
+   * that was on screen.
    */
   var priceUnlocked = false, unlockedByTouch = false, dragged = false, startX = 0, startY = 0;
-  var DRAG_SLOP = 6;
+  var DRAG_SLOP = 10;
+  /** Largest share of the chart's width that may be empty to the right of the newest bar. */
+  var MAX_EMPTY = 0.35;
+  function relock() {
+    if (!unlockedByTouch || !chart) return;
+    unlockedByTouch = false;
+    priceUnlocked = false;
+    chart.priceScale('right').applyOptions({ autoScale: true });
+  }
   function bindGestures() {
     if (tapBound) return;
     tapBound = true;
     var el = document.getElementById('chart');
 
     el.addEventListener('touchstart', function (e) {
-      if (!chart || !e.touches || e.touches.length !== 1) { unlockedByTouch = false; return; }
+      if (!chart || !e.touches) return;
+      // A second finger makes it a pinch: that zooms time only, so the price scale goes back to auto.
+      if (e.touches.length !== 1) { dragged = true; relock(); return; }
       startX = e.touches[0].clientX; startY = e.touches[0].clientY;
       dragged = false;
       unlockedByTouch = !priceUnlocked;
@@ -150,20 +165,16 @@ const CHART_SCRIPT = String.raw`
 
     el.addEventListener('touchmove', function (e) {
       if (dragged) return;
-      // A second finger is a pinch, not a pan, but it still means the view was touched for real.
-      if (!e.touches || e.touches.length !== 1) { dragged = true; priceUnlocked = true; return; }
-      if (Math.abs(e.touches[0].clientX - startX) > DRAG_SLOP || Math.abs(e.touches[0].clientY - startY) > DRAG_SLOP) {
-        dragged = true;
-        priceUnlocked = true;
-      }
+      if (!e.touches || e.touches.length !== 1) return;
+      var dx = Math.abs(e.touches[0].clientX - startX), dy = Math.abs(e.touches[0].clientY - startY);
+      if (dx <= DRAG_SLOP && dy <= DRAG_SLOP) return;
+      dragged = true;
+      if (dx > dy * 2) relock(); else priceUnlocked = true;
     }, { passive: true, capture: true });
 
     el.addEventListener('touchend', function (e) {
       if (e.touches && e.touches.length) return;
-      if (!dragged && unlockedByTouch && chart) {
-        chart.priceScale('right').applyOptions({ autoScale: true });
-        priceUnlocked = false;
-      }
+      if (!dragged) relock();
       unlockedByTouch = false;
       var now = Date.now();
       if (!dragged && now - lastTap < 300) { lastTap = 0; resetView(); } else lastTap = now;
@@ -183,10 +194,10 @@ const CHART_SCRIPT = String.raw`
     var col = up ? C.up : C.down;
     var ch = c.open ? ((c.close - c.open) / c.open) * 100 : 0;
     ohlcEl.innerHTML = head +
-      '<span class="k">O</span><span style="color:' + col + '">' + fmt(c.open) + '</span>' +
-      '<span class="k">H</span><span style="color:' + col + '">' + fmt(c.high) + '</span>' +
-      '<span class="k">L</span><span style="color:' + col + '">' + fmt(c.low) + '</span>' +
-      '<span class="k">C</span><span style="color:' + col + '">' + fmt(c.close) + '</span>' +
+      '<span style="color:' + col + '"><i>O</i>' + fmt(c.open) + '</span>' +
+      '<span style="color:' + col + '"><i>H</i>' + fmt(c.high) + '</span>' +
+      '<span style="color:' + col + '"><i>L</i>' + fmt(c.low) + '</span>' +
+      '<span style="color:' + col + '"><i>C</i>' + fmt(c.close) + '</span>' +
       '<span style="color:' + col + '">' + (ch >= 0 ? '+' : '') + ch.toFixed(2) + '%</span>';
     var parts = [];
     function valAt(series, color, label) {
@@ -323,7 +334,6 @@ const CHART_SCRIPT = String.raw`
       priceLines.push(candleSeries.createPriceLine({ price: num(price), color: color, lineWidth: 1, lineStyle: style, axisLabelVisible: axis !== false, title: title }));
     }
     pl(l.bid, C.down, '', 0);
-    pl(l.ask, C.up, '', 0);
     var markers = [];
     (l.positions || []).forEach(function (p) {
       var buy = p.side === 'buy';
@@ -487,10 +497,11 @@ export const CHART_HTML = `<!doctype html>
   #chart{position:absolute;inset:0;touch-action:none}
   #chart canvas{touch-action:none}
   #legend{position:absolute;left:10px;top:6px;right:70px;z-index:5;pointer-events:none;font:500 10.5px/1.5 -apple-system,Roboto,sans-serif;color:${colors.textMute}}
-  #ohlc span{margin-right:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+  #ohlc{display:flex;flex-wrap:wrap}
+  #ohlc span{margin-right:5px;white-space:nowrap;font-variant-numeric:tabular-nums}
   #ohlc .sym{color:${colors.text};font-weight:700;margin-right:4px}
-  #ohlc .tf{color:${colors.accent};font-weight:700;margin-right:10px}
-  #ohlc .k{color:${colors.textMute};margin-right:2px}
+  #ohlc .tf{color:${colors.accent};font-weight:700;margin-right:8px}
+  #ohlc i{color:${colors.textMute};font-style:normal;margin-right:2px}
   #ind span{margin-right:10px;white-space:nowrap;font-variant-numeric:tabular-nums}
   #handle{position:absolute;left:10px;top:0;z-index:6;display:none;align-items:center;gap:6px;height:24px;padding:0 9px 0 6px;border-radius:12px;border:1.5px solid;background:rgba(10,12,18,0.92);pointer-events:none;will-change:transform}
   #handleDot{width:10px;height:10px;border-radius:5px;box-shadow:0 0 0 3px rgba(255,255,255,0.12)}
