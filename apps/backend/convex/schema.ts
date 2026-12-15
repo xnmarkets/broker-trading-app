@@ -554,9 +554,15 @@ export default defineSchema({
     .index("by_seenAt", ["seenAt"])
     .index("by_account", ["accountId"]),
 
-  /** Single document: every symbol's latest quote plus feed status. Written by the feed each second. */
+  /**
+   * Single document: every symbol's latest quote plus feed status. Written by the feed several times
+   * a second, so it is kept small. Go through readBoard / ensureBoard / saveBoard, never ctx.db.
+   */
   board: defineTable({
+    /** Legacy: quotes stored before `packed`. Emptied on the next save. */
     quotes: v.record(v.string(), boardQuote),
+    /** Symbol → quote, in the compact form of lib/boardCodec. */
+    packed: v.optional(v.record(v.string(), v.string())),
     /** Symbols on the live stream right now, and since when (ms). */
     live: v.record(v.string(), v.number()),
     /** Recently focused symbols, newest first (keeps live slots stable). */
@@ -571,6 +577,16 @@ export default defineSchema({
       outage: v.boolean(),
       nextMaintenanceAt: v.number(),
     }),
+  }),
+
+  /**
+   * Single document: the parts of the board every app watches that rarely change, so
+   * `market.status` doesn't re-read the whole board on every tick. Written by saveBoard.
+   */
+  feedStatus: defineTable({
+    liveSymbols: v.array(v.string()),
+    connected: v.boolean(),
+    outage: v.boolean(),
   }),
 
   // ---------------- admin ----------------

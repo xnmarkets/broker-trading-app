@@ -7,6 +7,7 @@ import { addAccount, recordPaidPayment, recordRefund, usersByCreated, usersByFir
 import { ensureAppConfig } from "../lib/appConfig";
 import { isProdDeployment } from "../lib/config";
 import { DAY_MS, istDay, maskPhone, searchTextOf } from "../lib/ids";
+import { readBoard } from "../lib/market";
 import { DEFAULT_PLANS } from "../lib/plans";
 
 // Demo data for the dev deployment (admin section 11): 200 users marked as seeded (no Clerk user
@@ -39,9 +40,9 @@ export const status = internalQuery({
   returns: v.object({ seeded: v.boolean(), prices: v.record(v.string(), v.number()), ownerId: v.union(v.id("admins"), v.null()), ownerEmail: v.union(v.string(), v.null()) }),
   handler: async (ctx) => {
     const seeded = (await ctx.db.query("accounts").withIndex("by_owner", (q) => q.eq("owner", "seed|user_seed_0")).first()) !== null;
-    const board = await ctx.db.query("board").first();
+    const board = await readBoard(ctx);
     const prices: Record<string, number> = {};
-    for (const [s, q] of Object.entries(board?.quotes ?? {})) prices[s] = (Number(q.bid) + Number(q.ask)) / 2;
+    for (const [s, q] of Object.entries(board.quotes)) prices[s] = (Number(q.bid) + Number(q.ask)) / 2;
     const owner = (await ctx.db.query("admins").withIndex("by_role", (q) => q.eq("role", "owner")).first()) ?? null;
     return { seeded, prices, ownerId: owner?._id ?? null, ownerEmail: owner?.email ?? null };
   },

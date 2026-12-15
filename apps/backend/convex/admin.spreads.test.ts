@@ -3,6 +3,7 @@ import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountQuote, dec, withCustomSpread, type AccountType, type SpreadRule } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
+import { findBoard } from "./lib/market";
 import type { Id } from "./_generated/dataModel";
 import { ALICE, BOB, WED_NOON, asAdmin, claim, errorCode, expectCode, key, pinMarketOpen, seedBoard, stubAdminEnv, symbolSettings, type As, type T } from "../test/admin";
 import { setupTest } from "../test/setup";
@@ -23,7 +24,7 @@ async function market(t: T) {
 }
 
 const boardSpread = async (t: T, symbol = "XAUUSD", type: AccountType = "standard") => {
-  const q = (await t.run((ctx) => ctx.db.query("board").first()))!.quotes[symbol]!;
+  const q = (await t.run((ctx) => findBoard(ctx)))!.quotes[symbol]!;
   const p = type === "standard" ? q : q.tiers![type];
   return points(p, symbol);
 };
@@ -81,7 +82,7 @@ describe("spread control", () => {
   it("global: increase, decrease, fixed, off and removed, live on the board at once and on the next tick", async () => {
     const { t, as } = await setup();
     const set = (enabled: boolean, rule: SpreadRule | null) => as.mutation(api.admin.spreads.setGlobal, { enabled, rule, reason });
-    const base = await t.run((ctx) => ctx.db.query("board").first());
+    const base = await t.run((ctx) => findBoard(ctx));
     expect(await boardSpread(t)).toBe(50); // 20 market + 30 Standard
 
     await set(true, add(10));
@@ -112,7 +113,7 @@ describe("spread control", () => {
     expect((await eff(as)).source).toBe("base");
 
     await set(true, null);
-    const after = (await t.run((ctx) => ctx.db.query("board").first()))!;
+    const after = (await t.run((ctx) => findBoard(ctx)))!;
     expect([after.quotes.XAUUSD!.bid, after.quotes.XAUUSD!.ask, after.quotes.XAUUSD!.tiers]).toEqual([base!.quotes.XAUUSD!.bid, base!.quotes.XAUUSD!.ask, base!.quotes.XAUUSD!.tiers]);
     expect(after.quotes.XAUUSD!.rawBid).toBe("2400.00");
   });
@@ -196,7 +197,7 @@ describe("spread control", () => {
     await as.mutation(api.admin.spreads.setClient, { accountId: alice, rules: [add(7)], reason });
     const app = (await t.withIdentity(ALICE).query(api.accounts.get, { accountId: alice }))!;
     const specs = await t.query(api.market.symbols, {});
-    const board = (await t.run((ctx) => ctx.db.query("board").first()))!;
+    const board = (await t.run((ctx) => findBoard(ctx)))!;
     for (const symbol of ["XAUUSD", "EURUSD"]) {
       const spec = specs.find((s) => s.symbol === symbol)!;
       const custom = app.spreads.find((c) => c.symbol === symbol)!;

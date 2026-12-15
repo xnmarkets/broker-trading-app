@@ -3,7 +3,7 @@ import type { Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import type { spreadStateV } from "../schema";
-import { loadPricing } from "./market";
+import { findBoard, loadPricing, saveBoard } from "./market";
 
 export type SpreadState = Infer<typeof spreadStateV>;
 export type StateOf<S extends SpreadState["scope"]> = Extract<SpreadState, { scope: S }>;
@@ -15,7 +15,7 @@ export type StateOf<S extends SpreadState["scope"]> = Extract<SpreadState, { sco
  * and candles don't change.
  */
 export async function repriceBoard(ctx: MutationCtx): Promise<void> {
-  const board = await ctx.db.query("board").first();
+  const board = await findBoard(ctx);
   if (!board) return;
   const pricing = await loadPricing(ctx);
   const quotes = { ...board.quotes };
@@ -25,7 +25,7 @@ export async function repriceBoard(ctx: MutationCtx): Promise<void> {
     const p = clientQuotes({ bid: q.rawBid, ask: q.rawAsk }, spec, q.at);
     quotes[symbol] = { ...q, bid: p.standard.bid, ask: p.standard.ask, tiers: { zero: p.zero, raw: p.raw } };
   }
-  await ctx.db.patch(board._id, { quotes });
+  await saveBoard(ctx, board, { quotes });
 }
 
 /** Appends a spread history row. Call it in the same mutation as the change. */

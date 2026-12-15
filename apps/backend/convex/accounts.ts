@@ -22,7 +22,7 @@ import type { KycState } from "./lib/kyc";
 import { DEPOSIT_PAISE_PER_USD, FUNDS_PLAN } from "./billing";
 import { MAX_TRADING_WALLETS, SYMBOLS, dec, money } from "@protrade/shared";
 import { maskEmail, maskPhone, searchTextOf } from "./lib/ids";
-import { loadMarket, loadPricing } from "./lib/market";
+import { emptyBoard, loadMarket, loadPricing, makeMarket } from "./lib/market";
 import { withdrawRoutes } from "./lib/withdrawRoutes";
 
 /** Amount shape withdrawFunds accepts; used only to compare with the crypto cap before it runs. */
@@ -160,10 +160,13 @@ export const wallets = query({
     if (!owner) return [];
     const rows = await myWallets(ctx, owner);
     if (rows.length === 0) return [];
-    const market = await loadMarket(ctx);
+    const held = await Promise.all(rows.map((acc) => (acc.kind === "fiat" ? [] : positionsOf(ctx, acc._id))));
+    // Prices matter only to open positions. Without any, leave the board out, so this query
+    // doesn't run again on every tick for as long as the app is open.
+    const market = held.some((p) => p.length > 0) ? await loadMarket(ctx) : makeMarket(emptyBoard(), Date.now(), await loadPricing(ctx));
     const out = [];
-    for (const acc of rows) {
-      const positions = acc.kind === "fiat" ? [] : await positionsOf(ctx, acc._id);
+    for (const [i, acc] of rows.entries()) {
+      const positions = held[i]!;
       const { m } = await metrics(market, acc, positions);
       out.push({
         id: acc._id,

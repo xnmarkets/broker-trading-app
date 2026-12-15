@@ -13,6 +13,9 @@ const HANDOFF_AFTER_MS = 8.5 * 60_000;
 /** AllTick wants ≥ 3 s between requests on one connection. */
 const SUBSCRIBE_GAP_MS = 3_000;
 
+/** With no new prices, check in this often: keeps the runner alive and picks up newly viewed symbols. */
+const QUIET_CHECK_MS = 1_000;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -99,8 +102,13 @@ export const run = internalAction({
       // First cycle with no ticks just learns which symbols to stream.
       desired = (await ctx.runMutation(internal.feed.ingest, { runnerId, ticks: [], connected: false })).live;
       connect();
+      let sentAt = Date.now();
+      let sentConnected = false;
       for (;;) {
         await sleep(cfg.ingestMs);
+        if (latest.size === 0 && connected === sentConnected && Date.now() - sentAt < QUIET_CHECK_MS) continue;
+        sentAt = Date.now();
+        sentConnected = connected;
         const ticks = [...latest.values()];
         latest.clear();
         const res = await ctx.runMutation(internal.feed.ingest, { runnerId, ticks, connected });

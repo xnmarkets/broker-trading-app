@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dec, serverMinutes } from "@protrade/shared";
 import { api, internal } from "./_generated/api";
+import { findBoard } from "./lib/market";
 import type { Id } from "./_generated/dataModel";
 import { createAccount } from "./lib/engine";
 import { istDay } from "./lib/ids";
@@ -221,7 +222,7 @@ describe("symbol settings in the engine", () => {
     // A raw tick through ingest gets the overridden Standard spread: 20 points split across bid and
     // ask. Zero Spread keeps the market spread.
     await t.mutation(internal.feed.ingest, { runnerId: "test-runner", ticks: [{ symbol: "EURUSD", bid: "1.20000", ask: "1.20000", ts: Date.now() }], connected: true });
-    const q = await t.run(async (ctx) => (await ctx.db.query("board").first())!.quotes.EURUSD!);
+    const q = await t.run(async (ctx) => (await findBoard(ctx))!.quotes.EURUSD!);
     expect([q.bid, q.ask]).toEqual(["1.19990", "1.20010"]);
     expect(q.tiers?.zero).toEqual({ bid: "1.20000", ask: "1.20000" });
   });
@@ -233,7 +234,7 @@ describe("symbol settings in the engine", () => {
     const { as } = await asAdmin(t, "admin");
     await as.mutation(api.admin.markets.setNewsMode, { symbol: "XAUUSD", minutes: 30, reason: "CPI release" });
     await t.mutation(internal.feed.ingest, { runnerId: "test-runner", ticks: [{ symbol: "XAUUSD", bid: "2400.00", ask: "2400.10", ts: Date.now() }], connected: true });
-    const q = await t.run(async (ctx) => (await ctx.db.query("board").first())!.quotes.XAUUSD!);
+    const q = await t.run(async (ctx) => (await findBoard(ctx))!.quotes.XAUUSD!);
     // Gold's news spread is 50 points ($0.50), around the 2400.05 mid.
     expect(q.tiers?.zero).toEqual({ bid: "2399.80", ask: "2400.30" });
 

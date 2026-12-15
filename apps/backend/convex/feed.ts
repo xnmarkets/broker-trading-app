@@ -6,6 +6,7 @@ import {
   bucketStart,
   dec,
   isMarketOpen,
+  type BoardQuote,
   type Candle,
 } from "@protrade/shared";
 import { internal } from "./_generated/api";
@@ -13,7 +14,7 @@ import { internalMutation, type MutationCtx } from "./_generated/server";
 import { rollMinute } from "./lib/candles";
 import { isProdDeployment, marketConfig } from "./lib/config";
 import { processTicks } from "./lib/engine";
-import { activeClients, chooseLive, ensureBoard, exposedSymbols, loadPricing, makeMarket, type Board } from "./lib/market";
+import { activeClients, chooseLive, ensureBoard, exposedSymbols, loadPricing, makeMarket, saveBoard, type Board } from "./lib/market";
 import { mockKlines, mockPrevClose, mockTick, type RawTick } from "./lib/mock";
 
 const tickV = v.object({ symbol: v.string(), bid: v.string(), ask: v.string(), ts: v.number() });
@@ -22,6 +23,37 @@ const ingestResultV = v.object({ keep: v.boolean(), live: v.array(v.string()) })
 const maxS = (a: string, b: string) => (dec(a).gte(b) ? a : b);
 const minS = (a: string, b: string) => (dec(a).lte(b) ? a : b);
 const newRunnerId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * While prices stand still the board is rewritten only this often, to save database I/O. It must stay
+ * well under RUNNER_TTL_MS and every symbol's staleAfterSeconds, which judge freshness by these writes.
+ */
+const QUIET_WRITE_MS = 3_000;
+
+const sameBidAsk = (a: { bid: string; ask: string } | undefined, b: { bid: string; ask: string } | undefined) => a?.bid === b?.bid && a?.ask === b?.ask;
+
+/** Nothing anyone can see differs, and the stored quote is recent enough to stand in for the new one. */
+function sameQuote(a: BoardQuote | undefined, b: BoardQuote, since: number | undefined): boolean {
+  return (
+    !!a &&
+    a.streamed &&
+    since !== undefined &&
+    a.at >= since &&
+    b.at - a.at < QUIET_WRITE_MS &&
+    sameBidAsk(a, b) &&
+    sameBidAsk(a.tiers?.zero, b.tiers?.zero) &&
+    sameBidAsk(a.tiers?.raw, b.tiers?.raw) &&
+    a.rawBid === b.rawBid &&
+    a.rawAsk === b.rawAsk &&
+    a.prevClose === b.prevClose &&
+    a.dayKey === b.dayKey &&
+    a.dayHigh === b.dayHigh &&
+    a.dayLow === b.dayLow &&
+    a.m1?.time === b.m1?.time
+  );
+}
+
+const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /**
  * One feed cycle: store fresh quotes (priced per account type, day range and the forming 1-minute candle),
@@ -116,7 +148,14 @@ async function ingestCore(
     await ctx.scheduler.runAfter(0, internal.alltick.maintain, {});
   }
   const feed = { ...board.feed, heartbeatAt: now, connected, nextMaintenanceAt };
-  await ctx.db.patch(board._id, { quotes, live, recent, feed });
+  const quiet =
+    now - board.feed.heartbeatAt < QUIET_WRITE_MS &&
+    connected === board.feed.connected &&
+    nextMaintenanceAt === board.feed.nextMaintenanceAt &&
+    sameList(recent, board.recent) &&
+    sameList(Object.keys(live).sort(), Object.keys(board.live).sort()) &&
+    ticked.every((s) => sameQuote(board.quotes[s], quotes[s]!, live[s]));
+  if (!quiet) await saveBoard(ctx, board, { quotes, live, recent, feed });
 
   for (const c of closed) await rollMinute(ctx, c.symbol, c.candle);
   await processTicks(ctx, makeMarket({ quotes, live, feed }, now, pricing), ticked);
@@ -124,7 +163,7 @@ async function ingestCore(
   return { keep: clients.length > 0, live: liveList };
 }
 
-/** Called by the AllTick runner (a Node action holding the WebSocket) every `ingestMs` (~300 ms). */
+/** Called by the AllTick runner (a Node action holding the WebSocket) every `ingestMs` (~300 ms) while prices arrive. */
 export const ingest = internalMutation({
   args: { runnerId: v.string(), ticks: v.array(tickV), connected: v.boolean() },
   returns: ingestResultV,
@@ -168,7 +207,7 @@ async function release(ctx: MutationCtx, runnerId: string) {
   // `live` records since when each symbol has streamed without a break; charts skip refetching
   // history while that holds. The stream stops here, so that record must go: otherwise a restart
   // later would look continuous and the hours in between would never be backfilled (chart gaps).
-  await ctx.db.patch(board._id, { live: {}, feed: { ...board.feed, runnerId: null, connected: false } });
+  await saveBoard(ctx, board, { live: {}, feed: { ...board.feed, runnerId: null, connected: false } });
 }
 
 /**
@@ -186,7 +225,7 @@ export const finish = internalMutation({
       return null;
     }
     const next = newRunnerId();
-    await ctx.db.patch(board._id, { feed: { ...board.feed, runnerId: next, heartbeatAt: Date.now() } });
+    await saveBoard(ctx, board, { feed: { ...board.feed, runnerId: next, heartbeatAt: Date.now() } });
     await ctx.scheduler.runAfter(1500, internal.feedRunner.run, { runnerId: next });
     return null;
   },
@@ -194,7 +233,7 @@ export const finish = internalMutation({
 
 /** Starts the feed if nobody is running it (or the provider changed). Called on client heartbeats. */
 export async function ensureFeed(ctx: MutationCtx, now: number): Promise<void> {
-  const board = await ensureBoard(ctx);
+  let board = await ensureBoard(ctx);
   const cfg = marketConfig();
   const switched = board.feed.provider !== cfg.provider;
   const replanned = board.feed.plan !== cfg.plan || board.feed.maxLive !== cfg.maxLive;
@@ -202,11 +241,11 @@ export async function ensureFeed(ctx: MutationCtx, now: number): Promise<void> {
   if (alive && !switched && !replanned) return;
   if (switched) {
     // Simulated and real prices must never mix: drop cached quotes and candles.
-    await ctx.db.patch(board._id, { quotes: {}, live: {}, recent: [] });
+    board = await saveBoard(ctx, board, { quotes: {}, live: {}, recent: [] });
     await ctx.scheduler.runAfter(0, internal.market.purgeMarketData, {});
   }
   const runnerId = newRunnerId();
-  await ctx.db.patch(board._id, {
+  board = await saveBoard(ctx, board, {
     // A new runner, not a handoff: the stream had a break (or the old runner died without
     // releasing), so nothing has streamed continuously. See `release`.
     live: {},
@@ -225,7 +264,7 @@ export async function ensureFeed(ctx: MutationCtx, now: number): Promise<void> {
     // numbers that never existed, so refuse to start it: no runner means no quotes, `tradable()`
     // returns NOT_STREAMING and trading stays shut until ALLTICK_TOKEN is set. Fail closed, loudly.
     if (isProdDeployment()) {
-      await ctx.db.patch(board._id, { feed: { ...board.feed, provider: cfg.provider, plan: cfg.plan, maxLive: cfg.maxLive, runnerId: null, heartbeatAt: now, connected: false, outage: true } });
+      await saveBoard(ctx, board, { feed: { ...board.feed, provider: cfg.provider, plan: cfg.plan, maxLive: cfg.maxLive, runnerId: null, heartbeatAt: now, connected: false, outage: true } });
       await raiseFeedAlert(ctx);
       console.error("ALLTICK_TOKEN is not set on production: refusing to stream simulated prices. Trading is halted.");
       return;

@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { detectOffset, getMeta, patchMeta, upsertCandle } from "./lib/candles";
 import { marketConfig } from "./lib/config";
-import { ensureBoard, loadPricing, readBoard } from "./lib/market";
+import { ensureBoard, loadPricing, readBoard, readFeedStatus, saveBoard } from "./lib/market";
 import { mockKlines } from "./lib/mock";
 import { boardQuote, candleFields, timeframe } from "./schema";
 
@@ -99,7 +99,7 @@ export const status = query({
   }),
   handler: async (ctx) => {
     const cfg = marketConfig();
-    const b = await readBoard(ctx);
+    const s = await readFeedStatus(ctx);
     const gate = await ctx.db
       .query("kv")
       .withIndex("by_key", (q) => q.eq("key", "alltick-rest"))
@@ -110,11 +110,11 @@ export const status = query({
       plan: cfg.plan,
       symbols: cfg.symbols,
       maxLiveSymbols: cfg.maxLive,
-      liveSymbols: Object.keys(b.live),
-      connected: b.feed.connected,
+      liveSymbols: s.liveSymbols,
+      connected: s.connected,
       restCallsToday: cfg.provider === "alltick" ? (gate?.day === today ? gate.count : 0) : null,
       restDailyLimit: cfg.provider === "alltick" ? cfg.restDailyLimit : null,
-      outage: b.feed.outage,
+      outage: s.outage,
     };
   },
 });
@@ -218,7 +218,7 @@ async function storeBars(
           ...(dayHigh ? { dayHigh } : {}),
           ...(dayLow ? { dayLow } : {}),
         };
-        await ctx.db.patch(board._id, { quotes: { ...board.quotes, [symbol]: next } });
+        await saveBoard(ctx, board, { quotes: { ...board.quotes, [symbol]: next } });
       }
     }
   } else {
@@ -256,7 +256,7 @@ export const setOutage = mutation({
   handler: async (ctx, { on }) => {
     if (marketConfig().provider !== "mock") return false;
     const board = await ensureBoard(ctx);
-    await ctx.db.patch(board._id, { feed: { ...board.feed, outage: on } });
+    await saveBoard(ctx, board, { feed: { ...board.feed, outage: on } });
     return true;
   },
 });

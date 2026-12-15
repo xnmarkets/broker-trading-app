@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "./_generated/api";
+import { findBoard } from "./lib/market";
 import { PRESENCE_TTL_MS } from "./lib/config";
 import { ALICE, asAdmin, claim, expectCode, pinMarketOpen, stubAdminEnv } from "../test/admin";
 import { setupTest } from "../test/setup";
@@ -66,7 +67,7 @@ describe("the simulated feed never runs on production", () => {
   it("streams simulated prices off production", async () => {
     const t = setupTest(modules);
     await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
-    const board = await t.run(async (ctx) => ctx.db.query("board").first());
+    const board = await t.run(async (ctx) => findBoard(ctx));
     expect(board!.feed.provider).toBe("mock");
     expect(board!.feed.runnerId).not.toBeNull();
   });
@@ -76,7 +77,7 @@ describe("the simulated feed never runs on production", () => {
     const t = setupTest(modules);
     await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
 
-    const board = await t.run(async (ctx) => ctx.db.query("board").first());
+    const board = await t.run(async (ctx) => findBoard(ctx));
     // No runner, so no quotes are ever published.
     expect(board!.feed.runnerId).toBeNull();
     expect(board!.feed.outage).toBe(true);

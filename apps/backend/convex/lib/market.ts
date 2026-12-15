@@ -22,9 +22,11 @@ import {
 } from "@protrade/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { packQuote, unpackQuote } from "./boardCodec";
 import { PRESENCE_TTL_MS, marketConfig } from "./config";
 
-export type Board = Doc<"board">;
+/** The board with its quotes unpacked. */
+export type Board = Omit<Doc<"board">, "packed">;
 export type BoardFields = Omit<Board, "_id" | "_creationTime">;
 
 export function emptyBoard(): BoardFields {
@@ -46,15 +48,54 @@ export function emptyBoard(): BoardFields {
   };
 }
 
+function unpackBoard({ packed, ...doc }: Doc<"board">): Board {
+  const quotes = { ...doc.quotes };
+  for (const [s, q] of Object.entries(packed ?? {})) quotes[s] = unpackQuote(q);
+  return { ...doc, quotes };
+}
+
+export async function findBoard(ctx: QueryCtx): Promise<Board | null> {
+  const doc = await ctx.db.query("board").first();
+  return doc && unpackBoard(doc);
+}
+
 export async function readBoard(ctx: QueryCtx): Promise<BoardFields> {
-  return (await ctx.db.query("board").first()) ?? emptyBoard();
+  return (await findBoard(ctx)) ?? emptyBoard();
 }
 
 export async function ensureBoard(ctx: MutationCtx): Promise<Board> {
-  const existing = await ctx.db.query("board").first();
+  const existing = await findBoard(ctx);
   if (existing) return existing;
   const id = await ctx.db.insert("board", emptyBoard());
-  return (await ctx.db.get(id))!;
+  return unpackBoard((await ctx.db.get(id))!);
+}
+
+const statusOf = (b: Pick<BoardFields, "live" | "feed">) => ({
+  liveSymbols: Object.keys(b.live).sort(),
+  connected: b.feed.connected,
+  outage: b.feed.outage,
+});
+
+/** The only way to change the board: packs the quotes and keeps `feedStatus` in step. Returns the new board. */
+export async function saveBoard(ctx: MutationCtx, board: Board, fields: Partial<BoardFields>): Promise<Board> {
+  const { quotes, ...rest } = fields;
+  await ctx.db.patch(board._id, {
+    ...rest,
+    ...(quotes ? { quotes: {}, packed: Object.fromEntries(Object.entries(quotes).map(([s, q]) => [s, packQuote(q)])) } : {}),
+  });
+  const next = { ...board, ...fields };
+  const status = statusOf(next);
+  if (JSON.stringify(status) !== JSON.stringify(statusOf(board))) {
+    const row = await ctx.db.query("feedStatus").first();
+    if (row) await ctx.db.patch(row._id, status);
+    else await ctx.db.insert("feedStatus", status);
+  }
+  return next;
+}
+
+/** Live symbols and connection state. Reads the board itself only until the first change is recorded. */
+export async function readFeedStatus(ctx: QueryCtx): Promise<ReturnType<typeof statusOf>> {
+  return (await ctx.db.query("feedStatus").first()) ?? statusOf(await readBoard(ctx));
 }
 
 /** Admin overrides per symbol (Markets & risk). Missing fields fall back to the shared spec. */
