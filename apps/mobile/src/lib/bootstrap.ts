@@ -9,6 +9,8 @@ interface BootState {
   phase: Phase;
   /** Device preferences (favorites, client id, any account id from before login) are loaded. */
   restored: boolean;
+  /** Clerk has loaded and knows whether anyone is signed in. */
+  clerkReady: boolean;
   /** The account query has answered at least once (so screens have data). */
   accountLoaded: boolean;
   /** Opening the signed-in user's account failed; the loading screen offers a retry. */
@@ -30,6 +32,7 @@ let opening: Promise<void> | null = null;
 export const useBoot = create<BootState>((set, get) => ({
   phase: 'loading',
   restored: false,
+  clerkReady: false,
   accountLoaded: false,
   error: null,
 

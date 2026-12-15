@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Animated,
+  BackHandler,
   Easing,
   KeyboardAvoidingView,
   Modal,
@@ -11,7 +12,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNet } from '@/lib/net';
 import { colors, radius, space } from '@/theme';
+import { OfflineGate } from './OfflineScreen';
 import { IconButton, Txt } from './ui';
 
 /** Bottom sheet on a transparent modal: fading scrim, spring slide-up, keyboard aware. */
@@ -33,6 +36,7 @@ export function Sheet({
   footer?: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const offline = useNet((s) => s.offline);
   const [mounted, setMounted] = useState(visible);
   const anim = useRef(new Animated.Value(0)).current;
 
@@ -50,7 +54,7 @@ export function Sheet({
   if (!mounted) return null;
 
   return (
-    <Modal transparent visible statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={onClose}>
+    <Modal transparent visible statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={offline ? BackHandler.exitApp : onClose}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay, opacity: anim }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
       </Animated.View>
@@ -93,6 +97,7 @@ export function Sheet({
           {footer ? <View style={{ paddingHorizontal: space.lg, paddingTop: space.sm }}>{footer}</View> : null}
         </Animated.View>
       </KeyboardAvoidingView>
+      <OfflineGate />
     </Modal>
   );
 }

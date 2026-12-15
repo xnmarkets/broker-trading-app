@@ -1,10 +1,32 @@
-import { isClerkAPIResponseError, useAuth } from '@clerk/expo';
+import { isClerkAPIResponseError, isClerkRuntimeError, useAuth } from '@clerk/expo';
 import { useConvexAuth } from 'convex/react';
 import { useEffect, useRef } from 'react';
 import { useBoot } from './bootstrap';
+import { useNet, whenOnline } from './net';
 
 /** How long a fresh Clerk session may wait for the backend to accept it before we call it refused. */
 const SESSION_GRACE_MS = 8000;
+
+/**
+ * Clerk's `useAuth` for Convex, except that fetching a token waits for the internet. Convex takes a
+ * failed fetch as "signed out" and doesn't try again, and tokens only last a minute, so any longer
+ * gap in the connection would otherwise end the session.
+ */
+export function useOfflineSafeAuth(): ReturnType<typeof useAuth> {
+  const auth = useAuth();
+  const getToken: typeof auth.getToken = async (options) => {
+    for (;;) {
+      await whenOnline();
+      try {
+        const token = await auth.getToken(options);
+        if (token || !useNet.getState().offline) return token;
+      } catch (e) {
+        if (!useNet.getState().offline) throw e;
+      }
+    }
+  };
+  return { ...auth, getToken };
+}
 
 /**
  * Follows the sign-in state as Convex sees it (Clerk session validated by the backend): signed in
@@ -17,6 +39,14 @@ export function AuthSync() {
   // Clerk hands out a new getToken every render; keep it out of the effect's deps or it re-runs forever.
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
+  // While offline the backend can't accept a session, so don't hold that against it. (Ignored once
+  // signed in, so that losing the connection doesn't reopen the account.)
+  const waitingForNet = useNet((s) => s.offline) && !!isSignedIn && !isAuthenticated;
+
+  useEffect(() => {
+    if (clerkLoaded) useBoot.setState({ clerkReady: true });
+  }, [clerkLoaded]);
+
   useEffect(() => {
     if (!restored || isLoading || !clerkLoaded) return;
     if (isAuthenticated) {
@@ -33,6 +63,7 @@ export function AuthSync() {
     // hasn't accepted the session after a grace period, treat it as refused (e.g. no Convex token
     // from Clerk): say why and offer sign-out, instead of flashing that screen on every login.
     useBoot.setState({ phase: 'loading', error: null });
+    if (waitingForNet) return;
     let cancelled = false;
     const timer = setTimeout(() => {
       void diagnose(getTokenRef.current).then((why) => {
@@ -43,7 +74,7 @@ export function AuthSync() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [restored, isLoading, clerkLoaded, isAuthenticated, isSignedIn]);
+  }, [restored, isLoading, clerkLoaded, isAuthenticated, isSignedIn, waitingForNet]);
   return null;
 }
 
@@ -81,6 +112,7 @@ export function authErrorMessage(e: unknown): string {
     const first = e.errors[0];
     return first?.longMessage ?? first?.message ?? e.message;
   }
+  if (isClerkRuntimeError(e) && e.code === 'network_error') return 'Couldn’t connect. Check your internet and try again.';
   if (e && typeof e === 'object' && 'longMessage' in e && typeof e.longMessage === 'string') return e.longMessage;
   return e instanceof Error ? e.message : 'Something went wrong. Try again.';
 }

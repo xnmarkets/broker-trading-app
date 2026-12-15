@@ -87,15 +87,15 @@ export function ToastHost() {
 
 // ---------------- Connection ----------------
 
-/** Thin banner under the header whenever the live stream is down. */
+/** Thin banner under the header whenever the live stream is down. No internet at all is OfflineGate's job. */
 export function ConnectionBanner() {
   const conn = useApp((s) => s.conn);
   if (conn === 'online') return null;
   return (
-    <View style={[styles.connBanner, conn === 'offline' && { backgroundColor: colors.downDim }]}>
-      <Ionicons name={conn === 'offline' ? 'cloud-offline-outline' : 'sync-outline'} size={14} color={conn === 'offline' ? colors.down : colors.accent} />
-      <Txt style={{ fontFamily: font.medium, fontSize: 12.5, color: conn === 'offline' ? colors.down : colors.accent }}>
-        {conn === 'offline' ? 'Offline — reconnecting to live prices…' : 'Connecting to live prices…'}
+    <View style={styles.connBanner}>
+      <Ionicons name="sync-outline" size={14} color={colors.accent} />
+      <Txt style={{ fontFamily: font.medium, fontSize: 12.5, color: colors.accent }}>
+        {conn === 'offline' ? 'Reconnecting to live prices…' : 'Connecting to live prices…'}
       </Txt>
     </View>
   );
