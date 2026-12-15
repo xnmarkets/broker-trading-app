@@ -52,6 +52,7 @@ import type * as lib_alltick from "../lib/alltick.js";
 import type * as lib_appConfig from "../lib/appConfig.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_billing from "../lib/billing.js";
+import type * as lib_boardCodec from "../lib/boardCodec.js";
 import type * as lib_candles from "../lib/candles.js";
 import type * as lib_clerkJwt from "../lib/clerkJwt.js";
 import type * as lib_clientLimits from "../lib/clientLimits.js";
@@ -128,6 +129,7 @@ declare const fullApi: ApiFromModules<{
   "lib/appConfig": typeof lib_appConfig;
   "lib/auth": typeof lib_auth;
   "lib/billing": typeof lib_billing;
+  "lib/boardCodec": typeof lib_boardCodec;
   "lib/candles": typeof lib_candles;
   "lib/clerkJwt": typeof lib_clerkJwt;
   "lib/clientLimits": typeof lib_clientLimits;
