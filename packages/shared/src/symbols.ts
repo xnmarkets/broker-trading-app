@@ -84,6 +84,8 @@ export interface SymbolSpec {
   rolloverSpreadPoints: number;
   /** News mode is on until this time (ms); set by an admin. */
   newsUntil: number | null;
+  /** Set when a spread rule applies (see spread.ts): the quote carries exactly that spread, with no rounding point added. */
+  exactSpread?: boolean;
   /** Null = the session hours only. */
   tradingHours: TradingHours | null;
   maxLeverage: number;

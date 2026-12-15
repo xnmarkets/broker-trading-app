@@ -23,7 +23,7 @@ import { dateTime } from "@/lib/format";
 
 type Row = FunctionReturnType<typeof api.admin.audit.list>["page"][number];
 
-const TARGETS = ["account", "payment", "webhook", "razorpay", "plan", "coupon", "symbol", "broadcast", "announcement", "ticket", "saved_reply", "legal", "config", "admin", "export"];
+const TARGETS = ["account", "payment", "webhook", "razorpay", "plan", "coupon", "symbol", "spread", "spread_group", "position", "broadcast", "announcement", "ticket", "saved_reply", "legal", "config", "admin", "export"];
 
 /** Where an audit target lives in the console, when it has a page. */
 function targetHref(r: Row): string | null {
@@ -40,6 +40,12 @@ function targetHref(r: Row): string | null {
       return "/content/settings";
     case "symbol":
       return "/markets";
+    case "spread":
+      return "/spreads";
+    case "spread_group":
+      return "/spreads?tab=groups";
+    case "position":
+      return `/positions/${r.targetId}`;
     case "plan":
     case "coupon":
       return "/plans";

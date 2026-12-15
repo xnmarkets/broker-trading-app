@@ -15,7 +15,8 @@ import {
   typeOf,
 } from "../lib/engine";
 import { maskPhone } from "../lib/ids";
-import { loadMarket, type Market } from "../lib/market";
+import { loadMarket, loadPricing, type Market } from "../lib/market";
+import { customSpreadV } from "../lib/shape";
 import { accountType, closeReason, correctionKind, correctionStatus, side } from "../schema";
 import { accountOr404, audit, checkAdjustLimit, clientLookup, forbidden, invalid, requireAdmin, requireReason, type Me } from "./lib";
 import { pageV } from "./shape";
@@ -117,6 +118,8 @@ const rowV = v.object({
   /** Closed: gross P/L of the trade. Open: P/L booked by partial closes. */
   realizedPnl: v.union(v.string(), v.null()),
   accountType,
+  /** Open positions: the client's own spread on the symbol, so the browser values it on the right quote. */
+  spread: v.union(customSpreadV, v.null()),
   openedAt: v.number(),
   closedAt: v.union(v.number(), v.null()),
   /** Close reason, or the reject code / message on a rejected request. */
@@ -185,6 +188,7 @@ export const list = query({
         )
         .order("desc")
         .paginate(paginationOpts);
+      const pricing = await loadPricing(ctx);
       const page = [];
       for (const p of res.page) {
         page.push({
@@ -208,6 +212,7 @@ export const list = query({
           swap: p.swap,
           realizedPnl: p.realizedPnl ?? null,
           accountType: typeOf(p),
+          spread: (await pricing.client(p.accountId)).custom(p.symbol),
           openedAt: p.openedAt,
           closedAt: null,
           reason: null,
@@ -249,6 +254,7 @@ export const list = query({
           swap: t.swap,
           realizedPnl: t.profit,
           accountType: typeOf(t),
+          spread: null,
           openedAt: t.openedAt,
           closedAt: t.closedAt,
           reason: t.partial ? `${t.reason} (partial)` : t.reason,
@@ -298,6 +304,7 @@ export const list = query({
           swap: null,
           realizedPnl: null,
           accountType: typeOf(o),
+          spread: null,
           openedAt: o.createdAt,
           closedAt: null,
           reason: o.expiresAt ? `expires ${new Date(o.expiresAt).toISOString()}` : null,
@@ -345,6 +352,7 @@ export const list = query({
         swap: null,
         realizedPnl: null,
         accountType: typeOf(e),
+        spread: null,
         openedAt: e.at,
         closedAt: null,
         reason: [e.rejectCode, e.message].filter(Boolean).join(": ") || null,
@@ -420,6 +428,7 @@ const positionDetailV = v.object({
   spreadCost: v.union(v.string(), v.null()),
   realizedPnl: v.union(v.string(), v.null()),
   accountType,
+  spread: v.union(customSpreadV, v.null()),
   openedAt: v.number(),
 });
 
@@ -496,7 +505,7 @@ export const get = query({
         // KEEP (Flip side)
         flippable: v.boolean(),
         /** All open positions of the account, for live equity / margin level in the browser. */
-        positions: v.array(v.object({ symbol: v.string(), side, lots: v.string(), openPrice: v.string(), margin: v.string(), swap: v.string(), accountType })),
+        positions: v.array(v.object({ symbol: v.string(), side, lots: v.string(), openPrice: v.string(), margin: v.string(), swap: v.string(), accountType, spread: v.union(customSpreadV, v.null()) })),
       }),
       spec: v.object({
         digits: v.number(),
@@ -522,7 +531,8 @@ export const get = query({
     const market = await loadMarket(ctx);
     const spec = market.spec(head.symbol) ?? getSpec(head.symbol);
     if (!spec) return null;
-    const tradable = market.tradable(head.symbol, typeOf(head));
+    const spread = await market.pricing.client(acc._id);
+    const notTradable = market.closedReason(head.symbol);
     const executions = await ctx.db.query("executions").withIndex("by_ticket", (q) => q.eq("ticket", t)).order("desc").take(100);
     const corrections = await ctx.db.query("positionCorrections").withIndex("by_ticket", (q) => q.eq("ticket", t)).order("desc").take(100);
     const auditRows = await ctx.db.query("adminAudit").withIndex("by_target", (q) => q.eq("targetType", "position").eq("targetId", t)).order("desc").take(100);
@@ -550,6 +560,7 @@ export const get = query({
             spreadCost: p.spreadCost ?? null,
             realizedPnl: p.realizedPnl ?? null,
             accountType: typeOf(p),
+            spread: spread.custom(p.symbol),
             openedAt: p.openedAt,
           }
         : null,
@@ -609,7 +620,7 @@ export const get = query({
         demo: acc.demo === true,
         // KEEP (Flip side)
         flippable: flippable(acc),
-        positions: open.map((x) => ({ symbol: x.symbol, side: x.side, lots: x.lots, openPrice: x.openPrice, margin: x.margin, swap: x.swap, accountType: typeOf(x) })),
+        positions: open.map((x) => ({ symbol: x.symbol, side: x.side, lots: x.lots, openPrice: x.openPrice, margin: x.margin, swap: x.swap, accountType: typeOf(x), spread: spread.custom(x.symbol) })),
       },
       spec: {
         digits: spec.digits,
@@ -618,7 +629,7 @@ export const get = query({
         lotStep: spec.lotStep,
         stopsLevelPoints: spec.stopsLevelPoints,
         tradingPaused: market.paused(head.symbol),
-        notTradable: tradable.ok ? null : tradable.code,
+        notTradable,
       },
     };
   },
@@ -663,7 +674,7 @@ export const clientExposure = query({
     for (const [accountId, ps] of byAccount) {
       const acc = await ctx.db.get(accountId);
       if (!acc) continue;
-      const { m } = metrics(market, acc, ps);
+      const { m } = await metrics(market, acc, ps);
       let buy = dec(0);
       let sell = dec(0);
       for (const p of ps) {
@@ -775,7 +786,7 @@ export const partialClose = mutation({
     const why = requireReason(reason);
     const p = await positionOr404(ctx, positionId);
     const market = await loadMarket(ctx);
-    const t = market.tradable(p.symbol, typeOf(p));
+    const t = (await market.forAccount(p.accountId)).tradable(p.symbol, typeOf(p));
     if (!t.ok) throw invalid(`${p.symbol} has no live price right now (${t.code}).`);
     const res = await partialCloseInTx(ctx, market, p, lots.trim(), closePriceFor(p.side, t.quote), "admin");
     if (!res.ok) throw invalid(res.message);
@@ -803,8 +814,9 @@ export const emergencyClose = mutation({
     const why = requireReason(reason);
     const p = await positionOr404(ctx, positionId);
     const market = await loadMarket(ctx);
-    const t = market.tradable(p.symbol, typeOf(p));
-    const q = t.ok ? t.quote : market.lastQuote(p.symbol, typeOf(p));
+    const prices = await market.forAccount(p.accountId);
+    const t = prices.tradable(p.symbol, typeOf(p));
+    const q = t.ok ? t.quote : prices.lastQuote(p.symbol, typeOf(p));
     if (!q) throw invalid(`${p.symbol} has never had a price; it can't be closed.`);
     const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, q), "admin");
     await audit(ctx, me, {
@@ -1093,7 +1105,7 @@ async function applyCorrection(ctx: MutationCtx, market: Market, me: Me, c: Doc<
     const commissionDelta = commission.minus(p.commission);
     if (dec(c.value).gt(p.lots)) {
       const others = (await positionsOf(ctx, acc._id)).filter((x) => x._id !== p._id);
-      const { m } = metrics(market, acc, [...others, { ...p, lots: c.value, margin: margin.toFixed(2) }]);
+      const { m } = await metrics(market, acc, [...others, { ...p, lots: c.value, margin: margin.toFixed(2) }]);
       if (m.freeMargin.minus(commissionDelta).lt(0)) {
         return { ok: false, message: `Not enough free margin for ${c.value} lots (free margin would be $${money(m.freeMargin.minus(commissionDelta))}).` };
       }

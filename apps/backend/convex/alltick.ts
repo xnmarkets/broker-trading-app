@@ -1,11 +1,11 @@
 import { v } from "convex/values";
-import { clientQuotes, getSpec } from "@protrade/shared";
+import { clientQuotes } from "@protrade/shared";
 import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { RateLimitedError, fetchDepth, fetchKlines } from "./lib/alltick";
 import { getMeta } from "./lib/candles";
 import { marketConfig } from "./lib/config";
-import { ensureBoard, loadOverrides, mergeSpec, readBoard } from "./lib/market";
+import { ensureBoard, loadPricing, readBoard } from "./lib/market";
 import { timeframe } from "./schema";
 
 const GATE_KEY = "alltick-rest";
@@ -135,13 +135,12 @@ export const storeSnapshots = internalMutation({
     const board = await ensureBoard(ctx);
     const quotes = { ...board.quotes };
     const now = Date.now();
-    const overrides = await loadOverrides(ctx);
+    const pricing = await loadPricing(ctx);
     for (const t of ticks) {
-      const base = getSpec(t.symbol);
-      const prev = quotes[t.symbol];
-      if (!base || (prev && prev.ts >= t.ts)) continue;
       // The admin's pricing applies to snapshots too, so a snapshot price matches what the stream shows.
-      const spec = mergeSpec(base, overrides[t.symbol]);
+      const spec = pricing.boardSpec(t.symbol);
+      const prev = quotes[t.symbol];
+      if (!spec || (prev && prev.ts >= t.ts)) continue;
       const priced = clientQuotes(t, spec, now);
       quotes[t.symbol] = {
         ...(prev ?? {}),

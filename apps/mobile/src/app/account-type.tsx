@@ -52,7 +52,7 @@ export default function AccountTypeScreen() {
     }
   };
 
-  const spreadFrom = (t: AccountType) => (ref ? `${priceToPips(pointsToPrice(ref.pricing[t].spreadPoints, ref), ref)} pips` : ACCOUNT_TYPE_INFO[t].spreadFrom);
+  const spreadFrom = (t: AccountType) => (ref ? `${priceToPips(pointsToPrice(Math.max(0, ref.pricing[t].spreadPoints), ref), ref)} pips` : ACCOUNT_TYPE_INFO[t].spreadFrom);
   const commission = (t: AccountType) => {
     const c = ref ? Number(ref.pricing[t].commissionPerSide) : 0;
     return c > 0 ? `$${c.toFixed(2)} / lot per side` : 'No commission';

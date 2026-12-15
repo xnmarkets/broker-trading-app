@@ -41,7 +41,7 @@ import { addAccount } from "./aggregates";
 import { getAppConfig } from "./appConfig";
 import { cryptoPayoutLabel, payoutLabel, usdToInr, withdrawRate } from "./upi";
 import { limitsFor, tradingMinFor } from "./clientLimits";
-import type { Market } from "./market";
+import type { AccountPrices, Market } from "./market";
 import { toOrder, toPosition, toTrade } from "./shape";
 
 // The internal execution engine. Each public operation runs inside one Convex mutation, i.e. one
@@ -203,7 +203,7 @@ export async function availableOf(ctx: QueryCtx, market: Market, acc: Doc<"accou
     const b = dec(acc.balance);
     return b.gt(0) ? b.toDecimalPlaces(2, D.ROUND_DOWN) : dec(0);
   }
-  const { m } = metrics(market, acc, await positionsOf(ctx, acc._id));
+  const { m } = await metrics(market, acc, await positionsOf(ctx, acc._id));
   const cap = m.freeMargin.lt(acc.balance) ? m.freeMargin : dec(acc.balance);
   return cap.gt(0) ? cap.toDecimalPlaces(2, D.ROUND_DOWN) : dec(0);
 }
@@ -313,8 +313,9 @@ export async function resetAccount(
   const acc = await accountById(ctx, accountId);
   if (!acc) return reject("NOT_FOUND");
   const balance = balanceArg ?? (await getAppConfig(ctx)).demoStartingBalance;
+  const prices = await market.forAccount(acc._id);
   for (const p of await positionsOf(ctx, acc._id)) {
-    const q = market.lastQuote(p.symbol, typeOf(p));
+    const q = prices.lastQuote(p.symbol, typeOf(p));
     await closeInTx(ctx, market, p, q ? closePriceFor(p.side, q) : p.openPrice, "reset");
   }
   for (const o of await ordersOf(ctx, acc._id)) await ctx.db.delete(o._id);
@@ -329,9 +330,9 @@ export async function resetAccount(
 // ---------------- valuation ----------------
 
 /** Floating P/L at the last valid quote (frozen while a symbol is stale). Unrounded. */
-function value(market: Market, p: Doc<"positions">): string {
+function value(market: Market, prices: AccountPrices, p: Doc<"positions">): string {
   const spec = market.spec(p.symbol);
-  const q = market.lastQuote(p.symbol, typeOf(p));
+  const q = prices.lastQuote(p.symbol, typeOf(p));
   if (!spec || !q) return "0";
   try {
     return pnlUsd({
@@ -348,8 +349,9 @@ function value(market: Market, p: Doc<"positions">): string {
   }
 }
 
-export function metrics(market: Market, account: Doc<"accounts">, positions: Doc<"positions">[]) {
-  const valued = positions.map((p) => ({ row: p, pnl: value(market, p) }));
+export async function metrics(market: Market, account: Doc<"accounts">, positions: Doc<"positions">[]) {
+  const prices = await market.forAccount(account._id);
+  const valued = positions.map((p) => ({ row: p, pnl: value(market, prices, p) }));
   const m = accountMetrics(
     account.balance,
     valued.map((x) => ({ margin: x.row.margin, pnl: x.pnl, swap: x.row.swap })),
@@ -410,7 +412,7 @@ async function placeOrderInner(
   if (sl === undefined || tp === undefined) return reject("INVALID_STOPS");
 
   const type = typeOf(acc);
-  const t = market.tradable(spec.symbol, type);
+  const t = (await market.forAccount(acc._id)).tradable(spec.symbol, type);
   if (!t.ok) return reject(t.code);
 
   if (req.type === "buy" || req.type === "sell") {
@@ -466,7 +468,7 @@ export async function openForAdmin(
   if (!spec) return reject("INVALID_SYMBOL");
   if (market.paused(spec.symbol)) return reject("TRADING_PAUSED");
   if (validateVolume(spec, lots)) return reject("INVALID_VOLUME");
-  const t = market.tradable(spec.symbol, typeOf(acc));
+  const t = (await market.forAccount(acc._id)).tradable(spec.symbol, typeOf(acc));
   if (!t.ok) return reject(t.code);
   return await openMarket(ctx, market, acc, spec, side, lots, sl, tp, t.quote, null);
 }
@@ -505,7 +507,7 @@ async function openMarket(
   } catch {
     // No conversion rate: the record shows zero rather than blocking the fill.
   }
-  const { m } = metrics(market, acc, await positionsOf(ctx, acc._id));
+  const { m } = await metrics(market, acc, await positionsOf(ctx, acc._id));
   if (margin.plus(commission).gt(m.freeMargin)) {
     return reject("NOT_ENOUGH_MONEY", `requires $${margin.toFixed(2)}, free $${money(m.freeMargin)}`);
   }
@@ -575,7 +577,7 @@ export async function modifyPosition(
   const nsl = normPrice(spec, sl);
   const ntp = normPrice(spec, tp);
   if (nsl === undefined || ntp === undefined) return reject("INVALID_STOPS");
-  const t = market.tradable(p.symbol, typeOf(p));
+  const t = (await market.forAccount(p.accountId)).tradable(p.symbol, typeOf(p));
   if (!t.ok) return reject(t.code);
   const which = validateStops({ spec, side: p.side, ref: closePriceFor(p.side, t.quote), sl: nsl, tp: ntp });
   if (which) return reject("INVALID_STOPS", `${which} too close to market or on the wrong side`);
@@ -598,7 +600,7 @@ export async function modifyOrder(
   const tp = normPrice(spec, patch.tp);
   if (!price) return reject("INVALID_PRICE");
   if (sl === undefined || tp === undefined) return reject("INVALID_STOPS");
-  const t = market.tradable(o.symbol, typeOf(o));
+  const t = (await market.forAccount(o.accountId)).tradable(o.symbol, typeOf(o));
   if (!t.ok) return reject(t.code);
   if (!validatePendingPrice({ spec, type: o.type, price, quote: t.quote })) return reject("INVALID_PRICE");
   if (validateStops({ spec, side: pendingSide(o.type), ref: price, sl, tp })) return reject("INVALID_STOPS");
@@ -614,7 +616,7 @@ export async function closePosition(
 ): Promise<Result<{ trade: Trade }>> {
   const p = await ownPosition(ctx, accountId, positionId);
   if (!p) return reject("NOT_FOUND");
-  const t = market.tradable(p.symbol, typeOf(p));
+  const t = (await market.forAccount(p.accountId)).tradable(p.symbol, typeOf(p));
   if (!t.ok) return reject(t.code);
   const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, t.quote), "manual");
   return { ok: true, trade };
@@ -651,7 +653,7 @@ async function logExecution(
   },
 ): Promise<void> {
   const type = typeOf(p);
-  const q = market.quoteDetail(p.symbol, type);
+  const q = (await market.forAccount(p.accountId)).quoteDetail(p.symbol, type);
   const requested = e.requested ?? null;
   let slippage: string | null = null;
   if (requested !== null && e.price !== null && /^\d+(\.\d+)?$/.test(requested)) {
@@ -819,14 +821,12 @@ export async function closeInTx(
 export async function processTicks(ctx: MutationCtx, market: Market, symbols: string[]): Promise<void> {
   const exposedAccounts = new Set<Id<"accounts">>();
   for (const symbol of symbols) {
-    const t = market.tradable(symbol);
-    if (!t.ok) continue;
-    const q = t.quote;
+    if (market.closedReason(symbol)) continue;
     const spec = market.spec(symbol)!;
 
     const orders = await ctx.db.query("orders").withIndex("by_symbol", (x) => x.eq("symbol", symbol)).take(500);
     for (const o of orders) {
-      const oq = market.lastQuote(symbol, typeOf(o)) ?? q;
+      const oq = (await market.forAccount(o.accountId)).lastQuote(symbol, typeOf(o))!;
       if (!pendingTriggered(o.type, o.price, oq)) continue;
       const acc = (await ctx.db.get(o.accountId))!;
       const res = await openMarket(ctx, market, acc, spec, pendingSide(o.type), o.lots, o.sl, o.tp, oq, o.price, o);
@@ -844,7 +844,7 @@ export async function processTicks(ctx: MutationCtx, market: Market, symbols: st
 
     const positions = await ctx.db.query("positions").withIndex("by_symbol", (x) => x.eq("symbol", symbol)).take(500);
     for (const p of positions) {
-      const pq = market.lastQuote(symbol, typeOf(p)) ?? q;
+      const pq = (await market.forAccount(p.accountId)).lastQuote(symbol, typeOf(p))!;
       const hit = stopHit(p, pq);
       if (hit) await closeInTx(ctx, market, p, closePriceFor(p.side, pq), hit);
       else exposedAccounts.add(p.accountId);
@@ -857,7 +857,7 @@ async function checkMargin(ctx: MutationCtx, market: Market, accountId: Id<"acco
   const acc = await ctx.db.get(accountId);
   if (!acc) return;
   const rows = await positionsOf(ctx, accountId);
-  const { m, valued } = metrics(market, acc, rows);
+  const { m, valued } = await metrics(market, acc, rows);
   if (m.marginLevel === null) return;
 
   if (m.marginLevel.lt(acc.stopOutLevel)) {
@@ -870,12 +870,13 @@ async function checkMargin(ctx: MutationCtx, market: Market, accountId: Id<"acco
     });
     const plan = stopOutPlan(
       acc.balance,
-      valued.map((x) => ({ id: x.row._id, margin: x.row.margin, pnl: x.pnl, closable: market.tradable(x.row.symbol).ok })),
+      valued.map((x) => ({ id: x.row._id, margin: x.row.margin, pnl: x.pnl, closable: market.closedReason(x.row.symbol) === null })),
       acc.stopOutLevel,
     );
+    const prices = await market.forAccount(accountId);
     for (const id of plan) {
       const row = rows.find((r) => r._id === id)!;
-      const q = market.lastQuote(row.symbol, typeOf(row))!;
+      const q = prices.lastQuote(row.symbol, typeOf(row))!;
       await closeInTx(ctx, market, row, closePriceFor(row.side, q), "stop_out");
     }
     return;

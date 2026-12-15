@@ -8,7 +8,7 @@ import { setupTest } from "../test/setup";
 
 const modules = import.meta.glob("./**/*.*s");
 
-type Fixture = { account: Id<"accounts">; payment: Id<"payments">; ticket: Id<"supportTickets">; alert: Id<"alerts">; target: Id<"admins"> };
+type Fixture = { account: Id<"accounts">; payment: Id<"payments">; ticket: Id<"supportTickets">; alert: Id<"alerts">; target: Id<"admins">; group: Id<"spreadGroups">; change: Id<"spreadChanges"> };
 
 /** Data every case can point at. */
 async function fixture(t: T): Promise<Fixture> {
@@ -42,7 +42,19 @@ async function fixture(t: T): Promise<Fixture> {
     });
     const alert = await ctx.db.insert("alerts", { kind: "refund_failed", message: "x", refType: "payment", refId: payment, resolvedAt: null, resolvedBy: null });
     const target = await ctx.db.insert("admins", { email: "other@protrade.test", name: "Other", role: "viewer", active: true, invitedBy: null, createdAt: now, lastSeenAt: null });
-    return { account, payment, ticket, alert, target };
+    const group = await ctx.db.insert("spreadGroups", { name: "Fixture", nameKey: "fixture", rules: [], updatedAt: now });
+    const change = await ctx.db.insert("spreadChanges", {
+      scope: "global",
+      target: "all",
+      label: "All clients",
+      before: { scope: "global", enabled: false, rule: null },
+      after: { scope: "global", enabled: true, rule: null },
+      adminId: target,
+      adminEmail: "other@protrade.test",
+      reason: "fixture",
+      restoredFrom: null,
+    });
+    return { account, payment, ticket, alert, target, group, change };
   });
 }
 
@@ -76,6 +88,20 @@ const CASES: Array<[string, Permission, (as: As, f: Fixture) => Promise<unknown>
   ["markets.updateSymbol", "markets.manage", (as) => as.mutation(api.admin.markets.updateSymbol, { symbol: "XAUUSD", tradingPaused: false, settings: symbolSettings("XAUUSD"), note: null, reason: "testing" })],
   ["markets.outagePreview", "markets.manage", (as) => as.query(api.admin.markets.outagePreview, {})],
   ["markets.closeAllAtLastPrice", "markets.manage", (as) => as.mutation(api.admin.markets.closeAllAtLastPrice, { symbol: "XAUUSD", reason: "testing" })],
+  ["trading.accounts", "trading.execute", (as, f) => as.query(api.admin.trading.accounts, { accountId: f.account })],
+  ["trading.placeOrder", "trading.execute", (as, f) => as.mutation(api.admin.trading.placeOrder, { accountId: f.account, symbol: "XAUUSD", type: "buy", lots: "0.1", price: null, sl: null, tp: null, expiresAt: null, expectedPrice: null, idempotencyKey: "perm-test-key", reason: "testing" })],
+  ["spreads.global", "dashboard.view", (as) => as.query(api.admin.spreads.global, {})],
+  ["spreads.groups", "dashboard.view", (as) => as.query(api.admin.spreads.groups, {})],
+  ["spreads.clients", "dashboard.view", (as) => as.query(api.admin.spreads.clients, page)],
+  ["spreads.client", "dashboard.view", (as, f) => as.query(api.admin.spreads.client, { accountId: f.account })],
+  ["spreads.effective", "dashboard.view", (as, f) => as.query(api.admin.spreads.effective, { accountId: f.account, accountType: "standard" })],
+  ["spreads.history", "dashboard.view", (as) => as.query(api.admin.spreads.history, page)],
+  ["spreads.setGlobal", "spreads.manage", (as) => as.mutation(api.admin.spreads.setGlobal, { enabled: true, rule: { symbol: null, mode: "floating", unit: "points", value: 1 }, reason: "testing" })],
+  ["spreads.setSymbol", "spreads.manage", (as) => as.mutation(api.admin.spreads.setSymbol, { symbol: "XAUUSD", spreadType: "floating", standard: 31, zero: 0, raw: 0, minSpreadPoints: 0, maxSpreadPoints: 500, rule: null, reason: "testing" })],
+  ["spreads.saveGroup", "spreads.manage", (as) => as.mutation(api.admin.spreads.saveGroup, { groupId: null, name: "VIP", rules: [], reason: "testing" })],
+  ["spreads.deleteGroup", "spreads.manage", (as, f) => as.mutation(api.admin.spreads.deleteGroup, { groupId: f.group, reason: "testing" })],
+  ["spreads.setClient", "spreads.manage", (as, f) => as.mutation(api.admin.spreads.setClient, { accountId: f.account, groupId: f.group, reason: "testing" })],
+  ["spreads.restore", "spreads.manage", (as, f) => as.mutation(api.admin.spreads.restore, { changeId: f.change, reason: "testing" })],
   ["messages.broadcasts", "messages.send", (as) => as.query(api.admin.messages.broadcasts, page)],
   ["messages.createBroadcast", "messages.broadcast", (as) => as.mutation(api.admin.messages.createBroadcast, { title: "Hi", body: "Everyone", route: null, segment: { kind: "all" } })],
   ["support.tickets", "support.inbox", (as) => as.query(api.admin.support.tickets, page)],

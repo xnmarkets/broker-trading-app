@@ -6,6 +6,7 @@ import { ACCOUNT_TYPES, ACCOUNT_TYPE_INFO } from "@protrade/shared";
 import { useAction, useMutation, useQuery } from "convex/react";
 import {
   Ban,
+  ChartNoAxesCombined,
   ChevronDown,
   Download,
   Gauge,
@@ -32,6 +33,7 @@ import { DateTime, RelativeTime } from "@/components/common/time";
 import { useMe } from "@/components/shell/me";
 import { UserActionDialogs, useExportUserData, type UserAction } from "@/components/users/user-actions";
 import { DepositLimitsCard } from "@/components/users/deposit-limits-card";
+import { SpreadCard } from "@/components/users/spread-card";
 import {
   AuditTab,
   LedgerTab,
@@ -139,14 +141,23 @@ export default function UserDetailPage() {
           </div>
           <TagEditor accountId={r.id} tags={r.tags} editable={can("users.notes")} />
         </div>
-        <ActionsMenu
-          can={can}
-          blocked={r.status === "BLOCKED"}
-          erased={r.erased}
-          proActive={proActive}
-          onAction={setAction}
-          onExport={exportData}
-        />
+        <div className="flex flex-wrap gap-2">
+          {can("trading.execute") && !r.erased && (
+            <Button variant="outline" asChild>
+              <Link href={`/trade?account=${r.id}`}>
+                <ChartNoAxesCombined /> Place order
+              </Link>
+            </Button>
+          )}
+          <ActionsMenu
+            can={can}
+            blocked={r.status === "BLOCKED"}
+            erased={r.erased}
+            proActive={proActive}
+            onAction={setAction}
+            onExport={exportData}
+          />
+        </div>
       </div>
 
       <LiveAccountCard
@@ -171,6 +182,7 @@ export default function UserDetailPage() {
         marginCall={user.marginCallActive}
       />
 
+      <SpreadCard accountId={accountId} />
       <DepositLimitsCard accountId={accountId} />
 
       <Tabs value={tab} onValueChange={setTab} className="mt-6">

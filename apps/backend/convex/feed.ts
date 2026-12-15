@@ -5,7 +5,6 @@ import {
   clientQuotes,
   bucketStart,
   dec,
-  getSpec,
   isMarketOpen,
   type Candle,
 } from "@protrade/shared";
@@ -14,7 +13,7 @@ import { internalMutation, type MutationCtx } from "./_generated/server";
 import { rollMinute } from "./lib/candles";
 import { isProdDeployment, marketConfig } from "./lib/config";
 import { processTicks } from "./lib/engine";
-import { activeClients, chooseLive, ensureBoard, exposedSymbols, loadOverrides, makeMarket, mergeSpec, type Board } from "./lib/market";
+import { activeClients, chooseLive, ensureBoard, exposedSymbols, loadPricing, makeMarket, type Board } from "./lib/market";
 import { mockKlines, mockPrevClose, mockTick, type RawTick } from "./lib/mock";
 
 const tickV = v.object({ symbol: v.string(), bid: v.string(), ask: v.string(), ts: v.number() });
@@ -44,12 +43,11 @@ async function ingestCore(
   const quotes = { ...board.quotes };
   const closed: Array<{ symbol: string; candle: Candle }> = [];
   const ticked: string[] = [];
-  const overrides = await loadOverrides(ctx);
+  const pricing = await loadPricing(ctx);
 
   for (const t of ticks) {
-    const base = getSpec(t.symbol);
-    if (!base) continue;
-    const spec = mergeSpec(base, overrides[t.symbol]);
+    const spec = pricing.boardSpec(t.symbol);
+    if (!spec) continue;
     const prev = quotes[t.symbol];
     const priced = clientQuotes(t, spec, now);
     const dayKey = new Date(t.ts).toISOString().slice(0, 10);
@@ -121,7 +119,7 @@ async function ingestCore(
   await ctx.db.patch(board._id, { quotes, live, recent, feed });
 
   for (const c of closed) await rollMinute(ctx, c.symbol, c.candle);
-  await processTicks(ctx, makeMarket({ quotes, live, feed }, now, overrides), ticked);
+  await processTicks(ctx, makeMarket({ quotes, live, feed }, now, pricing), ticked);
 
   return { keep: clients.length > 0, live: liveList };
 }

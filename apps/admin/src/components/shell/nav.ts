@@ -1,10 +1,12 @@
 import {
   Activity,
+  ArrowLeftRight,
   Banknote,
   BadgePercent,
   Crosshair,
   BarChart3,
   CandlestickChart,
+  ChartNoAxesCombined,
   CreditCard,
   FileText,
   Gauge,
@@ -60,11 +62,13 @@ export const NAV: NavGroup[] = [
     items: [
       { title: "Markets & risk", href: "/markets", icon: CandlestickChart, permission: "dashboard.view", keywords: "symbols spread pause exposure feed outage" },
       { title: "Positions & orders", href: "/markets/positions", icon: Activity, permission: "dashboard.view", keywords: "open trades force close" },
+      { title: "Spread control", href: "/spreads", icon: ArrowLeftRight, permission: "dashboard.view", keywords: "spread global symbol group client fixed floating points pips rollback history" },
     ],
   },
   {
     label: "Position Management",
     items: [
+      { title: "Place order", href: "/trade", icon: ChartNoAxesCombined, permission: "trading.execute", keywords: "trade execution buy sell market pending limit stop order client" },
       { title: "Full control", href: "/positions", icon: Crosshair, permission: "dashboard.view", keywords: "master admin positions edit correction partial close reverse sl tp exposure approve" },
     ],
   },

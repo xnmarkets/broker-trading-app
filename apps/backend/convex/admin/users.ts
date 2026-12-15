@@ -1,6 +1,6 @@
 import { paginationOptsValidator, type PaginationResult } from "convex/server";
 import { v } from "convex/values";
-import { closePriceFor, dec, MAX_TRADING_WALLETS, money } from "@protrade/shared";
+import { closePriceFor, dec, MAX_TRADING_WALLETS, money, type CustomSpread } from "@protrade/shared";
 import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
@@ -22,7 +22,8 @@ import {
 import { clerkIdOf, DAY_MS, maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
 import { kycStateOf } from "../lib/kyc";
-import { loadMarket } from "../lib/market";
+import { loadMarket, loadPricing, type Pricing } from "../lib/market";
+import { customSpreadV } from "../lib/shape";
 import { accountType, closeReason, kycStatus, ledgerType, notificationKind, cryptoPayoutV, paymentStatus, payoutAccountV, pendingType, side, walletKind, withdrawalStatus } from "../schema";
 import { MAX_PAYOUT_ACCOUNTS } from "../payouts";
 import { accountOr404, audit, checkAdjustLimit, checkProDaysLimit, clientLookup, invalid, requireAdmin, requireReason } from "./lib";
@@ -48,6 +49,7 @@ const openPositionV = v.object({
   swap: v.string(),
   accountType,
   openedAt: v.number(),
+  spread: v.union(customSpreadV, v.null()),
 });
 export const userRowV = v.object({
   id: v.id("accounts"),
@@ -81,7 +83,8 @@ export const userRowV = v.object({
 export const proStateOf = (acc: Pick<Doc<"accounts">, "proUntil">, now: number) =>
   acc.proUntil === undefined ? ("never" as const) : acc.proUntil > now ? ("active" as const) : ("expired" as const);
 
-export const positionView = (p: Doc<"positions">) => ({
+/** `spread` is the client's own spread on the symbol, so the browser values it on the right quote. */
+export const positionView = (p: Doc<"positions">, spread: CustomSpread | null) => ({
   id: p._id,
   ticket: p.ticket,
   symbol: p.symbol,
@@ -95,11 +98,13 @@ export const positionView = (p: Doc<"positions">) => ({
   swap: p.swap,
   accountType: p.accountType ?? ("standard" as const),
   openedAt: p.openedAt,
+  spread,
 });
 
-/** Pass one `clientLookup(ctx)` when building many rows, so an owner's KYC name is read once. */
-export async function userRow(ctx: QueryCtx, acc: Doc<"accounts">, now: number, client = clientLookup(ctx)) {
+/** Pass one `clientLookup(ctx)` and one `loadPricing(ctx)` when building many rows, so shared data is read once. */
+export async function userRow(ctx: QueryCtx, acc: Doc<"accounts">, now: number, client = clientLookup(ctx), pricing?: Pricing) {
   const positions = await positionsOf(ctx, acc._id);
+  const spread = positions.length ? await (pricing ?? (await loadPricing(ctx))).client(acc._id) : null;
   return {
     id: acc._id,
     number: acc.number,
@@ -114,7 +119,7 @@ export async function userRow(ctx: QueryCtx, acc: Doc<"accounts">, now: number, 
     balance: acc.balance,
     leverage: acc.leverage,
     accountType: acc.accountType ?? null,
-    positions: positions.map(positionView),
+    positions: positions.map((p) => positionView(p, spread!.custom(p.symbol))),
     tradeCount: acc.tradeCount ?? 0,
     realizedPnl: acc.realizedPnl ?? "0.00",
     status: acc.status,
@@ -167,7 +172,8 @@ export const list = query({
       rows.push(acc);
     }
     const client = clientLookup(ctx);
-    return { ...page, page: await Promise.all(rows.map((a) => userRow(ctx, a, now, client))) };
+    const pricing = await loadPricing(ctx);
+    return { ...page, page: await Promise.all(rows.map((a) => userRow(ctx, a, now, client, pricing))) };
   },
 });
 
@@ -760,7 +766,7 @@ export const forceClose = mutation({
     const p = await ctx.db.get(positionId);
     if (!p || p.accountId !== accountId) throw invalid("That position is already closed.");
     const market = await loadMarket(ctx);
-    const t = market.tradable(p.symbol, typeOf(p));
+    const t = (await market.forAccount(p.accountId)).tradable(p.symbol, typeOf(p));
     if (!t.ok) throw invalid(`${p.symbol} has no live price right now (${t.code}). Use Markets → Feed tools to close at the last valid price.`);
     const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, t.quote), "admin");
     await audit(ctx, me, {
@@ -783,11 +789,12 @@ export const forceCloseAll = mutation({
     const why = requireReason(reason);
     await accountOr404(ctx, accountId);
     const market = await loadMarket(ctx);
+    const prices = await market.forAccount(accountId);
     let closed = 0;
     let total = dec(0);
     const skipped: string[] = [];
     for (const p of await positionsOf(ctx, accountId)) {
-      const t = market.tradable(p.symbol, typeOf(p));
+      const t = prices.tradable(p.symbol, typeOf(p));
       if (!t.ok) {
         skipped.push(p.symbol);
         continue;

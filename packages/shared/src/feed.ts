@@ -1,4 +1,5 @@
 import { dec } from './decimal';
+import { clientQuote, type BidAsk, type PricingSpec } from './math';
 import type { FeedState, Quote } from './protocol';
 import { isMarketOpen, type AccountType, type SymbolSpec, type TradingHours } from './symbols';
 import type { Candle } from './timeframes';
@@ -56,6 +57,17 @@ export function tierQuote(q: Pick<BoardQuote, 'bid' | 'ask' | 'tiers'>, type: Ac
   return q.tiers[type];
 }
 
+/**
+ * The quote a client with their own spread (client or group rule) trades on: priced from the same
+ * market quote and at the same moment as the board, so the server and the app agree to the point.
+ * `spec` carries the rule (applyRule / withCustomSpread). Without a spec, or on a quote stored before
+ * market prices were recorded, it's the account type's board quote.
+ */
+export function accountQuote(q: BoardQuote, type: AccountType, spec?: PricingSpec | null): BidAsk {
+  if (!spec || q.rawBid === undefined || q.rawAsk === undefined) return tierQuote(q, type);
+  return clientQuote({ bid: q.rawBid, ask: q.rawAsk }, spec, type, q.at);
+}
+
 type StateSpec = Pick<SymbolSpec, 'symbol' | 'session' | 'staleAfterSeconds'> & { tradingHours?: TradingHours | null };
 
 /**
@@ -84,11 +96,13 @@ export function quoteFromBoard(
   board: Pick<BoardView, 'quotes' | 'live' | 'feed'>,
   now: number,
   type: AccountType = 'standard',
+  /** The symbol's spec with the client's own spread, when they have one. */
+  custom?: PricingSpec | null,
 ): Quote | null {
   const q = board.quotes[spec.symbol];
   if (!q) return null;
   const prev = q.prevClose;
-  const t = tierQuote(q, type);
+  const t = accountQuote(q, type, custom);
   return {
     symbol: spec.symbol,
     bid: t.bid,

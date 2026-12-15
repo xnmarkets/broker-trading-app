@@ -66,6 +66,7 @@ export const targetOf = (r: Row): PositionTarget => ({
   swap: r.swap ?? "0.00",
   commission: r.commission ?? "0.00",
   accountType: r.accountType,
+  spread: r.spread,
   // KEEP (Flip side): passes the server's flippable flag to the dialogs.
   flippable: r.flippable,
 });

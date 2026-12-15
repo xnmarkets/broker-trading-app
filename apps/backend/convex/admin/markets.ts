@@ -1,6 +1,6 @@
 import { paginationOptsValidator } from "convex/server";
 import { v, type Infer } from "convex/values";
-import { ACCOUNT_TYPES, ACCOUNT_TYPE_INFO, SYMBOLS, closePriceFor, dec, getSpec, isTimeHHMM, money, pnlUsd, type SymbolSpec } from "@protrade/shared";
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_INFO, SYMBOLS, closePriceFor, dec, getSpec, isTimeHHMM, money, pnlUsd, type SpreadRule, type SymbolSpec } from "@protrade/shared";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
@@ -8,14 +8,16 @@ import { marketConfig } from "../lib/config";
 import { cancelOrder as cancelOrderTx, closeInTx, typeOf } from "../lib/engine";
 import { maskPhone } from "../lib/ids";
 import { rateLimiter } from "../lib/limits";
-import { activeClients, loadMarket, loadOverrides, makeMarket, mergeSpec, readBoard } from "../lib/market";
+import { customSpreadV } from "../lib/shape";
+import { recordSpreadChange, repriceBoard, type StateOf } from "../lib/spreads";
+import { activeClients, loadMarket, loadPricing, makeMarket, mergeSpec, readBoard } from "../lib/market";
 import { accountType, closeReason, pendingType, side } from "../schema";
 import { audit, invalid, requireAdmin, requireReason } from "./lib";
 import { pageV } from "./shape";
 import { positionView } from "./users";
 
 // Markets & risk (admin section 6.7). Symbol overrides apply to new orders immediately: the engine
-// and the quote markup read them through `specFor` / `market.spec`.
+// and the quote markup read them through `loadPricing`.
 
 const tierV = v.object({ spreadPoints: v.number(), commissionPerSide: v.string() });
 /** The admin-editable part of a symbol's spec (see SymbolSpec in @protrade/shared). */
@@ -31,9 +33,9 @@ const settingsV = v.object({
   tradingHours: v.union(v.object({ from: v.string(), to: v.string() }), v.null()),
   maxLeverage: v.number(),
 });
-type Settings = Infer<typeof settingsV>;
+export type Settings = Infer<typeof settingsV>;
 
-const settingsOf = (s: SymbolSpec): Settings => ({
+export const settingsOf = (s: SymbolSpec): Settings => ({
   spreadType: s.spreadType,
   pricing: s.pricing,
   minSpreadPoints: s.minSpreadPoints,
@@ -103,7 +105,7 @@ export const symbols = query({
 const isPoints = (n: number) => Number.isInteger(n) && n >= 0 && n <= 1_000_000;
 const isUsd = (s: string) => /^\d{1,4}(\.\d{1,2})?$/.test(s) && dec(s).lte(1000);
 
-function checkSettings(spec: SymbolSpec, x: Settings) {
+export function checkSettings(spec: SymbolSpec, x: Settings) {
   for (const t of ACCOUNT_TYPES) {
     if (!isPoints(x.pricing[t].spreadPoints)) throw invalid(`${ACCOUNT_TYPE_INFO[t].name} spread: a whole number of points.`);
     if (!isUsd(x.pricing[t].commissionPerSide)) throw invalid(`${ACCOUNT_TYPE_INFO[t].name} commission: USD per lot per side, 0–1000.`);
@@ -125,7 +127,7 @@ function checkSettings(spec: SymbolSpec, x: Settings) {
 }
 
 /** The overrides to store: only what differs from the default (a field at its default has none). */
-function overridesOf(base: Settings, x: Settings) {
+export function overridesOf(base: Settings, x: Settings) {
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   const pricing: Record<string, { spreadPoints?: number; commissionPerSide?: string }> = {};
   for (const t of ACCOUNT_TYPES) {
@@ -151,6 +153,19 @@ function overridesOf(base: Settings, x: Settings) {
     commissionPerLot: null,
   };
 }
+
+/** A symbol's spread settings as kept in the spread history (the global rule sits beside them). */
+export const symbolSpreadOf = (s: Settings, rule: SpreadRule | null): StateOf<"symbol">["spread"] => ({
+  spreadType: s.spreadType,
+  standard: s.pricing.standard.spreadPoints,
+  zero: s.pricing.zero.spreadPoints,
+  raw: s.pricing.raw.spreadPoints,
+  minSpreadPoints: s.minSpreadPoints,
+  maxSpreadPoints: s.maxSpreadPoints,
+  newsSpreadPoints: s.newsSpreadPoints,
+  rolloverSpreadPoints: s.rolloverSpreadPoints,
+  rule,
+});
 
 /** Flattened settings for the audit diff, e.g. { "pricing.zero.commissionPerSide": "3.50" }. */
 function flat(x: Record<string, unknown>, prefix = ""): Record<string, unknown> {
@@ -195,6 +210,15 @@ export const updateSymbol = mutation({
       after: Object.fromEntries(changed.map((k) => [k, after[k]])),
       reason: why,
     });
+    // Spread edits made here belong in Spread control's history too, where they can be restored.
+    const global = await ctx.db.query("spreadGlobal").first();
+    const rule = global?.rules.find((r) => r.symbol === symbol) ?? null;
+    const spreadBefore = symbolSpreadOf(beforeSettings, rule);
+    const spreadAfter = symbolSpreadOf(settings, rule);
+    if (JSON.stringify(spreadBefore) !== JSON.stringify(spreadAfter)) {
+      await repriceBoard(ctx);
+      await recordSpreadChange(ctx, me.admin, { target: symbol, label: symbol, before: { scope: "symbol", spread: spreadBefore }, after: { scope: "symbol", spread: spreadAfter }, reason: why });
+    }
     return null;
   },
 });
@@ -270,7 +294,7 @@ export const exposure = query({
         else short = short.plus(p.lots);
         const quoteUsd = s.quote === "USD" ? dec(1) : s.base === "USD" ? dec(1).div(p.openPrice) : dec(0);
         notional = notional.plus(dec(p.lots).mul(s.contractSize).mul(p.openPrice).mul(quoteUsd));
-        const q = market.lastQuote(p.symbol, typeOf(p));
+        const q = (await market.forAccount(p.accountId)).lastQuote(p.symbol, typeOf(p));
         if (q) {
           try {
             pnl = pnl.plus(pnlUsd({ spec: market.spec(p.symbol)!, side: p.side, lots: p.lots, openPrice: p.openPrice, closePrice: closePriceFor(p.side, q), rates: market.rates }));
@@ -308,6 +332,7 @@ const globalPositionV = v.object({
   swap: v.string(),
   accountType,
   openedAt: v.number(),
+  spread: v.union(customSpreadV, v.null()),
   accountId: v.id("accounts"),
   accountNumber: v.string(),
   phone: v.string(),
@@ -333,7 +358,13 @@ export const positions = query({
       ? await ctx.db.query("positions").withIndex("by_symbol", (q) => q.eq("symbol", symbol)).order("desc").paginate(paginationOpts)
       : await ctx.db.query("positions").order("desc").paginate(paginationOpts);
     const rows = await withAccount(ctx, res.page);
-    return { ...res, page: rows.map(({ row, accountNumber, phone }) => ({ ...positionView(row), accountId: row.accountId, accountNumber, phone })) };
+    const pricing = await loadPricing(ctx);
+    const page = [];
+    for (const { row, accountNumber, phone } of rows) {
+      const spread = (await pricing.client(row.accountId)).custom(row.symbol);
+      page.push({ ...positionView(row, spread), accountId: row.accountId, accountNumber, phone });
+    }
+    return { ...res, page };
   },
 });
 
@@ -570,7 +601,7 @@ export const outagePreview = query({
   handler: async (ctx, { symbol }) => {
     await requireAdmin(ctx, "markets.manage");
     const board = await readBoard(ctx);
-    const market = makeMarket(board, Date.now(), await loadOverrides(ctx));
+    const market = makeMarket(board, Date.now(), await loadPricing(ctx));
     const symbols = symbol ? [symbol] : SYMBOLS.map((s) => s.symbol);
     let positions = 0;
     let orders = 0;
@@ -586,9 +617,10 @@ export const outagePreview = query({
       positions += rows.length;
       for (const p of rows) {
         users.add(p.accountId);
-        if (!q) continue;
+        const pq = (await market.forAccount(p.accountId)).lastQuote(s, typeOf(p));
+        if (!pq) continue;
         try {
-          total = total.plus(pnlUsd({ spec: market.spec(s)!, side: p.side, lots: p.lots, openPrice: p.openPrice, closePrice: closePriceFor(p.side, q), rates: market.rates }));
+          total = total.plus(pnlUsd({ spec: market.spec(s)!, side: p.side, lots: p.lots, openPrice: p.openPrice, closePrice: closePriceFor(p.side, pq), rates: market.rates }));
         } catch {
           // no conversion rate
         }
@@ -645,7 +677,7 @@ export const closeAllContinue = internalMutation({
 
 async function closeBatch(ctx: MutationCtx, symbol: string | undefined) {
   const board = await readBoard(ctx);
-  const market = makeMarket(board, Date.now(), await loadOverrides(ctx));
+  const market = makeMarket(board, Date.now(), await loadPricing(ctx));
   const symbols = symbol ? [symbol] : SYMBOLS.map((s) => s.symbol);
   let closed = 0;
   let cancelled = 0;
@@ -653,14 +685,14 @@ async function closeBatch(ctx: MutationCtx, symbol: string | undefined) {
   let budget = BATCH;
   const skipped: string[] = [];
   for (const s of symbols) {
-    const q = market.lastQuote(s);
     const rows = await ctx.db.query("positions").withIndex("by_symbol", (x) => x.eq("symbol", s)).take(budget + 1);
-    if (rows.length > 0 && !q) {
+    if (rows.length > 0 && !board.quotes[s]) {
       skipped.push(s);
       continue;
     }
     for (const p of rows.slice(0, budget)) {
-      const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, market.lastQuote(s, typeOf(p)) ?? q!), "outage");
+      const q = (await market.forAccount(p.accountId)).lastQuote(s, typeOf(p))!;
+      const trade = await closeInTx(ctx, market, p, closePriceFor(p.side, q), "outage");
       profit = profit.plus(trade.profit);
       closed++;
     }

@@ -1,18 +1,26 @@
 import {
   ACCOUNT_TYPES,
   SYMBOLS,
+  accountQuote,
+  applyRule,
+  customSpreadOf,
   dec,
   feedStateOf,
   pointOf,
   getSpec,
+  pickRule,
+  resolveRule,
   tierQuote,
   type AccountType,
+  type AppliedRule,
   type BidAsk,
+  type CustomSpread,
   type RateLookup,
   type RejectCode,
+  type SpreadRule,
   type SymbolSpec,
 } from "@protrade/shared";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { PRESENCE_TTL_MS, marketConfig } from "./config";
 
@@ -86,15 +94,83 @@ export function mergeSpec(base: SymbolSpec, o: SymbolOverrides[string] | undefin
   };
 }
 
-/** `getSpec` plus the admin's overrides; the engine and the quote markup use this. */
-export async function specFor(ctx: QueryCtx, symbol: string): Promise<SymbolSpec | undefined> {
-  const base = getSpec(symbol);
-  if (!base) return undefined;
-  const row = await ctx.db
-    .query("symbolSettings")
-    .withIndex("by_symbol", (q) => q.eq("symbol", symbol))
-    .unique();
-  return mergeSpec(base, row ?? undefined);
+/** A client's own spread: their rules and their group's. Symbols neither covers trade on the board quote. */
+export interface ClientSpread {
+  groupId: Id<"spreadGroups"> | null;
+  rule(symbol: string): AppliedRule | null;
+  /** The resolved spread for the app and the admin site, which price it from the board themselves. */
+  custom(symbol: string): CustomSpread | null;
+}
+
+/** Symbol settings plus spread control, loaded once per transaction. */
+export interface Pricing {
+  overrides: SymbolOverrides;
+  /** The global rules in force (without the all-symbols one while it's switched off). */
+  global: SpreadRule[];
+  /** Symbol spec with the admin's settings and the base spread: what client and group rules build on. */
+  spec(symbol: string): SymbolSpec | undefined;
+  /** The same with the global rule applied: what the board is priced with, for everyone without their own rule. */
+  boardSpec(symbol: string): SymbolSpec | undefined;
+  client(accountId: Id<"accounts">): Promise<ClientSpread>;
+}
+
+/** Who spread settings are keyed by: the person, so they cover every wallet of theirs. */
+export const spreadClientKey = (acc: Pick<Doc<"accounts">, "_id" | "owner">): string => acc.owner ?? acc._id;
+
+export const globalRules = (doc: Pick<Doc<"spreadGlobal">, "enabled" | "rules"> | null): SpreadRule[] =>
+  (doc?.rules ?? []).filter((r) => r.symbol !== null || doc!.enabled);
+
+const NO_CLIENT_SPREAD: ClientSpread = { groupId: null, rule: () => null, custom: () => null };
+
+export async function loadPricing(ctx: QueryCtx): Promise<Pricing> {
+  const overrides = await loadOverrides(ctx);
+  const global = globalRules(await ctx.db.query("spreadGlobal").first());
+  // The feed values every exposed account several times a second: while no client has a spread of
+  // their own, skip looking each of them up.
+  const anyClients = (await ctx.db.query("spreadClients").first()) !== null;
+  const spec = (symbol: string) => {
+    const base = getSpec(symbol);
+    return base ? mergeSpec(base, overrides[symbol]) : undefined;
+  };
+  const clients = new Map<Id<"accounts">, Promise<ClientSpread>>();
+  const groups = new Map<Id<"spreadGroups">, Promise<Doc<"spreadGroups"> | null>>();
+  const load = async (accountId: Id<"accounts">): Promise<ClientSpread> => {
+    const acc = await ctx.db.get(accountId);
+    if (!acc) return NO_CLIENT_SPREAD;
+    const row = await ctx.db
+      .query("spreadClients")
+      .withIndex("by_clientKey", (q) => q.eq("clientKey", spreadClientKey(acc)))
+      .unique();
+    if (!row) return NO_CLIENT_SPREAD;
+    const { groupId } = row;
+    if (groupId && !groups.has(groupId)) groups.set(groupId, ctx.db.get(groupId));
+    const group = groupId ? await groups.get(groupId)! : null;
+    const rule = (symbol: string) => resolveRule({ client: row.rules, group: group?.rules ?? [] }, symbol);
+    return {
+      groupId: group ? groupId : null,
+      rule,
+      custom: (symbol) => {
+        const r = rule(symbol);
+        const s = spec(symbol);
+        return r && s ? customSpreadOf(s, r.rule) : null;
+      },
+    };
+  };
+  return {
+    overrides,
+    global,
+    spec,
+    boardSpec: (symbol) => {
+      const s = spec(symbol);
+      return s && applyRule(s, pickRule(global, symbol));
+    },
+    client: (accountId) => {
+      if (!anyClients) return Promise.resolve(NO_CLIENT_SPREAD);
+      let hit = clients.get(accountId);
+      if (!hit) clients.set(accountId, (hit = load(accountId)));
+      return hit;
+    },
+  };
 }
 
 export interface QuoteDetail extends BidAsk {
@@ -103,70 +179,87 @@ export interface QuoteDetail extends BidAsk {
   markupPoints: number | null;
 }
 
+/** The prices one account trades on: its type's board quote, or its own when a client or group rule applies. */
+export interface AccountPrices {
+  lastQuote(symbol: string, type: AccountType): BidAsk | undefined;
+  /** The last quote with the market prices it was built from, for the execution log. */
+  quoteDetail(symbol: string, type: AccountType): QuoteDetail | undefined;
+  tradable(symbol: string, type: AccountType): { ok: true; quote: BidAsk } | { ok: false; code: RejectCode };
+}
+
 /** A point-in-time view of prices used by the engine. */
 export interface Market {
   now: number;
+  pricing: Pricing;
   /** Symbol spec with admin overrides. */
   spec(symbol: string): SymbolSpec | undefined;
   /** New orders are refused while an admin has paused the symbol; closing stays allowed. */
   paused(symbol: string): boolean;
-  /** The last quote an account type trades on (Standard when no type is given). */
-  lastQuote(symbol: string, type?: AccountType): BidAsk | undefined;
-  /** The last quote with the market prices it was built from, for the execution log. */
-  quoteDetail(symbol: string, type?: AccountType): QuoteDetail | undefined;
+  /** Anything that fills, values or checks an account uses these, never the board directly. */
+  forAccount(accountId: Id<"accounts">): Promise<AccountPrices>;
   /** Conversion rates use the last valid quote; they don't need to be tick-fresh. */
   rates: RateLookup;
-  tradable(symbol: string, type?: AccountType): { ok: true; quote: BidAsk } | { ok: false; code: RejectCode };
+  /** Null when the symbol has a live price right now, else why it can't be traded. */
+  closedReason(symbol: string): RejectCode | null;
 }
 
-export function makeMarket(
-  board: Pick<BoardFields, "quotes" | "live" | "feed">,
-  now: number,
-  overrides: SymbolOverrides = {},
-): Market {
-  const lastQuote = (symbol: string, type: AccountType = "standard"): BidAsk | undefined => {
-    const q = board.quotes[symbol];
-    return q ? tierQuote(q, type) : undefined;
+export function makeMarket(board: Pick<BoardFields, "quotes" | "live" | "feed">, now: number, pricing: Pricing): Market {
+  const { spec } = pricing;
+  const closedReason = (symbol: string): RejectCode | null => {
+    const s = spec(symbol);
+    if (!s) return "INVALID_SYMBOL";
+    const state = feedStateOf(s, board, now);
+    if (state === "closed") return "MARKET_CLOSED";
+    if (state === "idle") return "NOT_STREAMING";
+    return state !== "live" || !board.quotes[symbol] ? "PRICES_UNAVAILABLE" : null;
   };
-  const spec = (symbol: string) => {
-    const base = getSpec(symbol);
-    return base ? mergeSpec(base, overrides[symbol]) : undefined;
+  const pricesFor = (client: ClientSpread): AccountPrices => {
+    const lastQuote = (symbol: string, type: AccountType): BidAsk | undefined => {
+      const q = board.quotes[symbol];
+      if (!q) return undefined;
+      const own = client.rule(symbol);
+      const s = own ? spec(symbol) : undefined;
+      return accountQuote(q, type, own && s ? applyRule(s, own.rule) : null);
+    };
+    return {
+      lastQuote,
+      quoteDetail(symbol, type) {
+        const q = board.quotes[symbol];
+        const s = spec(symbol);
+        const t = lastQuote(symbol, type);
+        if (!q || !s || !t) return undefined;
+        const rawBid = q.rawBid ?? null;
+        const rawAsk = q.rawAsk ?? null;
+        // What this client's spread adds to the market spread, in points.
+        const markupPoints =
+          rawBid !== null && rawAsk !== null
+            ? dec(t.ask).minus(t.bid).minus(dec(rawAsk).minus(rawBid)).div(pointOf(s)).round().toNumber()
+            : null;
+        return { ...t, rawBid, rawAsk, markupPoints };
+      },
+      tradable(symbol, type) {
+        const code = closedReason(symbol);
+        if (code) return { ok: false, code };
+        return { ok: true, quote: lastQuote(symbol, type)! };
+      },
+    };
   };
   return {
     now,
+    pricing,
     spec,
-    paused: (symbol) => overrides[symbol]?.tradingPaused === true,
-    lastQuote,
-    quoteDetail(symbol, type = "standard") {
+    paused: (symbol) => pricing.overrides[symbol]?.tradingPaused === true,
+    forAccount: async (accountId) => pricesFor(await pricing.client(accountId)),
+    rates: (symbol) => {
       const q = board.quotes[symbol];
-      const s = spec(symbol);
-      if (!q || !s) return undefined;
-      const t = tierQuote(q, type);
-      const rawBid = q.rawBid ?? null;
-      const rawAsk = q.rawAsk ?? null;
-      // What this account type's spread adds to the market spread, in points.
-      const markupPoints =
-        rawBid !== null && rawAsk !== null
-          ? dec(t.ask).minus(t.bid).minus(dec(rawAsk).minus(rawBid)).div(pointOf(s)).round().toNumber()
-          : null;
-      return { ...t, rawBid, rawAsk, markupPoints };
+      return q ? tierQuote(q, "standard") : undefined;
     },
-    rates: (symbol) => lastQuote(symbol),
-    tradable(symbol, type = "standard") {
-      const s = spec(symbol);
-      if (!s) return { ok: false, code: "INVALID_SYMBOL" };
-      const state = feedStateOf(s, board, now);
-      if (state === "closed") return { ok: false, code: "MARKET_CLOSED" };
-      if (state === "idle") return { ok: false, code: "NOT_STREAMING" };
-      const q = lastQuote(symbol, type);
-      if (state !== "live" || !q) return { ok: false, code: "PRICES_UNAVAILABLE" };
-      return { ok: true, quote: q };
-    },
+    closedReason,
   };
 }
 
 export async function loadMarket(ctx: QueryCtx): Promise<Market> {
-  return makeMarket(await readBoard(ctx), Date.now(), await loadOverrides(ctx));
+  return makeMarket(await readBoard(ctx), Date.now(), await loadPricing(ctx));
 }
 
 const DEFAULTS = ["EURUSD", "XAUUSD", "BTCUSD", "GBPUSD", "USDJPY", ...SYMBOLS.map((s) => s.symbol)];

@@ -5,21 +5,24 @@ import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import {
   accountMetrics,
+  accountQuote,
   closePriceFor,
   getSpec,
   money,
   pnlUsd,
   quoteFromBoard,
-  tierQuote,
+  withCustomSpread,
   type AccountSnapshot,
   type AccountType,
   type AppNotification,
   type BoardView,
   type Candle,
+  type CustomSpread,
   type LivePosition,
   type PendingOrder,
   type Position,
   type Quote,
+  type SymbolSpec,
   type WalletKind,
 } from '@protrade/shared';
 import { useBoot } from './bootstrap';
@@ -75,17 +78,22 @@ interface AccountRow {
   createdAt: number;
   positions: Position[];
   orders: PendingOrder[];
+  /** Symbols where this client has their own spread. Missing on a backend from before spread control. */
+  spreads?: CustomSpread[];
 }
 
+const customSymbols = (acct: AccountRow | null | undefined) => new Set((acct?.spreads ?? []).map((c) => c.symbol));
+
 /** Live valuation of an account from the latest prices (the server re-checks everything on trades). */
-function snapshot(acct: AccountRow, board: BoardView | undefined): AccountSnapshot {
+function snapshot(acct: AccountRow, board: BoardView | undefined, specs: Record<string, SymbolSpec>): AccountSnapshot {
+  const custom = customSymbols(acct);
   const rates = (s: string) => board?.quotes[s];
   const valued = acct.positions.map((p) => {
     const bq = board?.quotes[p.symbol];
     const spec = getSpec(p.symbol);
     if (!bq || !spec) return { p, price: null, pnl: '0' };
-    // Each position is valued on the quotes of the account type it opened under.
-    const price = closePriceFor(p.side, tierQuote(bq, p.accountType));
+    // Each position is valued on the quotes of the account type it opened under, at the client's own spread if they have one.
+    const price = closePriceFor(p.side, accountQuote(bq, p.accountType, custom.has(p.symbol) ? specs[p.symbol] : null));
     try {
       return { p, price, pnl: pnlUsd({ spec, side: p.side, lots: p.lots, openPrice: p.openPrice, closePrice: price, rates }).toFixed(8) };
     } catch {
@@ -152,8 +160,9 @@ export function LiveSync() {
         const next: Record<string, Quote> = {};
         let changed = false;
         const type = acctRef.current?.accountType ?? 'standard';
+        const custom = customSymbols(acctRef.current);
         for (const spec of Object.values(st.specs)) {
-          const q = quoteFromBoard(spec, b, now, type);
+          const q = quoteFromBoard(spec, b, now, type, custom.has(spec.symbol) ? spec : null);
           if (!q) continue;
           const prev = st.quotes[spec.symbol];
           next[spec.symbol] = sameQuote(prev, q) ? prev! : q;
@@ -162,7 +171,7 @@ export function LiveSync() {
         if (changed || Object.keys(next).length !== Object.keys(st.quotes).length) st.setQuotes(next);
       }
       const a = acctRef.current;
-      if (a) st.setAccount(snapshot(a, b));
+      if (a) st.setAccount(snapshot(a, b, st.specs));
     };
     applyRef.current = apply;
     const timer = setInterval(apply, 1000);
@@ -179,6 +188,22 @@ export function LiveSync() {
     applyRef.current();
   }, [board]);
 
+  // The specs in the store carry the client's own spread, so prices, order tickets and the symbol's
+  // pricing page all agree. Keyed by value: the account updates on every trade, its spread rarely.
+  // Runs before the account effect below, so a new spread is in place when the account is valued.
+  const spreadsKey = JSON.stringify(acct?.spreads ?? []);
+  useEffect(() => {
+    if (!specs) return;
+    const own = new Map((JSON.parse(spreadsKey) as CustomSpread[]).map((c) => [c.symbol, c]));
+    useApp.getState().setSpecs(
+      specs.map((s) => {
+        const c = own.get(s.symbol);
+        return c ? withCustomSpread(s, c) : s;
+      }),
+    );
+    applyRef.current();
+  }, [specs, spreadsKey]);
+
   useEffect(() => {
     if (acct === undefined) return;
     acctRef.current = acct;
@@ -194,12 +219,6 @@ export function LiveSync() {
   useEffect(() => {
     if (status) useApp.getState().setStatus(status);
   }, [status]);
-
-  useEffect(() => {
-    if (!specs) return;
-    useApp.getState().setSpecs(specs);
-    applyRef.current();
-  }, [specs]);
 
   // Notifications: unread badge, and a toast for anything new the market did.
   useEffect(() => {

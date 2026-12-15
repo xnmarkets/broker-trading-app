@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { detectOffset, getMeta, patchMeta, upsertCandle } from "./lib/candles";
 import { marketConfig } from "./lib/config";
-import { ensureBoard, loadOverrides, mergeSpec, readBoard } from "./lib/market";
+import { ensureBoard, loadPricing, readBoard } from "./lib/market";
 import { mockKlines } from "./lib/mock";
 import { boardQuote, candleFields, timeframe } from "./schema";
 
@@ -23,7 +23,10 @@ const feedV = v.object({
 
 const tierV = v.object({ spreadPoints: v.number(), commissionPerSide: v.string() });
 
-/** Every symbol's spec with the admin's settings applied (pricing, lots, trading hours, news mode). */
+/**
+ * Every symbol's spec with the admin's settings and the global spread rules applied (pricing, lots,
+ * trading hours, news mode). A client's own spread comes with their account (accounts.get).
+ */
 export const symbols = query({
   args: {},
   returns: v.array(
@@ -46,6 +49,7 @@ export const symbols = query({
       newsSpreadPoints: v.number(),
       rolloverSpreadPoints: v.number(),
       newsUntil: v.union(v.number(), v.null()),
+      exactSpread: v.optional(v.boolean()),
       tradingHours: v.union(v.object({ from: v.string(), to: v.string() }), v.null()),
       maxLeverage: v.number(),
       stopsLevelPoints: v.number(),
@@ -55,8 +59,8 @@ export const symbols = query({
     }),
   ),
   handler: async (ctx) => {
-    const overrides = await loadOverrides(ctx);
-    return SYMBOLS.map((s) => mergeSpec(s, overrides[s.symbol]));
+    const pricing = await loadPricing(ctx);
+    return SYMBOLS.map((s) => pricing.boardSpec(s.symbol)!);
   },
 });
 

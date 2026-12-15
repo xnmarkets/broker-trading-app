@@ -20,14 +20,14 @@ import { isAdminToken, ownedAccount, recentlyVerified, viewerId } from "./lib/au
 import { getAppConfig } from "./lib/appConfig";
 import type { KycState } from "./lib/kyc";
 import { DEPOSIT_PAISE_PER_USD, FUNDS_PLAN } from "./billing";
-import { MAX_TRADING_WALLETS, dec, money } from "@protrade/shared";
+import { MAX_TRADING_WALLETS, SYMBOLS, dec, money } from "@protrade/shared";
 import { maskEmail, maskPhone, searchTextOf } from "./lib/ids";
-import { loadMarket } from "./lib/market";
+import { loadMarket, loadPricing } from "./lib/market";
 import { withdrawRoutes } from "./lib/withdrawRoutes";
 
 /** Amount shape withdrawFunds accepts; used only to compare with the crypto cap before it runs. */
 const AMOUNT_OK = /^\d{1,9}(\.\d{1,2})?$/;
-import { orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
+import { customSpreadV, orderV, positionV, rejectV, toOrder, toPosition, toTrade, tradeV } from "./lib/shape";
 import { accountType, ledgerType, notificationKind, walletKind } from "./schema";
 
 // Every account belongs to a signed-in user (Clerk email login). Account functions take the
@@ -70,7 +70,10 @@ export const claim = mutation({
     const id = legacy && legacy.owner === undefined ? legacy._id : await createAccount(ctx, { funded: false });
     const acc = (await ctx.db.get(id))!;
     await ctx.db.patch(id, { owner, kind: "trading", ...phone, search: searchTextOf({ number: acc.number, owner, ...phone }) });
-    await openFiatWallet(ctx, owner, phone, undefined, [(await ctx.db.get(id))!]);
+    const fiat = await openFiatWallet(ctx, owner, phone, undefined, [(await ctx.db.get(id))!]);
+    // A device account's own spread settings were keyed by the account; they follow it to its owner.
+    const spread = await ctx.db.query("spreadClients").withIndex("by_clientKey", (q) => q.eq("clientKey", id)).unique();
+    if (spread) await ctx.db.patch(spread._id, { clientKey: owner, accountId: fiat });
     await ctx.db.insert("activity", {
       kind: "signup",
       accountId: id,
@@ -161,7 +164,7 @@ export const wallets = query({
     const out = [];
     for (const acc of rows) {
       const positions = acc.kind === "fiat" ? [] : await positionsOf(ctx, acc._id);
-      const { m } = metrics(market, acc, positions);
+      const { m } = await metrics(market, acc, positions);
       out.push({
         id: acc._id,
         number: acc.number,
@@ -310,6 +313,8 @@ export const get = query({
       createdAt: v.number(),
       positions: v.array(positionV),
       orders: v.array(orderV),
+      /** Symbols where this client has their own spread (client or group rule); the rest use the board quote. */
+      spreads: v.array(customSpreadV),
     }),
   ),
   handler: async (ctx, { accountId }) => {
@@ -317,6 +322,7 @@ export const get = query({
     if (!acc) return null;
     const positions = (await positionsOf(ctx, acc._id)).sort((a, b) => b.openedAt - a.openedAt);
     const orders = (await ordersOf(ctx, acc._id)).sort((a, b) => b.createdAt - a.createdAt);
+    const spread = await (await loadPricing(ctx)).client(acc._id);
     return {
       id: acc._id,
       number: acc.number,
@@ -332,6 +338,7 @@ export const get = query({
       createdAt: Math.floor(acc._creationTime),
       positions: positions.map(toPosition),
       orders: orders.map(toOrder),
+      spreads: SYMBOLS.map((s) => spread.custom(s.symbol)).filter((s) => s !== null),
     };
   },
 });

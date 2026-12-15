@@ -1,5 +1,6 @@
 "use client";
 
+import type { CustomSpread } from "@protrade/shared";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -28,6 +29,8 @@ export type PositionTarget = {
   swap: string;
   commission: string;
   accountType: "standard" | "zero" | "raw";
+  /** The client's own spread on this symbol, which the position is valued and closed at. */
+  spread: CustomSpread | null;
   // KEEP (Flip side): set from the server; the Flip side button only shows when it's true.
   /** Flip side is allowed (Demo account, or any account on a test server). */
   flippable?: boolean;

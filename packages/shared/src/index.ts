@@ -5,3 +5,4 @@ export * from './math';
 export * from './protocol';
 export * from './feed';
 export * from './kyc';
+export * from './spread';

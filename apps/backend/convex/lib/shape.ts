@@ -5,6 +5,13 @@ import { accountType, closeReason, pendingType, side } from "../schema";
 
 // Client-facing shapes: ids are plain strings, Convex bookkeeping fields are dropped.
 
+/** A client's own spread on one symbol, resolved (CustomSpread in @protrade/shared). */
+export const customSpreadV = v.object({
+  symbol: v.string(),
+  spreadType: v.union(v.literal("floating"), v.literal("fixed")),
+  spreadPoints: v.object({ standard: v.number(), zero: v.number(), raw: v.number() }),
+});
+
 export const positionV = v.object({
   id: v.string(),
   ticket: v.string(),

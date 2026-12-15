@@ -274,7 +274,7 @@ export function SymbolsTab({ board }: { board: Board | undefined }) {
         <div className="flex items-start gap-2.5 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-sm">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
           <span>
-            Spread changes apply from the next quote; commission, lots, leverage, hours and pausing apply to new orders immediately. Open positions keep the commission
+            Spread changes apply as soon as you save (also kept in Spread control’s history); commission, lots, leverage, hours and pausing apply to new orders immediately. Open positions keep the commission
             rate they opened with; closing always works.
           </span>
         </div>

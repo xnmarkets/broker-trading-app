@@ -23,7 +23,7 @@ export const mid = (q: BidAsk): Dec => dec(q.bid).plus(q.ask).div(2);
 
 export type PricingSpec = Pick<
   SymbolSpec,
-  'digits' | 'spreadType' | 'pricing' | 'minSpreadPoints' | 'maxSpreadPoints' | 'newsSpreadPoints' | 'rolloverSpreadPoints' | 'newsUntil'
+  'digits' | 'spreadType' | 'pricing' | 'minSpreadPoints' | 'maxSpreadPoints' | 'newsSpreadPoints' | 'rolloverSpreadPoints' | 'newsUntil' | 'exactSpread'
 >;
 
 /** Whether the dynamic spread rules apply right now. */
@@ -32,28 +32,42 @@ export const spreadConditions = (spec: Pick<SymbolSpec, 'newsUntil'>, at: number
   rollover: inRollover(at),
 });
 
+/** The limit a spread was held at, when the configured one fell outside it. */
+export type SpreadHeld = 'min' | 'max' | 'news' | 'rollover';
+
 /**
- * The client quote for one account type, built around the market mid from a raw provider quote:
- * floating = market spread + the type's points, fixed = the type's points; then at least the min
- * spread (and the news / rollover spread while those apply), at most the max spread.
- * Bid rounds down and Ask rounds up to the symbol's digits.
+ * The spread of one account type in points, before and after the limits: floating = market spread +
+ * the type's points, fixed = the type's points; then at least the min spread (and the news /
+ * rollover spread while those apply), at most the max spread.
+ */
+export function clientSpread(raw: BidAsk, spec: PricingSpec, type: AccountType, at: number): { configured: Dec; points: Dec; held: SpreadHeld | null } {
+  const tier = spec.pricing[type];
+  const configured = spec.spreadType === 'fixed' ? dec(tier.spreadPoints) : dec(raw.ask).minus(raw.bid).div(pointOf(spec)).plus(tier.spreadPoints);
+  const { news, rollover } = spreadConditions(spec, at);
+  let floor = Math.max(0, spec.minSpreadPoints);
+  let why: SpreadHeld = 'min';
+  if (news && spec.newsSpreadPoints > floor) [floor, why] = [spec.newsSpreadPoints, 'news'];
+  if (rollover && spec.rolloverSpreadPoints > floor) [floor, why] = [spec.rolloverSpreadPoints, 'rollover'];
+  let points = configured;
+  let held: SpreadHeld | null = null;
+  if (points.lt(floor)) [points, held] = [dec(floor), why];
+  if (spec.maxSpreadPoints !== null && points.gt(spec.maxSpreadPoints)) [points, held] = [dec(spec.maxSpreadPoints), 'max'];
+  return { configured, points, held };
+}
+
+/**
+ * The client quote for one account type: its spread (see clientSpread) around the market mid from a
+ * raw provider quote. Bid rounds down and Ask rounds up to the symbol's digits, which can add a point
+ * when the spread doesn't split evenly; with `exactSpread` the Ask is the Bid plus the spread instead,
+ * so the quote shows exactly the spread an admin set.
  */
 export function clientQuote(raw: BidAsk, spec: PricingSpec, type: AccountType, at: number): BidAsk {
   const point = dec(pointOf(spec));
-  const tier = spec.pricing[type];
-  const marketPoints = dec(raw.ask).minus(raw.bid).div(point);
-  let s = spec.spreadType === 'fixed' ? dec(tier.spreadPoints) : marketPoints.plus(tier.spreadPoints);
-  const { news, rollover } = spreadConditions(spec, at);
-  let floor = spec.minSpreadPoints;
-  if (news) floor = Math.max(floor, spec.newsSpreadPoints);
-  if (rollover) floor = Math.max(floor, spec.rolloverSpreadPoints);
-  if (s.lt(floor)) s = dec(floor);
-  if (spec.maxSpreadPoints !== null && s.gt(spec.maxSpreadPoints)) s = dec(spec.maxSpreadPoints);
-  if (s.lt(0)) s = dec(0);
+  const { points } = clientSpread(raw, spec, type, at);
   const m = mid(raw);
-  const half = s.mul(point).div(2);
+  const half = points.mul(point).div(2);
   const bid = m.minus(half).toDecimalPlaces(spec.digits, D.ROUND_DOWN);
-  let ask = m.plus(half).toDecimalPlaces(spec.digits, D.ROUND_UP);
+  let ask = spec.exactSpread ? bid.plus(points.toDecimalPlaces(0, D.ROUND_UP).mul(point)) : m.plus(half).toDecimalPlaces(spec.digits, D.ROUND_UP);
   if (ask.lt(bid)) ask = bid;
   return { bid: bid.toFixed(spec.digits), ask: ask.toFixed(spec.digits) };
 }

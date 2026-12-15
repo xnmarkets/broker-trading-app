@@ -271,6 +271,35 @@ export const depositLimitsV = v.object({
   rawMinUsd: v.optional(v.number()),
 });
 
+/** One spread rule (see SpreadRule in @protrade/shared). symbol null = every symbol without its own rule. */
+export const spreadRuleV = v.object({
+  symbol: v.union(v.string(), v.null()),
+  mode: v.union(v.literal("floating"), v.literal("fixed")),
+  unit: v.union(v.literal("points"), v.literal("pips")),
+  value: v.number(),
+});
+/** A symbol's own spread settings, as kept in the spread history. */
+export const symbolSpreadV = v.object({
+  spreadType: v.union(v.literal("floating"), v.literal("fixed")),
+  standard: v.number(),
+  zero: v.number(),
+  raw: v.number(),
+  minSpreadPoints: v.number(),
+  maxSpreadPoints: v.union(v.number(), v.null()),
+  newsSpreadPoints: v.number(),
+  rolloverSpreadPoints: v.number(),
+  /** The symbol's additional spread for all clients. */
+  rule: v.union(spreadRuleV, v.null()),
+});
+/** Everything one spread change can touch, before and after it. */
+export const spreadStateV = v.union(
+  v.object({ scope: v.literal("global"), enabled: v.boolean(), rule: v.union(spreadRuleV, v.null()) }),
+  v.object({ scope: v.literal("symbol"), spread: symbolSpreadV }),
+  v.object({ scope: v.literal("group"), name: v.string(), rules: v.array(spreadRuleV) }),
+  v.object({ scope: v.literal("client"), groupId: v.union(v.id("spreadGroups"), v.null()), groupName: v.union(v.string(), v.null()), rules: v.array(spreadRuleV) }),
+);
+export const spreadScope = v.union(v.literal("global"), v.literal("symbol"), v.literal("group"), v.literal("client"));
+
 export default defineSchema({
   accounts: defineTable({
     number: v.string(),
@@ -715,6 +744,56 @@ export default defineSchema({
     note: v.union(v.string(), v.null()),
     updatedAt: v.number(),
   }).index("by_symbol", ["symbol"]),
+
+  /**
+   * Spread control for all clients (single document). `enabled` switches only the all-symbols default
+   * (the rule with symbol null); a symbol's own additional spread applies either way.
+   */
+  spreadGlobal: defineTable({ enabled: v.boolean(), rules: v.array(spreadRuleV), updatedAt: v.number() }),
+
+  /** Client groups with their own spread. They win over the global rules. */
+  spreadGroups: defineTable({
+    name: v.string(),
+    /** Lower-cased, so names are unique whatever their case. */
+    nameKey: v.string(),
+    rules: v.array(spreadRuleV),
+    updatedAt: v.number(),
+  }).index("by_nameKey", ["nameKey"]),
+
+  /**
+   * One row per client who is in a spread group or has their own rules (which win over the group's).
+   * Covers all the client's wallets, including ones opened later, so it's keyed by the person.
+   */
+  spreadClients: defineTable({
+    /** accounts.owner, or the account id for a device account without one. */
+    clientKey: v.string(),
+    /** The client's fiat wallet, for display and links. */
+    accountId: v.id("accounts"),
+    groupId: v.union(v.id("spreadGroups"), v.null()),
+    rules: v.array(spreadRuleV),
+    updatedAt: v.number(),
+  })
+    .index("by_clientKey", ["clientKey"])
+    .index("by_groupId", ["groupId"]),
+
+  /** Append-only spread history: who changed what, when, from what to what. A row can be restored. */
+  spreadChanges: defineTable({
+    scope: spreadScope,
+    /** "all", the symbol, the group id or the client's fiat wallet id. */
+    target: v.string(),
+    label: v.string(),
+    /** Null = the group was created. */
+    before: v.union(spreadStateV, v.null()),
+    /** Null = the group was deleted. */
+    after: v.union(spreadStateV, v.null()),
+    adminId: v.id("admins"),
+    adminEmail: v.string(),
+    reason: v.string(),
+    /** Set when this change restored the values from before an earlier one. */
+    restoredFrom: v.union(v.id("spreadChanges"), v.null()),
+  })
+    .index("by_scope", ["scope"])
+    .index("by_scope_and_target", ["scope", "target"]),
 
   /** Single document. */
   appConfig: defineTable({
