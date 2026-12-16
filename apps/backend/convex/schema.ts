@@ -555,6 +555,19 @@ export default defineSchema({
     .index("by_account", ["accountId"]),
 
   /**
+   * One row per admin while a console page that shows prices is open. Like `presence`, it keeps the
+   * market feed running (so admins can trade and close for clients who are offline), and its focus
+   * claims live slots ahead of everything else. Not counted as clients online.
+   */
+  adminPresence: defineTable({
+    adminId: v.id("admins"),
+    focus: v.array(v.string()),
+    seenAt: v.number(),
+  })
+    .index("by_admin", ["adminId"])
+    .index("by_seenAt", ["seenAt"]),
+
+  /**
    * Single document: every symbol's latest quote plus feed status. Written by the feed several times
    * a second, so it is kept small. Go through readBoard / ensureBoard / saveBoard, never ctx.db.
    */

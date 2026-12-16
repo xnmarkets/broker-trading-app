@@ -43,10 +43,9 @@ const PENDING_HINT: Record<PendingType, string> = {
 
 const isPrice = (s: string) => /^\d{1,9}(\.\d{1,8})?$/.test(s) && Number(s) > 0;
 
-export function OrderForm({ client, account, board }: { client: TradeClient; account: TradeAccount; board: Board }) {
+export function OrderForm({ client, account, board, symbol, onSymbol }: { client: TradeClient; account: TradeAccount; board: Board; symbol: string; onSymbol: (symbol: string) => void }) {
   const place = useMutation(api.admin.trading.placeOrder);
   const symbols = [...board.specs.values()];
-  const [symbol, setSymbol] = useState("XAUUSD");
   const [kind, setKind] = useState<"market" | PendingType>("market");
   const [lots, setLots] = useState("0.01");
   const [price, setPrice] = useState("");
@@ -69,7 +68,10 @@ export function OrderForm({ client, account, board }: { client: TradeClient; acc
   /** The first thing wrong with the order on this side, checked the way the engine will. */
   const problemFor = (type: Side | PendingType): string | null => {
     if (!spec || !quote) return "No price for this symbol yet.";
-    if (state !== "live") return state === "closed" ? "The market is closed for this symbol." : "There is no live price for this symbol right now.";
+    if (state === "closed") return "The market is closed for this symbol.";
+    // The feed starts (or this symbol joins it) when the page opens: it takes a few seconds.
+    if (state === "idle" || state === "connecting") return "Connecting to live prices for this symbol…";
+    if (state !== "live") return "Prices for this symbol are delayed right now. Try again in a moment.";
     if (validateVolume(spec, t.lots)) return `Lots: ${spec.minLot}–${spec.maxLot} in steps of ${spec.lotStep}.`;
     if ((t.sl && !isPrice(t.sl)) || (t.tp && !isPrice(t.tp))) return "Stop loss and take profit must be prices.";
     const pending = type !== "buy" && type !== "sell";
@@ -118,7 +120,7 @@ export function OrderForm({ client, account, board }: { client: TradeClient; acc
             <Select
               value={symbol}
               onValueChange={(s) => {
-                setSymbol(s);
+                onSymbol(s);
                 setPrice("");
                 setSl("");
                 setTp("");

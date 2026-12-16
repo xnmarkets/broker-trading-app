@@ -14,7 +14,7 @@ import { internalMutation, type MutationCtx } from "./_generated/server";
 import { rollMinute } from "./lib/candles";
 import { isProdDeployment, marketConfig } from "./lib/config";
 import { processTicks } from "./lib/engine";
-import { activeClients, chooseLive, ensureBoard, exposedSymbols, loadPricing, makeMarket, saveBoard, type Board } from "./lib/market";
+import { activeAdmins, activeClients, chooseLive, ensureBoard, exposedSymbols, loadPricing, makeMarket, saveBoard, type Board } from "./lib/market";
 import { mockKlines, mockPrevClose, mockTick, type RawTick } from "./lib/mock";
 
 const tickV = v.object({ symbol: v.string(), bid: v.string(), ask: v.string(), ts: v.number() });
@@ -132,7 +132,10 @@ async function ingestCore(
   const clients = await activeClients(ctx, now);
   const focus = [...new Set([...clients].sort((a, b) => b.seenAt - a.seenAt).flatMap((c) => c.focus))];
   const recent = [...new Set([...focus, ...board.recent])].slice(0, 20);
+  const admins = await activeAdmins(ctx, now);
+  const adminFocus = [...new Set([...admins].sort((a, b) => b.seenAt - a.seenAt).flatMap((a) => a.focus))];
   const liveList = chooseLive({
+    admin: adminFocus,
     exposed: await exposedSymbols(ctx),
     focus,
     recent,
@@ -160,7 +163,8 @@ async function ingestCore(
   for (const c of closed) await rollMinute(ctx, c.symbol, c.candle);
   await processTicks(ctx, makeMarket({ quotes, live, feed }, now, pricing), ticked);
 
-  return { keep: clients.length > 0, live: liveList };
+  // An admin at work keeps prices flowing too, so they can trade and close for clients who are offline.
+  return { keep: clients.length > 0 || admins.length > 0, live: liveList };
 }
 
 /** Called by the AllTick runner (a Node action holding the WebSocket) every `ingestMs` (~300 ms) while prices arrive. */
@@ -231,7 +235,7 @@ export const finish = internalMutation({
   },
 });
 
-/** Starts the feed if nobody is running it (or the provider changed). Called on client heartbeats. */
+/** Starts the feed if nobody is running it (or the provider changed). Called on client and admin heartbeats. */
 export async function ensureFeed(ctx: MutationCtx, now: number): Promise<void> {
   let board = await ensureBoard(ctx);
   const cfg = marketConfig();

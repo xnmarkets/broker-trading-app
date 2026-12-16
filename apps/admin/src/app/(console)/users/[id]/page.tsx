@@ -76,7 +76,7 @@ export default function UserDetailPage() {
   const router = useRouter();
   const params = useSearchParams();
   const user = useQuery(api.admin.users.get, { accountId });
-  const board = useBoard();
+  const board = useBoard(user?.row.positions.map((p) => p.symbol));
   const clerkInfo = useClerkInfo(accountId);
   const [action, setAction] = useState<UserAction | null>(null);
   const [tab, setTab] = useState(params.get("tab") ?? "positions");

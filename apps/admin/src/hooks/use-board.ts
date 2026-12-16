@@ -1,7 +1,7 @@
 "use client";
 
-import { useQuery } from "convex/react";
-import { useMemo } from "react";
+import { useMutation, useQuery } from "convex/react";
+import { useEffect, useMemo } from "react";
 import { accountMetrics, accountQuote, closePriceFor, feedStateOf, getSpec, pnlUsd, withCustomSpread, type AccountType, type BidAsk, type CustomSpread, type FeedState, type SymbolSpec } from "@protrade/shared";
 import { api } from "@/lib/convex";
 
@@ -10,11 +10,46 @@ export type Board = NonNullable<ReturnType<typeof useBoard>>;
 /** A position is valued on the quotes of the account type it opened under, at the client's own spread if they have one. */
 type PositionLike = { symbol: string; side: "buy" | "sell"; lots: string; openPrice: string; margin: string; swap: string; accountType?: AccountType; spread: CustomSpread | null };
 
+/** Same cadence as the app's presence heartbeat; the server forgets a heartbeat after 45 s. */
+const HEARTBEAT_MS = 15_000;
+
+/**
+ * Keeps the market feed running while this page is open and visible, even when no client has the
+ * app open: without it the feed stops with the last client and every symbol goes idle, so admins
+ * couldn't place or close a client's trades. `focus` (the symbols being worked on) is streamed first.
+ */
+function useFeedHeartbeat(focus: string[]) {
+  const beat = useMutation(api.admin.presence.heartbeat);
+  const leave = useMutation(api.admin.presence.leave);
+  const key = [...new Set(focus)].join(",");
+  useEffect(() => {
+    const symbols = key ? key.split(",") : [];
+    const send = () => {
+      if (document.visibilityState === "visible") beat({ focus: symbols }).catch(() => {});
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") send();
+      else leave({}).catch(() => {});
+    };
+    send();
+    const timer = setInterval(send, HEARTBEAT_MS);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [key, beat, leave]);
+  // Leaving the page (not just changing focus) lets the feed wind down when nobody is watching.
+  useEffect(() => () => void leave({}).catch(() => {}), [leave]);
+}
+
 /**
  * The live price board (one small reactive document). Valuation happens here in the browser, so
- * equity and P/L update every tick without re-running admin queries.
+ * equity and P/L update every tick without re-running admin queries. While the page is open it
+ * keeps the feed streaming, `focus` first.
  */
-export function useBoard() {
+export function useBoard(focus: string[] = []) {
+  useFeedHeartbeat(focus);
   const board = useQuery(api.market.board, {});
   const symbols = useQuery(api.market.symbols, {});
   const specs = useMemo(() => new Map<string, SymbolSpec>((symbols ?? []).map((s) => [s.symbol, s])), [symbols]);

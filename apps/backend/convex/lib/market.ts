@@ -330,12 +330,22 @@ export async function activeClients(ctx: QueryCtx, now: number) {
     .take(100);
 }
 
+/** Admins with a price page of the console open (see `admin/presence.heartbeat`). */
+export async function activeAdmins(ctx: QueryCtx, now: number) {
+  return await ctx.db
+    .query("adminPresence")
+    .withIndex("by_seenAt", (q) => q.gte("seenAt", now - PRESENCE_TTL_MS))
+    .take(50);
+}
+
 /**
  * Chooses which symbols stream when the data plan caps live symbols (AllTick free = 5).
- * Order of claim: symbols with open positions / pending orders, what users look at now,
+ * Order of claim: what admins are working on, symbols with open positions / pending orders, what users look at now,
  * recently viewed, then defaults.
  */
 export function chooseLive(args: {
+  /** What admins are working on right now (placing or closing a client's trade): claimed first. */
+  admin?: string[];
   exposed: string[];
   focus: string[];
   recent: string[];
@@ -344,6 +354,6 @@ export function chooseLive(args: {
   available: string[];
 }): string[] {
   const ok = new Set(args.available);
-  const all = [...new Set([...args.exposed, ...args.focus, ...args.recent, ...DEFAULTS])].filter((s) => ok.has(s));
+  const all = [...new Set([...(args.admin ?? []), ...args.exposed, ...args.focus, ...args.recent, ...DEFAULTS])].filter((s) => ok.has(s));
   return args.maxLive === null ? all : all.slice(0, args.maxLive);
 }

@@ -41,7 +41,7 @@ const showJson = (x: unknown) => (x === null || x === undefined ? "—" : Object
 export default function PositionEditPage() {
   const { ticket } = useParams<{ ticket: string }>();
   const d = useQuery(api.admin.positions.get, { ticket });
-  const board = useBoard();
+  const board = useBoard(d?.position ? [d.symbol] : []);
   const me = useMe();
   const [action, setAction] = useState<PositionAction | null>(null);
   const [review, setReview] = useState<Correction | null>(null);

@@ -28,6 +28,7 @@ import type * as admin_payments from "../admin/payments.js";
 import type * as admin_permissions from "../admin/permissions.js";
 import type * as admin_plans from "../admin/plans.js";
 import type * as admin_positions from "../admin/positions.js";
+import type * as admin_presence from "../admin/presence.js";
 import type * as admin_search from "../admin/search.js";
 import type * as admin_seed from "../admin/seed.js";
 import type * as admin_shape from "../admin/shape.js";
@@ -105,6 +106,7 @@ declare const fullApi: ApiFromModules<{
   "admin/permissions": typeof admin_permissions;
   "admin/plans": typeof admin_plans;
   "admin/positions": typeof admin_positions;
+  "admin/presence": typeof admin_presence;
   "admin/search": typeof admin_search;
   "admin/seed": typeof admin_seed;
   "admin/shape": typeof admin_shape;

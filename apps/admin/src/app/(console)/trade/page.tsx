@@ -20,7 +20,9 @@ export default function TradePage() {
   const me = useMe();
   const allowed = me.can("trading.execute");
   const [accountId, setAccountId] = useQueryState("account", parseAsString);
-  const board = useBoard();
+  const [symbol, setSymbol] = useQueryState("symbol", parseAsString.withDefault("XAUUSD"));
+  // The symbol being traded streams first, even when the client isn't in the app.
+  const board = useBoard(accountId ? [symbol] : []);
   const client = useQuery(api.admin.trading.accounts, allowed && accountId ? { accountId: accountId as Id<"accounts"> } : "skip");
   if (!allowed) return <ErrorState title="You can’t place orders" body="Only Owners and Admins can place orders on a client’s account." />;
   // Any of the client's wallets opens them; trade on that one if it can, else on the first that can.
@@ -71,7 +73,7 @@ export default function TradePage() {
               Change client
             </Button>
           </div>
-          <OrderForm key={account.id} client={client} account={account} board={board} />
+          <OrderForm key={account.id} client={client} account={account} board={board} symbol={symbol} onSymbol={(s) => void setSymbol(s)} />
         </div>
       )}
     </>
