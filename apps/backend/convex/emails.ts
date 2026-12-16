@@ -16,6 +16,8 @@ import { clerkIdOf } from "./lib/ids";
 /** Resend's test sender: only delivers to the Resend account's own address. Set EMAIL_FROM for real use. */
 const TEST_FROM = "XN Markets <onboarding@resend.dev>";
 const ATTEMPTS = 3;
+/** PNG, not SVG: Gmail and Outlook don't show SVG images. Served by the website (apps/web/public/email). */
+const LOGO_URL = "https://www.xn-markets.com/email/xn-logo.png";
 
 /** The Clerk user to email for a wallet, or null for demo / seeded / erased / pre-login wallets. */
 export const recipient = internalQuery({
@@ -108,6 +110,7 @@ function html(subject: string, lines: string[]) {
   return (
     `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f3f4f6;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">` +
     `<div style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:28px">` +
+    `<img src="${LOGO_URL}" width="96" height="71" alt="XN Markets" style="display:block;margin:0 0 22px;border:0;border-radius:10px">` +
     `<h1 style="margin:0 0 18px;font-size:20px;color:#111827">${esc(subject)}</h1>${paras}` +
     `<p style="margin:24px 0 0;font-size:12px;color:#6b7280">XN Markets · This is an automated message about your account.</p>` +
     `</div></body></html>`
