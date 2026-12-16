@@ -9,6 +9,7 @@ import { needsKyc } from "./lib/kyc";
 import { getAppConfig } from "./lib/appConfig";
 import { ownedAccount, viewerId } from "./lib/auth";
 import { accountById, ledger, notify } from "./lib/engine";
+import { emailUser } from "./lib/email";
 import { maskPhone } from "./lib/ids";
 import { allPlans, checkCoupon, planByCode } from "./lib/plans";
 import { D, dec, money } from "@protrade/shared";
@@ -802,5 +803,12 @@ async function creditDeposit(
     refId: row._id,
   });
   await notify(ctx, acc._id, "funds_added", "Deposit received", `Payment received. $${credit} credited to your account.`, null, paymentId);
+  await emailUser(ctx, acc._id, `deposit-paid/${row._id}`, `Deposit received: $${credit}`, [
+    method === "crypto"
+      ? `We received your crypto (USDT) deposit and credited $${credit} to your wallet #${acc.number}.`
+      : `We received your payment of ₹${(row.amount / 100).toLocaleString("en-IN")} via UPI and credited $${credit} to your wallet #${acc.number}.`,
+    `Order: ${row.orderId}`,
+    `If you didn't make this deposit, contact support right away.`,
+  ]);
   return { proUntil: acc.proUntil ?? 0, fresh: true };
 }

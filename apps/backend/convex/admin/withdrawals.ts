@@ -4,6 +4,7 @@ import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
 import { ledger } from "../lib/engine";
 import { maskPhone } from "../lib/ids";
+import { emailUser } from "../lib/email";
 import { cryptoPayoutLabel, payoutLabel } from "../lib/upi";
 import { cryptoPayoutV, payoutAccountV, withdrawalStatus } from "../schema";
 import { audit, invalid, requireAdmin, requireReason } from "./lib";
@@ -93,6 +94,10 @@ export const approve = mutation({
       read: false,
       route: "/history",
     });
+    await emailUser(ctx, r.accountId, `withdrawal-paid/${r._id}`, `Withdrawal sent: $${amount}`, [
+      `Your withdrawal of $${amount}${r.cryptoPayout ? ` (${amount} USDT)` : r.inr ? ` (₹${r.inr})` : ""} has been sent${to}.`,
+      r.cryptoPayout ? `It should show up in your wallet shortly.` : `Bank transfers usually arrive within a few hours, depending on your bank.`,
+    ]);
     await audit(ctx, me, {
       action: "withdrawal.approve",
       targetType: "ledger",
@@ -128,6 +133,11 @@ export const reject = mutation({
       read: false,
       route: "/history",
     });
+    await emailUser(ctx, r.accountId, `withdrawal-rejected/${r._id}`, "Withdrawal rejected", [
+      `Your withdrawal of $${amount} was rejected.`,
+      `Reason: ${why}`,
+      `The full amount is back in wallet #${acc.number}. Contact support from the app if you have questions.`,
+    ]);
     await audit(ctx, me, {
       action: "withdrawal.reject",
       targetType: "ledger",

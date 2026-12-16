@@ -42,6 +42,10 @@ const app = defineApp({
     FLIP_SIDE_TEST_SERVER: v.optional(v.string()),
     /** "prod" on the production deployment; admin.seed.demo refuses to run there. */
     APP_ENV: v.optional(v.string()),
+    /** Resend API key for deposit / withdrawal emails (emails.ts). Unset = no emails. */
+    RESEND_API_KEY: v.optional(v.string()),
+    /** Sender, e.g. "XN Markets <noreply@yourdomain.com>", on a domain verified in Resend. */
+    EMAIL_FROM: v.optional(v.string()),
   },
 });
 

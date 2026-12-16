@@ -44,8 +44,10 @@ type Env = {
   readonly CLERK_JWT_ISSUER_DOMAIN: string | undefined;
   readonly DEMO_DEFAULT_LEVERAGE: string | undefined;
   readonly DEMO_STARTING_BALANCE: string | undefined;
+  readonly EMAIL_FROM: string | undefined;
   readonly FEED_INGEST_MS: string | undefined;
   readonly FLIP_SIDE_TEST_SERVER: string | undefined;
+  readonly RESEND_API_KEY: string | undefined;
   readonly UPI_PAYEE_NAME: string | undefined;
   readonly UPI_VPA: string | undefined;
 };

@@ -8,6 +8,7 @@ import { formatDay } from "../lib/billing";
 import { ensureAppConfig, getAppConfig } from "../lib/appConfig";
 import { cleanBankAccount, cleanCryptoDeposit, depositRate, RATE_RE, upiConfig, upiSource, VPA_RE, withdrawRate } from "../lib/upi";
 import { maskPhone } from "../lib/ids";
+import { emailUser } from "../lib/email";
 import { rateLimiter } from "../lib/limits";
 import { applyRefundToPayment, refundActivity } from "../lib/refunds";
 import { bankAccountV, cryptoDepositV, paymentStatus, refundStatus } from "../schema";
@@ -502,6 +503,15 @@ export const upiReject = mutation({
       read: false,
       route: "/pro",
     });
+    if (p.plan === "funds") {
+      await emailUser(ctx, p.accountId, `deposit-rejected/${p._id}`, "Deposit not confirmed", [
+        p.method === "crypto"
+          ? `We couldn't confirm your crypto deposit ${p.orderId}${p.utr ? ` (transaction ${p.utr.slice(0, 10)}…)` : ""}.`
+          : `We couldn't confirm your UPI payment ${p.orderId}${p.utr ? ` (UTR ${p.utr})` : ""}.`,
+        `Reason: ${why}`,
+        `Nothing was credited. Contact support from the app if you think this is wrong.`,
+      ]);
+    }
     await audit(ctx, me, { action: "payment.upi_reject", targetType: "payment", targetId: p._id, before: { status: p.status, utr: p.utr }, after: { status: "failed" }, reason: why });
     return null;
   },
