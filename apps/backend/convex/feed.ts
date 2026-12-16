@@ -257,6 +257,9 @@ export async function ensureFeed(ctx: MutationCtx, now: number): Promise<void> {
       runnerId,
       heartbeatAt: now,
       connected: false,
+      // A real feed is starting, so any outage flag left from before (e.g. production without a
+      // token) no longer applies. On the simulated feed the flag is the tester's outage switch: keep it.
+      ...(cfg.provider === "alltick" ? { outage: false } : {}),
     },
   });
   if (cfg.provider === "mock") {

@@ -72,6 +72,30 @@ describe("the simulated feed never runs on production", () => {
     expect(board!.feed.runnerId).not.toBeNull();
   });
 
+  it("clears a leftover outage flag when the real feed starts", async () => {
+    vi.stubEnv("APP_ENV", "prod");
+    const t = setupTest(modules);
+    await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
+    expect((await t.run((ctx) => findBoard(ctx)))!.feed.outage).toBe(true);
+    vi.stubEnv("ALLTICK_TOKEN", "test-token");
+    await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
+    const board = (await t.run((ctx) => findBoard(ctx)))!;
+    expect(board.feed).toMatchObject({ provider: "alltick", outage: false });
+    expect((await t.query(api.market.status, {})).outage).toBe(false);
+  });
+
+  it("keeps the simulated feed's outage switch when the feed restarts", async () => {
+    const t = setupTest(modules);
+    await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
+    await t.mutation(api.market.setOutage, { on: true });
+    await t.run(async (ctx) => {
+      const b = (await ctx.db.query("board").first())!;
+      await ctx.db.patch(b._id, { feed: { ...b.feed, heartbeatAt: 0 } });
+    });
+    await t.mutation(api.presence.heartbeat, { clientId: "c1", focus: ["EURUSD"] });
+    expect((await t.run((ctx) => findBoard(ctx)))!.feed.outage).toBe(true);
+  });
+
   it("halts trading instead of inventing prices when production has no feed token", async () => {
     vi.stubEnv("APP_ENV", "prod");
     const t = setupTest(modules);
