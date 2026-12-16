@@ -38,9 +38,10 @@ markets screens show streaming prices instead of "Prices delayed".
 
 ## The APK
 
-`site.apkUrl` defaults to `/downloads/xn-markets.apk`. Either drop a build produced by
-`pnpm get-apk` (from the repo root) into `public/downloads/`, or host it elsewhere and set
-`NEXT_PUBLIC_APK_URL`. Build artifacts are not committed.
+`site.apkUrl` and `site.apkVersion` point at the latest APK on the public GitHub release
+(github.com/xnmarkets/xn-markets-releases). After a new release (`pnpm release` in `apps/mobile`,
+then upload the APK there), update both in `src/lib/site.ts`. `NEXT_PUBLIC_APK_URL` and
+`NEXT_PUBLIC_APK_VERSION` on Vercel override them. Build artifacts are not committed.
 
 ## Local
 
