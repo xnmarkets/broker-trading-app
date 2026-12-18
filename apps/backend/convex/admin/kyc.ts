@@ -8,7 +8,7 @@ import { maskPhone } from "../lib/ids";
 import { kycStateOf } from "../lib/kyc";
 import { kycDetailsFields, kycIdType, kycReviewStatus, kycStatus } from "../schema";
 import { patchOwned } from "../lib/owner";
-import { accountOr404, audit, invalid, requireAdmin, requireReason, type Me } from "./lib";
+import { accountOr404, audit, invalid, requireAdmin, requireUserReason, type Me } from "./lib";
 import { pageV } from "./shape";
 
 // KYC review queue. Users submit from the app (convex/kyc.ts); an admin with kyc.review looks at the
@@ -220,7 +220,7 @@ export const reject = mutation({
   returns: v.null(),
   handler: async (ctx, { submissionId, reason }) => {
     const me = await requireAdmin(ctx, "kyc.review");
-    await decide(ctx, me, submissionId, "pending", "rejected", requireReason(reason));
+    await decide(ctx, me, submissionId, "pending", "rejected", requireUserReason(reason));
     return null;
   },
 });
@@ -231,7 +231,7 @@ export const revoke = mutation({
   returns: v.null(),
   handler: async (ctx, { submissionId, reason }) => {
     const me = await requireAdmin(ctx, "kyc.review");
-    await decide(ctx, me, submissionId, "approved", "rejected", requireReason(reason));
+    await decide(ctx, me, submissionId, "approved", "rejected", requireUserReason(reason));
     return null;
   },
 });

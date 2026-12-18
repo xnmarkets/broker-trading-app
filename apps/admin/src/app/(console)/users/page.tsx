@@ -187,7 +187,6 @@ function BulkTag({ rows, onDone, onClose }: { rows: Row[]; onDone: () => void; o
       title={`Tag ${rows.length} user${rows.length === 1 ? "" : "s"}`}
       description="Tags are internal labels for filtering; users never see them."
       requireReason={false}
-      confirmText={many ? "CONFIRM" : undefined}
       confirmLabel="Add tag"
       disabled={!tag.trim()}
       preview={<>Adds <b>{tag.trim() || "…"}</b> to {rows.length} account{rows.length === 1 ? "" : "s"}. Each change is audited.</>}
@@ -217,7 +216,6 @@ function BulkMessage({ rows, onDone, onClose }: { rows: Row[]; onDone: () => voi
       title={`Notify ${rows.length} user${rows.length === 1 ? "" : "s"}`}
       description="Sends an in-app notification to each selected account. Product news and account notices only, never trading tips."
       requireReason={false}
-      confirmText={many ? "CONFIRM" : undefined}
       confirmLabel="Send"
       disabled={title.trim().length < 2 || body.trim().length < 2}
       preview={<>A broadcast to {rows.length} account{rows.length === 1 ? "" : "s"}; progress shows under Notifications.</>}

@@ -851,7 +851,7 @@ export const adjustBalance = mutation({
     if (after.lt(0)) throw invalid("A debit can't take the virtual balance below $0.");
     if (after.gt(cap)) throw invalid(`The virtual balance is capped at $${dec(cap).toNumber().toLocaleString("en-US")}.`);
     await rateLimiter.limit(ctx, "balanceAdjust", { key: me.admin._id, throws: true });
-    const balance = await ledger(ctx, accountId, "ADMIN_ADJUSTMENT", money(amount), null, `Virtual adjustment by support: ${why}`);
+    const balance = await ledger(ctx, accountId, "ADMIN_ADJUSTMENT", money(amount), null, why ? `Virtual adjustment by support: ${why}` : "Virtual adjustment by support");
     const credit = dec(amount).gt(0);
     await notify(
       ctx,

@@ -166,9 +166,8 @@ describe("admin trade execution", () => {
     expect(await place({ accountId: demo.id as Id<"accounts"> })).toMatchObject({ ok: true, price: "2400.15" });
   });
 
-  it("needs a reason and the trading.execute permission", async () => {
-    const { t, acc, place } = await setup();
-    await expectCode(place({ reason: " " }), "INVALID");
+  it("needs the trading.execute permission", async () => {
+    const { t, acc } = await setup();
     for (const role of ["support", "finance", "viewer"] as const) {
       const { as } = await asAdmin(t, role);
       await expectCode(as.query(api.admin.trading.accounts, { accountId: acc }), "FORBIDDEN");

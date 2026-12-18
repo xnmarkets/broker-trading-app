@@ -355,7 +355,6 @@ function MessageDialog({ id, onClose }: { id: Id<"accounts">; onClose: Close }) 
 
 function EraseDialog({ id, number, onClose }: { id: Id<"accounts">; number: string; onClose: Close }) {
   const run = useMutation(api.admin.users.erase);
-  const [typed, setTyped] = useState("");
   return (
     <ActionDialog
       open
@@ -363,7 +362,6 @@ function EraseDialog({ id, number, onClose }: { id: Id<"accounts">; number: stri
       title="Erase this user (DPDP)"
       destructive
       confirmLabel="Erase permanently"
-      disabled={typed.trim() !== number}
       preview={
         <ul className="list-disc space-y-0.5 pl-4">
           <li>The phone number is removed and the Clerk user is deleted.</li>
@@ -372,16 +370,9 @@ function EraseDialog({ id, number, onClose }: { id: Id<"accounts">; number: stri
           <li>The account is blocked. This can’t be undone.</li>
         </ul>
       }
-      onConfirm={(reason) => run({ accountId: id, confirmNumber: typed, reason })}
+      onConfirm={(reason) => run({ accountId: id, confirmNumber: number, reason })}
       successMessage="User erased"
-    >
-      <div className="space-y-1.5">
-        <Label htmlFor="erase-confirm">
-          Type the account number <span className="font-mono font-semibold">{number}</span> to confirm
-        </Label>
-        <Input id="erase-confirm" value={typed} onChange={(e) => setTyped(e.target.value)} className="num" autoComplete="off" />
-      </div>
-    </ActionDialog>
+    />
   );
 }
 

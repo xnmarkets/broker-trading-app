@@ -179,7 +179,6 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
         title={`Force close · ${label}`}
         description="Emergency close: at the live price when there is one, otherwise at the last valid quote (market closed or feed stale). Use only when a normal close isn't possible."
         destructive
-        confirmText="FORCE CLOSE"
         confirmLabel="Force close"
         preview={<>Last price {price ?? "—"}; floating P/L <VirtualUsd value={pnl} pnl />.</>}
         onConfirm={(reason) => emergency({ positionId: target.id!, reason })}
@@ -200,7 +199,6 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
         description="Switches this same position to the other side. Ticket, entry price, volume and open time stay the same, so it carries on instead of starting over. SL / TP are cleared."
         destructive
         requireReason={false}
-        confirmText="REVERSE"
         confirmLabel="Reverse"
         preview={<BeforeAfter rows={[["Side", target.side.toUpperCase(), opposite], ["Entry price", target.openPrice, target.openPrice], ["Volume", target.lots, target.lots], ["Ticket", target.ticket, target.ticket]]} />}
         onConfirm={() => reverse({ positionId: target.id! })}
@@ -218,7 +216,6 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
         title={`Flip side · ${label}`}
         description="Demo accounts, or any account on the test server. Switches this position to the other side at the same entry price and volume, so its running profit or loss changes sign. SL / TP are cleared. The client is notified and it's recorded in the audit log."
         destructive
-        confirmText="FLIP"
         confirmLabel="Flip side"
         preview={<BeforeAfter rows={[["Side", target.side.toUpperCase(), opposite], ["Entry price", target.openPrice, target.openPrice], ["Volume", target.lots, target.lots], ["SL / TP", `${target.sl ?? "—"} / ${target.tp ?? "—"}`, "— / —"]]} />}
         onConfirm={(reason) => flip({ positionId: target.id!, reason })}
@@ -241,7 +238,6 @@ export function PositionDialogs({ target, action, onClose, board }: { target: Po
       description="Corrections are applied only after a second Master Admin approves them. The original execution stays on record; accounting adjustments post a new ledger entry against this ticket."
       confirmLabel="Submit for approval"
       disabled={!valueOk || !refOk}
-      reasonLabel="Reason (mandatory, saved in the audit log)"
       preview={
         valueOk ? (
           <>

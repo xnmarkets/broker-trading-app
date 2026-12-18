@@ -156,8 +156,6 @@ export function ReviewDialog({ c, onClose }: { c: Correction; onClose: () => voi
       }
       destructive={mode === "reject"}
       disabled={mode === "approve" && blocked}
-      requireReason={mode === "reject"}
-      reasonLabel={mode === "reject" ? "Why it's rejected (saved in the audit log)" : "Note (optional)"}
       confirmLabel={mode === "approve" ? "Approve and apply" : "Reject"}
       preview={
         <>

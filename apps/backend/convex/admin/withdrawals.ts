@@ -7,7 +7,7 @@ import { maskPhone } from "../lib/ids";
 import { emailUser } from "../lib/email";
 import { cryptoPayoutLabel, payoutLabel } from "../lib/upi";
 import { cryptoPayoutV, payoutAccountV, withdrawalStatus } from "../schema";
-import { audit, invalid, requireAdmin, requireReason } from "./lib";
+import { audit, invalid, requireAdmin, requireUserReason } from "./lib";
 
 // Withdrawals. The user's request takes the money out of their wallet straight away (so it can't be
 // traded or withdrawn twice) and waits here as pending. An admin sends the rupees to the bank account
@@ -116,7 +116,7 @@ export const reject = mutation({
   returns: v.null(),
   handler: async (ctx, { id, reason }) => {
     const me = await requireAdmin(ctx, "payments.refund");
-    const why = requireReason(reason);
+    const why = requireUserReason(reason);
     const r = await pendingWithdrawal(ctx, id);
     const acc = await ctx.db.get(r.accountId);
     if (!acc) throw invalid("The wallet no longer exists.");

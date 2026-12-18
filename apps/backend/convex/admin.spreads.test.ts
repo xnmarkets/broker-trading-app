@@ -254,7 +254,6 @@ describe("spread control", () => {
       { minSpreadPoints: 30, rule: fixed(29, "XAUUSD") },
       { symbol: "NOPE" },
       {},
-      { standard: 10, reason: " " },
     ];
     for (const bad of bads) expect(errorCode(await as.mutation(api.admin.spreads.setSymbol, gold(bad)).catch((e) => e)), JSON.stringify(bad)).toBe("INVALID");
     await expectCode(as.mutation(api.admin.spreads.setClient, { accountId: alice, rules: [add(1), add(2)], reason }), "INVALID");

@@ -81,7 +81,6 @@ describe("per-client deposit & withdrawal limits", () => {
     await expectCode(as.mutation(api.admin.limits.set, { accountId, limits: { upiMaxInr: 0 }, reason: "Test" }), "INVALID");
     await expectCode(as.mutation(api.admin.limits.set, { accountId, limits: { upiMaxInr: 100.5 }, reason: "Test" }), "INVALID");
     await expectCode(as.mutation(api.admin.limits.set, { accountId, limits: { zeroMinUsd: -1 }, reason: "Test" }), "INVALID");
-    await expectCode(as.mutation(api.admin.limits.set, { accountId, limits: {}, reason: "" }), "INVALID");
     const { as: support } = await asAdmin(t, "support");
     await expectCode(support.mutation(api.admin.limits.set, { accountId, limits: { zeroMinUsd: 10 }, reason: "Test" }), "FORBIDDEN");
   });

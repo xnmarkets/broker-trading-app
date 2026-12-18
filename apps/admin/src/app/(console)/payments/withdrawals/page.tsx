@@ -159,6 +159,7 @@ export default function WithdrawalsPage() {
         description="The amount goes back to the wallet it came from, and the reason is shown to the user. For example: “Bank account name doesn't match your KYC”."
         confirmLabel="Reject and return funds"
         destructive
+        requireReason
         reasonLabel="Reason (shown to the user)"
         reasonPlaceholder="Bank account name doesn't match your KYC"
         onConfirm={(reason) => reject({ id: dialog!.row.id, reason })}

@@ -204,6 +204,7 @@ export default function UpiReviewPage() {
         description="The reason is shown to the user in the app, and they can send a corrected UTR. For example: “UTR not found in our statement”, “Amount paid was ₹199, not ₹499”."
         confirmLabel="Reject"
         destructive
+        requireReason
         reasonLabel="Reason (shown to the user)"
         reasonPlaceholder="UTR not found in our statement"
         onConfirm={(reason) => reject({ paymentId: dialog!.row.id, reason })}

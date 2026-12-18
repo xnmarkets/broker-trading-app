@@ -145,7 +145,6 @@ export function ExposureTable() {
           onOpenChange={(o) => !o && setTarget(null)}
           title={`Close all ${target.row.positions} positions of #${target.row.accountNumber}`}
           destructive
-          confirmText={target.row.accountNumber}
           confirmLabel="Close all"
           preview={
             <>

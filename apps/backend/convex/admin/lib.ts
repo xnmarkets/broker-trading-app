@@ -80,11 +80,17 @@ export const check = internalQuery({
   },
 });
 
-/** A reason is required for anything that changes a user's money, state or Pro. */
+/** An optional note for the audit log: admin actions run in one click, so it may be empty. */
 export function requireReason(reason: string | undefined): string {
   const r = reason?.trim() ?? "";
-  if (r.length < 3) throw invalid("Give a reason (at least 3 characters).");
   if (r.length > 500) throw invalid("Keep the reason under 500 characters.");
+  return r;
+}
+
+/** A reason the user is shown (KYC, withdrawal or payment rejection), so it can't be empty. */
+export function requireUserReason(reason: string | undefined): string {
+  const r = requireReason(reason);
+  if (r.length < 3) throw invalid("Give a reason (at least 3 characters).");
   return r;
 }
 

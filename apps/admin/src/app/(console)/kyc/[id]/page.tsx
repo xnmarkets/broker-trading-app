@@ -253,6 +253,7 @@ export default function KycReviewPage() {
         preview="The user is notified and can submit new documents. Deposits and new trades stay blocked."
         confirmLabel="Reject"
         destructive
+        requireReason
         reasonLabel="Reason (shown to the user and saved in the audit log)"
         reasonPlaceholder={REJECT_EXAMPLES[0]}
         onConfirm={(reason) => reject({ submissionId, reason })}
@@ -266,6 +267,7 @@ export default function KycReviewPage() {
         preview="New deposits and trades are blocked until the user submits again and is approved. Open positions stay open and can still be closed."
         confirmLabel="Revoke approval"
         destructive
+        requireReason
         reasonLabel="Reason (shown to the user and saved in the audit log)"
         onConfirm={(reason) => revoke({ submissionId, reason })}
         successMessage="KYC approval revoked"

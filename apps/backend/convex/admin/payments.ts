@@ -12,7 +12,7 @@ import { emailUser } from "../lib/email";
 import { rateLimiter } from "../lib/limits";
 import { applyRefundToPayment, refundActivity } from "../lib/refunds";
 import { bankAccountV, cryptoDepositV, paymentStatus, refundStatus } from "../schema";
-import { audit, invalid, requireAdmin, requireReason } from "./lib";
+import { audit, invalid, requireAdmin, requireReason, requireUserReason } from "./lib";
 import { pageV } from "./shape";
 
 // Payments and refunds (admin section 6.4). All new payments are direct UPI to our merchant VPA,
@@ -485,7 +485,7 @@ export const upiReject = mutation({
   returns: v.null(),
   handler: async (ctx, { paymentId, reason }) => {
     const me = await requireAdmin(ctx, "payments.refund");
-    const why = requireReason(reason);
+    const why = requireUserReason(reason);
     const p = await ctx.db.get(paymentId);
     if (!p || p.provider !== "upi") throw invalid("Not a UPI payment.");
     if (p.status !== "created") throw invalid(`Already ${p.status}.`);

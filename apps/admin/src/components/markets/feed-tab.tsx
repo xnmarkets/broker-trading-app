@@ -186,7 +186,6 @@ function OutageClose({ symbols }: { symbols: SymbolRow[] }) {
         title={`Close all positions in ${label}`}
         description="This can't be undone. Run it only when the feed won't recover soon."
         destructive
-        confirmText="CLOSE ALL"
         confirmLabel="Close all at last price"
         disabled={preview === undefined}
         preview={

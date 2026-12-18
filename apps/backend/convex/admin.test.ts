@@ -56,7 +56,6 @@ describe("admin actions", () => {
     const t = setupTest(modules);
     const acc = await claim(t);
     const { as, id } = await asAdmin(t, "support");
-    await expectCode(as.mutation(api.admin.users.block, { accountId: acc, reason: " " }), "INVALID");
     await as.mutation(api.admin.users.block, { accountId: acc, reason: "Chargeback abuse" });
     const rows = await t.run(async (ctx) => ctx.db.query("adminAudit").collect());
     expect(rows).toHaveLength(1);
@@ -154,7 +153,7 @@ describe("admin actions", () => {
     expect(await t.run(async (ctx) => ctx.db.query("payments").collect())).toHaveLength(1);
   });
 
-  it("closes positions and cancels orders with a reason", async () => {
+  it("closes positions and cancels orders", async () => {
     const t = setupTest(modules);
     await seedBoard(t, { EURUSD: ["1.10000", "1.10010"] });
     const acc = await claim(t);
@@ -165,7 +164,6 @@ describe("admin actions", () => {
     expect(pending.ok).toBe(true);
     const { as } = await asAdmin(t, "support");
     const positionId = positionIdOf(placed) as Id<"positions">;
-    await expectCode(as.mutation(api.admin.users.forceClose, { accountId: acc, positionId, reason: "" }), "INVALID");
     const res = await as.mutation(api.admin.users.forceClose, { accountId: acc, positionId, reason: "Stuck position" });
     expect(res.closePrice).toBe("1.10000");
     expect((await t.run(async (ctx) => ctx.db.query("trades").first()))?.reason).toBe("admin");

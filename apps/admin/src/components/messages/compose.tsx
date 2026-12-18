@@ -261,7 +261,6 @@ export function Compose({ onSent }: { onSent: () => void }) {
         onOpenChange={setConfirm}
         title={audience === "one" ? `Send to #${user?.number ?? ""}` : "Send this broadcast"}
         requireReason={false}
-        confirmText={audience !== "one" && (reach ?? 0) > 10 ? "SEND" : undefined}
         confirmLabel={audience === "one" ? "Send" : when === "later" ? "Schedule" : "Send now"}
         preview={
           <>
