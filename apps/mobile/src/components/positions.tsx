@@ -41,7 +41,7 @@ const REASON: Record<Trade['reason'], string> = {
   tp: 'Take profit',
   stop_out: 'Stop out',
   reset: 'Reset',
-  admin: 'Closed by support',
+  admin: 'Closed',
   outage: 'Feed outage',
 };
 
@@ -149,7 +149,7 @@ export const TradeRow = memo(function TradeRow({ t, onPress }: { t: Trade; onPre
           <Txt style={{ fontFamily: font.bold, fontSize: 10.5, color: t.side === 'buy' ? colors.up : colors.down }}>
             {t.side.toUpperCase()} {lotsLabel(t.lots)}
           </Txt>
-          {t.reason !== 'manual' ? <Tag label={REASON[t.reason]} tone={t.reason === 'tp' ? 'up' : t.reason === 'reset' ? 'neutral' : 'down'} /> : null}
+          {t.reason !== 'manual' && t.reason !== 'admin' ? <Tag label={REASON[t.reason]} tone={t.reason === 'tp' ? 'up' : t.reason === 'reset' ? 'neutral' : 'down'} /> : null}
         </View>
         <Txt v="monoSmall" style={{ marginTop: 3, fontSize: 11 }}>
           {t.openPrice} → {t.closePrice}

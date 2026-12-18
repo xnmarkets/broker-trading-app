@@ -73,7 +73,7 @@ const REASON_LABEL: Record<CloseReason, string> = {
   tp: "take profit",
   stop_out: "stop out",
   reset: "reset",
-  admin: "closed by support",
+  admin: "closed",
   outage: "feed outage, closed at the last valid price",
 };
 
@@ -793,7 +793,7 @@ export async function closeInTx(
     ...(opts.partial ? { partial: true } : {}),
   };
   const id = await ctx.db.insert("trades", doc);
-  const why = (reason === "manual" ? "" : ` · ${REASON_LABEL[reason]}`) + (opts.partial ? " · partial" : "");
+  const why = (reason === "manual" || reason === "admin" ? "" : ` · ${REASON_LABEL[reason]}`) + (opts.partial ? " · partial" : "");
   await ledger(ctx, p.accountId, "TRADE_PNL", profitStr, p.ticket, `${SIDE_LABEL[p.side]} ${p.lots} ${p.symbol}${why}`);
   if (closeCommission.gt(0)) {
     await ledger(ctx, p.accountId, "COMMISSION", money(closeCommission.neg()), p.ticket, `Commission ${p.lots} ${p.symbol} (close)`);
@@ -810,7 +810,7 @@ export async function closeInTx(
     tp: ["tp_hit", "Take profit hit"],
     stop_out: ["stop_out", "Stop out"],
     reset: ["position_closed", "Position closed"],
-    admin: ["position_closed", "Position closed by support"],
+    admin: ["position_closed", "Position closed"],
     outage: ["position_closed", "Position closed: price feed outage"],
   };
   const [kind, baseTitle] = kinds[reason];
