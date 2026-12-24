@@ -40,7 +40,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { addAccount } from "./aggregates";
 import { getAppConfig } from "./appConfig";
 import { cryptoPayoutLabel, payoutLabel, usdToInr, withdrawRate } from "./upi";
-import { emailUser } from "./email";
+import { emailUser, emailWithdrawalAlert } from "./email";
 import { limitsFor, tradingMinFor } from "./clientLimits";
 import type { AccountPrices, Market } from "./market";
 import { toOrder, toPosition, toTrade } from "./shape";
@@ -283,6 +283,12 @@ export async function withdrawFunds(
       `To: ${w.address}`,
       `We'll email you again once it's sent. If you didn't request this, contact support right away.`,
     ]);
+    await emailWithdrawalAlert(ctx, `withdrawal-alert/${acc._id}/${Date.now()}`, `New withdrawal request: $${money(amount)}`, [
+      `A user asked to withdraw $${money(amount)} from wallet #${acc.number}.`,
+      `Pay: ${money(amount)} USDT on ${w.network}`,
+      `To: ${w.address}`,
+      `Review it in the admin panel under Payments → Withdrawals.`,
+    ]);
     return { ok: true };
   }
   const payout = to.payout;
@@ -302,6 +308,12 @@ export async function withdrawFunds(
     `We received your request to withdraw $${money(amount)} (₹${inr} at ₹${rate} = $1) from wallet #${acc.number}.`,
     `To: ${toLabel} (${payout.holder})`,
     `We'll email you again once it's sent. If you didn't request this, contact support right away.`,
+  ]);
+  await emailWithdrawalAlert(ctx, `withdrawal-alert/${acc._id}/${Date.now()}`, `New withdrawal request: $${money(amount)}`, [
+    `A user asked to withdraw $${money(amount)} from wallet #${acc.number}.`,
+    `Pay: ₹${inr} (at ₹${rate} = $1)`,
+    `To: ${toLabel} (${payout.holder})`,
+    `Review it in the admin panel under Payments → Withdrawals, where the full bank details are.`,
   ]);
   return { ok: true };
 }

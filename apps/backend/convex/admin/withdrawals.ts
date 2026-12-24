@@ -2,6 +2,7 @@ import { dec, money } from "@protrade/shared";
 import { v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
 import { mutation, query, type QueryCtx } from "../_generated/server";
+import { ensureAppConfig, getAppConfig, withdrawalAlertEmail } from "../lib/appConfig";
 import { ledger } from "../lib/engine";
 import { maskPhone } from "../lib/ids";
 import { emailUser } from "../lib/email";
@@ -145,6 +146,39 @@ export const reject = mutation({
       before: { status: "pending" },
       after: { status: "rejected", amount },
       reason: why,
+    });
+    return null;
+  },
+});
+
+/** The address emailed about each new withdrawal request. null = off. */
+export const alertEmail = query({
+  args: {},
+  returns: v.object({ email: v.union(v.string(), v.null()) }),
+  handler: async (ctx) => {
+    await requireAdmin(ctx, "payments.view");
+    return { email: withdrawalAlertEmail(await getAppConfig(ctx)) };
+  },
+});
+
+/** Changes who is emailed about new withdrawal requests. null turns the email off. */
+export const setAlertEmail = mutation({
+  args: { email: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { email }) => {
+    const me = await requireAdmin(ctx, "settings.manage");
+    const next = email === null ? null : email.trim();
+    if (next !== null && (next.length > 254 || !/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(next))) throw invalid("Enter one email address, like name@example.com.");
+    const doc = await ensureAppConfig(ctx);
+    const before = withdrawalAlertEmail(doc);
+    if (before === next) return null;
+    await ctx.db.patch(doc._id, { withdrawalAlertEmail: next ?? "" });
+    await audit(ctx, me, {
+      action: "config.withdrawal_alert_email",
+      targetType: "config",
+      targetId: "withdrawal_alert_email",
+      before: { withdrawalAlertEmail: before },
+      after: { withdrawalAlertEmail: next },
     });
     return null;
   },

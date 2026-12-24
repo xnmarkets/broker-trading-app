@@ -7,6 +7,7 @@ import { ActionDialog } from "@/components/common/action-dialog";
 import { Inr, VirtualUsd } from "@/components/common/money";
 import { PageHeader } from "@/components/common/page-header";
 import { DateTime, RelativeTime } from "@/components/common/time";
+import { WithdrawalAlertCard } from "@/components/payments/withdrawal-alert-card";
 import { WithdrawalStatus } from "@/components/payments/withdrawal-status";
 import { AccountLink } from "@/components/users/account-link";
 import { BankDetails, CryptoDetails } from "@/components/users/user-tabs";
@@ -36,6 +37,7 @@ export default function WithdrawalsPage() {
         title="Withdrawals"
         description="Send the rupee amount to the bank account shown (or the USDT to the address shown, 1 USDT per $1), then approve. Rejecting returns the amount to the user's wallet. Until then the user sees it as Pending."
       />
+      <WithdrawalAlertCard />
       <Tabs value={view} onValueChange={(v) => setView(v as "review" | "recent")} className="mb-4">
         <TabsList>
           <TabsTrigger value="review">Waiting to be paid{view === "review" && rows ? ` (${rows.length})` : ""}</TabsTrigger>

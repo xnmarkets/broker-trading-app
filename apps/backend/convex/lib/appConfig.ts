@@ -39,6 +39,14 @@ export async function ensureAppConfig(ctx: MutationCtx): Promise<Doc<"appConfig"
   return (await ctx.db.get(id))!;
 }
 
+/** Gets an email for every new withdrawal request until an admin sets another address. */
+export const DEFAULT_WITHDRAWAL_ALERT_EMAIL = "xnmarkets@gmail.com";
+
+/** Where new withdrawal requests are emailed. null = an admin turned the alert off. */
+export function withdrawalAlertEmail(cfg: Pick<AppConfig, "withdrawalAlertEmail">): string | null {
+  return (cfg.withdrawalAlertEmail ?? DEFAULT_WITHDRAWAL_ALERT_EMAIL) || null;
+}
+
 /** "1.2.10" vs "1.2.9": numeric segment compare. Negative when a < b. */
 export function compareVersions(a: string, b: string): number {
   const pa = a.split(/[.+-]/).map((x) => Number.parseInt(x, 10) || 0);
